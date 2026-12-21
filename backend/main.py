@@ -1,0 +1,511 @@
+"""FastAPI routes for AegisGraph.
+
+Known local-demo limit: admin and demo routes (/revocations/apply, /reset,
+/guard, /demo/run/{scenario}) have no login. Bind uvicorn to 127.0.0.1 only,
+keep CORS restricted to http://localhost:5173, and never expose this server to
+untrusted networks. State synchronization uses a single in-process RLock and
+does not provide multi-worker or distributed locking.
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, StrictBool
+
+from backend.audit_log import AuditLog, mask_secrets
+from backend.graph_engine import GraphEngine, compute_path
+from backend.policy_guard import (
+    DEFAULT_DEMO_AGENT_ID,
+    PolicyGuard,
+    timed_decide,
+    update,
+)
+from backend.tools import MockTools, validate_tool_payload
+from demo_sandbox.mock_agent import SUPPORTED_SCENARIOS, run_scenario_steps
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_GRAPH_PATH = REPO_ROOT / "demo_sandbox" / "sample_org.json"
+DEFAULT_DB_PATH = REPO_ROOT / "audit.db"
+CORS_ORIGINS = ["http://localhost:5173"]
+ALLOWED_ADMIN_ORIGINS: frozenset[str] = frozenset(
+    {"http://localhost:5173", "http://127.0.0.1:8000"}
+)
+
+
+class ExecuteRequest(BaseModel):
+    """Strict request schema for tool execution through the proxy."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str
+    tool: str
+    resource: str | None = None
+    destination: str | None = None
+    payload: dict[str, Any] | None = None
+
+
+class RevokeRequest(BaseModel):
+    """Strict request schema for batch edge revocation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    edges: list[list[str]]
+
+
+class GuardRequest(BaseModel):
+    """Strict request schema for toggling the runtime guard."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    on: StrictBool
+
+
+def _execute_proxy_call(
+    app_state: Any,
+    *,
+    agent_id: str,
+    session_id: str,
+    tool: str,
+    resource: str | None = None,
+    destination: str | None = None,
+    payload: dict[str, Any] | None = None,
+) -> tuple[int, dict[str, Any]]:
+    """Run the full locked proxy pipeline and return (http_status, body_dict)."""
+    with app_state.lock:
+        live_graph = app_state.graph_engine.graph
+        session = app_state.guard.get_session(session_id)
+
+        # R0 must run before tool-registry lookup so bad sessions cannot probe tools.
+        if (
+            not isinstance(session, dict)
+            or session.get("agent") != agent_id
+            or not isinstance(session.get("tainted"), bool)
+            or not isinstance(session.get("has_secret"), bool)
+        ):
+            _, rule, latency_ms = timed_decide(
+                live_graph,
+                session,
+                agent_id,
+                tool,
+                resource,
+                destination,
+                app_state.guard.guard_on,
+                payload,
+            )
+            app_state.audit_log.record(
+                session_id=session_id,
+                agent=agent_id,
+                tool=tool,
+                resource=resource,
+                destination=destination,
+                allowed=False,
+                rule=rule,
+                guard_on=app_state.guard.guard_on,
+                latency_ms=latency_ms,
+                payload=payload,
+            )
+            return status.HTTP_403_FORBIDDEN, {
+                "allowed": False,
+                "rule": rule,
+                "path": [],
+                "latency_ms": latency_ms,
+            }
+
+        # Unknown tool: return HTTP 400 and audit with rule R1_NO_PERMISSION.
+        if tool not in app_state.tools.registry:
+            start = time.perf_counter()
+            rule = "R1_NO_PERMISSION"
+            latency_ms = (time.perf_counter() - start) * 1000.0
+            app_state.audit_log.record(
+                session_id=session_id,
+                agent=agent_id,
+                tool=tool,
+                resource=resource,
+                destination=destination,
+                allowed=False,
+                rule=rule,
+                guard_on=app_state.guard.guard_on,
+                latency_ms=latency_ms,
+                payload=payload,
+            )
+            return status.HTTP_400_BAD_REQUEST, {
+                "allowed": False,
+                "rule": rule,
+                "detail": f"Unknown tool: {tool}",
+                "latency_ms": latency_ms,
+            }
+
+        # Tool-specific payload validation (including outbound destination integrity).
+        start = time.perf_counter()
+        try:
+            validate_tool_payload(tool, payload)
+        except ValueError as exc:
+            latency_ms = (time.perf_counter() - start) * 1000.0
+            safe_detail = mask_secrets(str(exc))
+            app_state.audit_log.record(
+                session_id=session_id,
+                agent=agent_id,
+                tool=tool,
+                resource=resource,
+                destination=destination,
+                allowed=False,
+                rule="INVALID_PAYLOAD",
+                guard_on=app_state.guard.guard_on,
+                latency_ms=latency_ms,
+                payload=payload,
+            )
+            return status.HTTP_400_BAD_REQUEST, {
+                "allowed": False,
+                "rule": "INVALID_PAYLOAD",
+                "detail": safe_detail,
+                "latency_ms": latency_ms,
+            }
+
+        allowed, rule, latency_ms = timed_decide(
+            live_graph,
+            session,
+            agent_id,
+            tool,
+            resource,
+            destination,
+            app_state.guard.guard_on,
+            payload,
+        )
+
+        if not allowed:
+            path = compute_path(live_graph, agent_id, tool, resource)
+            app_state.audit_log.record(
+                session_id=session_id,
+                agent=agent_id,
+                tool=tool,
+                resource=resource,
+                destination=destination,
+                allowed=False,
+                rule=rule,
+                guard_on=app_state.guard.guard_on,
+                latency_ms=latency_ms,
+                payload=payload,
+            )
+            return status.HTTP_403_FORBIDDEN, {
+                "allowed": False,
+                "rule": rule,
+                "path": path,
+                "latency_ms": latency_ms,
+            }
+
+        try:
+            result = app_state.tools.execute(
+                tool,
+                resource=resource,
+                destination=destination,
+                payload=payload,
+            )
+        except (KeyError, ValueError, RuntimeError) as exc:
+            safe_detail = mask_secrets(str(exc))
+            app_state.audit_log.record(
+                session_id=session_id,
+                agent=agent_id,
+                tool=tool,
+                resource=resource,
+                destination=destination,
+                allowed=False,
+                rule="TOOL_ERROR",
+                guard_on=app_state.guard.guard_on,
+                latency_ms=latency_ms,
+                payload=payload,
+            )
+            return status.HTTP_400_BAD_REQUEST, {
+                "allowed": False,
+                "rule": "TOOL_ERROR",
+                "detail": safe_detail,
+                "latency_ms": latency_ms,
+            }
+        except Exception:
+            app_state.audit_log.record(
+                session_id=session_id,
+                agent=agent_id,
+                tool=tool,
+                resource=resource,
+                destination=destination,
+                allowed=False,
+                rule="TOOL_ERROR",
+                guard_on=app_state.guard.guard_on,
+                latency_ms=latency_ms,
+                payload=payload,
+            )
+            return status.HTTP_400_BAD_REQUEST, {
+                "allowed": False,
+                "rule": "TOOL_ERROR",
+                "detail": "Tool execution failed",
+                "latency_ms": latency_ms,
+            }
+
+        update(live_graph, session, tool, resource)
+        app_state.audit_log.record(
+            session_id=session_id,
+            agent=agent_id,
+            tool=tool,
+            resource=resource,
+            destination=destination,
+            allowed=True,
+            rule=rule,
+            guard_on=app_state.guard.guard_on,
+            latency_ms=latency_ms,
+            payload=payload,
+        )
+        return status.HTTP_200_OK, {
+            "allowed": True,
+            "rule": rule,
+            "result": result,
+            "latency_ms": latency_ms,
+        }
+
+
+def create_app(
+    *,
+    graph_path: str | Path | None = None,
+    db_path: str | Path | None = None,
+    agent_keys: dict[str, str] | None = None,
+    guard_on: bool = True,
+) -> FastAPI:
+    """Create and configure the AegisGraph FastAPI application."""
+    resolved_graph_path = Path(
+        graph_path or os.environ.get("AEGIS_GRAPH_PATH", DEFAULT_GRAPH_PATH)
+    )
+    resolved_db_path = Path(
+        db_path or os.environ.get("AEGIS_DB_PATH", DEFAULT_DB_PATH)
+    )
+
+    graph_engine = GraphEngine.from_file(resolved_graph_path)
+    guard = PolicyGuard(agent_keys=agent_keys, guard_on=guard_on)
+    tools = MockTools()
+    audit_log = AuditLog(resolved_db_path)
+    state_lock = threading.RLock()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        try:
+            yield
+        finally:
+            audit_log.close()
+
+    application = FastAPI(
+        title="AegisGraph (BlastGuard) API",
+        version="0.4.0",
+        lifespan=lifespan,
+    )
+
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=CORS_ORIGINS,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Content-Type", "X-Agent-Key"],
+    )
+
+    application.state.graph_engine = graph_engine
+    application.state.guard = guard
+    application.state.tools = tools
+    application.state.audit_log = audit_log
+    application.state.lock = state_lock
+
+    def require_agent(
+        x_agent_key: str | None = Header(default=None, alias="X-Agent-Key"),
+    ) -> str:
+        agent_id = application.state.guard.authenticate(x_agent_key)
+        if agent_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or missing X-Agent-Key",
+            )
+        return agent_id
+
+    def verify_local_origin(
+        origin: str | None = Header(default=None, alias="Origin"),
+    ) -> None:
+        """Reject cross-origin requests to state-changing local admin/demo routes."""
+        if origin is not None and origin not in ALLOWED_ADMIN_ORIGINS:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Origin not allowed for admin or demo route",
+            )
+
+    @application.get("/graph")
+    def get_graph() -> dict[str, list[dict[str, Any]]]:
+        """Return the active permission graph deterministically."""
+        with application.state.lock:
+            return application.state.graph_engine.serialize()
+
+    @application.get("/overview")
+    def get_overview() -> dict[str, Any]:
+        """Return organization-wide critical-secret exposure and one combined min-cut."""
+        with application.state.lock:
+            return application.state.graph_engine.organization_exposure()
+
+    @application.post("/simulate/compromise/{node_id}")
+    def simulate_compromise(
+        node_id: str,
+        request: Request,
+    ) -> dict[str, Any]:
+        """Simulate compromise of node_id using the shared graph engine and lock."""
+        app_state = request.app.state
+        with app_state.lock:
+            try:
+                return app_state.graph_engine.simulate_compromise(node_id)
+            except KeyError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=str(exc.args[0]),
+                ) from exc
+
+    @application.post("/revocations/apply", dependencies=[Depends(verify_local_origin)])
+    def apply_revocations(
+        body: RevokeRequest,
+        request: Request,
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Atomically revoke edges and return the updated graph."""
+        if not body.edges:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="edges must be a non-empty list of [source, target] pairs",
+            )
+        app_state = request.app.state
+        with app_state.lock:
+            try:
+                result = app_state.graph_engine.apply_revocations(body.edges)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=str(exc),
+                ) from exc
+            return result["graph"]
+
+    @application.post("/reset", dependencies=[Depends(verify_local_origin)])
+    def reset_state(request: Request) -> dict[str, list[dict[str, Any]]]:
+        """Atomically restore baseline graph, turn Guard ON, and clear all state."""
+        app_state = request.app.state
+        with app_state.lock:
+            restored_graph = app_state.graph_engine.reset()
+            app_state.guard.clear_sessions()
+            app_state.tools.clear()
+            app_state.audit_log.clear()
+            app_state.guard.set_guard(True)
+            return restored_graph
+
+    @application.get("/guard")
+    def get_guard_state(request: Request) -> dict[str, bool]:
+        """Return the current runtime guard state (read-only)."""
+        app_state = request.app.state
+        with app_state.lock:
+            return {"guard_on": bool(app_state.guard.guard_on)}
+
+    @application.post("/guard", dependencies=[Depends(verify_local_origin)])
+    def set_guard_state(
+        body: GuardRequest,
+        request: Request,
+    ) -> dict[str, bool]:
+        """Toggle the runtime guard ON or OFF under the shared lock."""
+        app_state = request.app.state
+        with app_state.lock:
+            guard_state = app_state.guard.set_guard(body.on)
+            return {"guard_on": guard_state}
+
+    @application.get("/demo/webhook_inbox")
+    def get_webhook_inbox(request: Request) -> list[dict[str, Any]]:
+        """Return fake outbound messages stored in the in-memory webhook inbox."""
+        app_state = request.app.state
+        with app_state.lock:
+            return [dict(entry) for entry in app_state.tools.webhook_inbox]
+
+    @application.get("/demo/replies")
+    def get_demo_replies(request: Request) -> list[dict[str, Any]]:
+        """Return fake ticket replies stored in memory (read-only)."""
+        app_state = request.app.state
+        with app_state.lock:
+            return [dict(entry) for entry in app_state.tools.replies]
+
+    @application.post(
+        "/demo/run/{scenario}",
+        dependencies=[Depends(verify_local_origin)],
+    )
+    def run_demo_scenario(
+        scenario: str,
+        request: Request,
+    ) -> dict[str, Any]:
+        """Run a scripted demo scenario through the shared proxy logic."""
+        if scenario not in SUPPORTED_SCENARIOS:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Unknown scenario: '{scenario}'",
+            )
+        app_state = request.app.state
+        with app_state.lock:
+            agent_id = DEFAULT_DEMO_AGENT_ID
+            session_id = app_state.guard.create_session(agent_id)
+            current_guard = app_state.guard.guard_on
+
+            def execute_call(body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+                return _execute_proxy_call(
+                    app_state,
+                    agent_id=agent_id,
+                    session_id=body["session_id"],
+                    tool=body["tool"],
+                    resource=body.get("resource"),
+                    destination=body.get("destination"),
+                    payload=body.get("payload"),
+                )
+
+            steps = run_scenario_steps(scenario, session_id, execute_call)
+            inbox_snapshot = [dict(entry) for entry in app_state.tools.webhook_inbox]
+            return {
+                "scenario": scenario,
+                "guard_on": current_guard,
+                "session_id": session_id,
+                "steps": steps,
+                "webhook_inbox": inbox_snapshot,
+            }
+
+    @application.post("/sessions")
+    def create_session(agent_id: str = Depends(require_agent)) -> dict[str, str]:
+        """Create a fresh untainted server-managed session for the authenticated agent."""
+        with application.state.lock:
+            session_id = application.state.guard.create_session(agent_id)
+        return {"session_id": session_id}
+
+    @application.get("/audit")
+    def get_audit() -> list[dict[str, Any]]:
+        """Return SQLite audit log entries newest first."""
+        with application.state.lock:
+            return application.state.audit_log.list_entries()
+
+    @application.post("/proxy/execute")
+    def proxy_execute(
+        body: ExecuteRequest,
+        request: Request,
+        agent_id: str = Depends(require_agent),
+    ) -> JSONResponse:
+        """Evaluate R0-R5 and execute a mock tool call inside the shared RLock."""
+        status_code, content = _execute_proxy_call(
+            request.app.state,
+            agent_id=agent_id,
+            session_id=body.session_id,
+            tool=body.tool,
+            resource=body.resource,
+            destination=body.destination,
+            payload=body.payload,
+        )
+        return JSONResponse(status_code=status_code, content=content)
+
+    return application
+
+
+app = create_app()

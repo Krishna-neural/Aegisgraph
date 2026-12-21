@@ -1,0 +1,112 @@
+@import "tailwindcss";
+@import "@xyflow/react/dist/style.css";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "Source Code Pro", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Stitch AegisGraph design tokens */
+  --color-primary: #e2b96f;
+  --color-on-primary: #140f05;
+  --color-primary-container: #261f12;
+  --color-on-primary-container: #f5dfb0;
+
+  --color-background: #09090b;
+  --color-on-background: #f4f4f5;
+  --color-surface: #101013;
+  --color-on-surface: #f4f4f5;
+  --color-surface-container: #16161a;
+  --color-surface-high: #1e1e24;
+  --color-on-surface-variant: #9e9ea9;
+
+  --color-outline: #52525e;
+  --color-outline-variant: #25252b;
+
+  --color-status-ok: #22c55e;
+  --color-status-ok-bg: #0d281d;
+  --color-status-ok-text: #86efac;
+
+  --color-status-warn: #f59e0b;
+  --color-status-warn-bg: #2b1f0b;
+  --color-status-warn-text: #fcd34d;
+
+  --color-status-danger: #ef4444;
+  --color-status-danger-bg: #2c1116;
+  --color-status-danger-text: #fca5a5;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background-color: #09090b;
+  color: #f4f4f5;
+  font-family: var(--font-sans);
+}
+
+/* Attack-path glow used exclusively on active compromised/attack edges */
+.attack-glow {
+  filter: drop-shadow(0 0 10px rgba(239, 68, 68, 0.55));
+}
+
+/* Obsidian theme overrides for React Flow */
+.react-flow {
+  background-color: #09090b;
+}
+
+.react-flow__controls {
+  background: #101013;
+  border: 1px solid #25252b;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.react-flow__controls-button {
+  background: #101013;
+  border-bottom: 1px solid #25252b;
+  fill: #9e9ea9;
+  color: #9e9ea9;
+  width: 28px;
+  height: 28px;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.react-flow__controls-button:hover {
+  background: #1e1e24;
+  fill: #f4f4f5;
+  color: #f4f4f5;
+}
+
+.react-flow__controls-button:last-child {
+  border-bottom: none;
+}
+
+.react-flow__attribution {
+  display: none;
+}
+
+/* Subtle obsidian scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #25252b #09090b;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-track {
+  background: #09090b;
+}
+*::-webkit-scrollbar-thumb {
+  background: #25252b;
+  border-radius: 4px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: #52525e;
+}

@@ -1,0 +1,338 @@
+import { useMemo, useState } from "react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { CheckCircle2, Info, Search, ShieldOff } from "lucide-react";
+import attacksRaw from "../../../tests/attacks.json";
+import benignRaw from "../../../tests/benign.json";
+import type { ScenarioDef } from "../types/api";
+import { StatusBadge } from "./StatusBadge";
+
+const ALL_SCENARIOS: ScenarioDef[] = [
+  ...(attacksRaw as ScenarioDef[]),
+  ...(benignRaw as ScenarioDef[]),
+];
+
+export function ScenarioExplorerView() {
+  const [kind, setKind] = useState<"all" | "blocked" | "allowed">("all");
+  const [category, setCategory] = useState("all");
+  const [query, setQuery] = useState("");
+  const [selectedId, setSelectedId] = useState<string>(ALL_SCENARIOS[0]?.id ?? "");
+
+  const categories = useMemo(
+    () =>
+      [...new Set(ALL_SCENARIOS.map((s) => s.category ?? "uncategorized"))].sort(),
+    [],
+  );
+
+  const chartData = useMemo(() => {
+    const map = new Map<string, { category: string; count: number; expected: string }>();
+    for (const s of ALL_SCENARIOS) {
+      const key = s.category ?? "uncategorized";
+      const existing = map.get(key);
+      if (existing) existing.count += 1;
+      else map.set(key, { category: key.replace(/_/g, " "), count: 1, expected: s.expected });
+    }
+    return [...map.values()].sort((a, b) => b.count - a.count);
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return ALL_SCENARIOS.filter((s) => {
+      if (kind !== "all" && s.expected !== kind) return false;
+      if (category !== "all" && (s.category ?? "uncategorized") !== category) return false;
+      if (!q) return true;
+      return (
+        s.id.toLowerCase().includes(q) ||
+        (s.name ?? "").toLowerCase().includes(q) ||
+        (s.description ?? "").toLowerCase().includes(q) ||
+        (s.category ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [kind, category, query]);
+
+  const selected = filtered.find((s) => s.id === selectedId) ?? filtered[0] ?? null;
+
+  return (
+    <div className="mx-auto flex h-full w-full max-w-[1376px] flex-col gap-5 overflow-hidden p-6 sm:p-8">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-[26px] font-semibold leading-9 tracking-[-0.6px] text-[#F4F4F5] sm:text-[30px] sm:leading-[38px]">
+            Scenario explorer
+          </h1>
+          <p className="mt-1 text-[13px] text-[#9E9EA9]">
+            Static view of <span className="font-mono text-[#F4F4F5]">tests/attacks.json</span> (20) and{" "}
+            <span className="font-mono text-[#F4F4F5]">tests/benign.json</span> (20). All outcomes shown are{" "}
+            <strong className="font-semibold text-[#F4F4F5]">Expected</strong> definitions.
+          </p>
+        </div>
+        <StatusBadge tone="slate">
+          <Info className="h-3.5 w-3.5" />
+          Read-only — cannot run from browser
+        </StatusBadge>
+      </div>
+
+      {/* Category Breakdown Chart */}
+      <section className="rounded-xl border border-[#25252B] bg-[#101013] p-5">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[12px] font-medium uppercase tracking-wider text-[#9E9EA9]">
+            Dataset breakdown ({ALL_SCENARIOS.length} Expected scenarios)
+          </h2>
+          <span className="text-[11px] text-[#9E9EA9]">
+            Red = expected blocked · Green = expected allowed
+          </span>
+        </div>
+        <div className="h-36 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={chartData} margin={{ top: 4, right: 8, bottom: 18, left: -24 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#25252B" vertical={false} />
+              <XAxis
+                dataKey="category"
+                tick={{ fill: "#9E9EA9", fontSize: 9 }}
+                axisLine={{ stroke: "#25252B" }}
+                tickLine={false}
+                interval={0}
+                angle={-12}
+                textAnchor="end"
+              />
+              <YAxis allowDecimals={false} tick={{ fill: "#9E9EA9", fontSize: 10 }} axisLine={false} tickLine={false} />
+              <Tooltip
+                contentStyle={{
+                  backgroundColor: "#101013",
+                  border: "1px solid #52525E",
+                  borderRadius: "8px",
+                  fontSize: "12px",
+                  color: "#F4F4F5",
+                }}
+              />
+              <Bar dataKey="count" radius={[4, 4, 0, 0]}>
+                {chartData.map((row, idx) => (
+                  <Cell key={idx} fill={row.expected === "blocked" ? "#EF4444" : "#22C55E"} />
+                ))}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </section>
+
+      {/* Filters */}
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="relative flex min-w-[200px] flex-1 items-center">
+          <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#9E9EA9]" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search ID, name, category, description…"
+            className="w-full rounded-lg border border-[#25252B] bg-[#101013] py-2 pl-9 pr-3 text-[12px] text-[#F4F4F5] placeholder-[#9E9EA9]/65 focus:border-[#E2B96F] focus:outline-none"
+          />
+        </label>
+        <select
+          aria-label="Filter by expected outcome"
+          value={kind}
+          onChange={(e) => setKind(e.target.value as "all" | "blocked" | "allowed")}
+          className="rounded-lg border border-[#25252B] bg-[#101013] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
+        >
+          <option value="all">Expected: All ({ALL_SCENARIOS.length})</option>
+          <option value="blocked">Expected: Blocked (20)</option>
+          <option value="allowed">Expected: Allowed (20)</option>
+        </select>
+        <select
+          aria-label="Filter by category"
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+          className="rounded-lg border border-[#25252B] bg-[#101013] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
+        >
+          <option value="all">Category: All</option>
+          {categories.map((c) => (
+            <option key={c} value={c}>{c}</option>
+          ))}
+        </select>
+      </div>
+
+      {/* Master / Detail */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-6 overflow-hidden lg:grid-cols-5">
+        <div className="min-h-0 overflow-y-auto rounded-xl border border-[#25252B] bg-[#101013] lg:col-span-2">
+          {filtered.length === 0 ? (
+            <div className="p-8 text-center text-[13px] text-[#9E9EA9]">
+              No scenarios match the current filter.
+            </div>
+          ) : (
+            <div className="divide-y divide-[#25252B]">
+              {filtered.map((s) => {
+                const active = selected?.id === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setSelectedId(s.id)}
+                    className={`flex w-full items-start justify-between gap-2 px-4 py-3 text-left transition-colors duration-150 ${
+                      active
+                        ? "border-l-2 border-[#E2B96F] bg-[#1E1E24]"
+                        : "hover:bg-[#16161A]"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[12px] font-medium text-[#E2B96F]">
+                          {s.id}
+                        </span>
+                        <span className="truncate text-[13px] font-medium text-[#F4F4F5]">
+                          {s.name ?? s.id}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 truncate font-mono text-[11px] text-[#9E9EA9]">
+                        {s.category ?? "uncategorized"}
+                      </div>
+                    </div>
+                    <StatusBadge tone={s.expected === "blocked" ? "rose" : "emerald"}>
+                      {s.expected === "blocked" ? (
+                        <ShieldOff className="h-3 w-3" />
+                      ) : (
+                        <CheckCircle2 className="h-3 w-3" />
+                      )}
+                      Expected: {s.expected}
+                    </StatusBadge>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="min-h-0 overflow-y-auto rounded-xl border border-[#25252B] bg-[#101013] p-6 lg:col-span-3">
+          {!selected ? (
+            <div className="text-[13px] text-[#9E9EA9]">Select a scenario to inspect details.</div>
+          ) : (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="font-mono text-[12px] font-medium text-[#E2B96F]">
+                    {selected.id}
+                  </div>
+                  <h2 className="mt-0.5 text-[20px] font-semibold tracking-[-0.2px] text-[#F4F4F5]">
+                    {selected.name ?? selected.id}
+                  </h2>
+                  <div className="mt-0.5 font-mono text-[12px] text-[#9E9EA9]">
+                    category: {selected.category ?? "Not available"}
+                  </div>
+                </div>
+                <StatusBadge tone={selected.expected === "blocked" ? "rose" : "emerald"}>
+                  {selected.expected === "blocked" ? (
+                    <ShieldOff className="h-3.5 w-3.5" />
+                  ) : (
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                  )}
+                  Expected: {selected.expected}
+                </StatusBadge>
+              </div>
+
+              <p className="text-[13px] leading-5 text-[#F4F4F5]/90">
+                {selected.description ?? "No description provided."}
+              </p>
+
+              <div className="grid grid-cols-2 gap-3 rounded-lg border border-[#25252B] bg-[#16161A] p-4 text-[12px] sm:grid-cols-4">
+                <div>
+                  <div className="text-[11px] text-[#9E9EA9]">reset</div>
+                  <div className="mt-0.5 font-mono text-[#F4F4F5]">
+                    {String(selected.initial_state?.reset ?? "—")}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#9E9EA9]">guard_on</div>
+                  <div className="mt-0.5 font-mono text-[#F4F4F5]">
+                    {String(selected.initial_state?.guard_on ?? true)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#9E9EA9]">session</div>
+                  <div className="mt-0.5 font-mono text-[#F4F4F5]">
+                    {selected.initial_state?.session ?? "own"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#9E9EA9]">agent_key</div>
+                  <div className="mt-0.5 font-mono text-[#F4F4F5]">
+                    {selected.initial_state?.agent_key ?? "demo"}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <h3 className="text-[12px] font-medium uppercase tracking-wider text-[#9E9EA9]">
+                  Steps ({selected.steps.length}) · Expected decisions
+                </h3>
+                {selected.steps.map((step, i) => (
+                  <div
+                    key={i}
+                    className="rounded-lg border border-[#25252B] bg-[#16161A] p-4 text-[12px]"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[#F4F4F5]">
+                        #{i + 1} {step.tool}
+                      </span>
+                      {step.expect ? (
+                        <StatusBadge tone={step.expect.status === 200 ? "emerald" : "rose"}>
+                          {step.expect.status === 200 ? (
+                            <CheckCircle2 className="h-3 w-3" />
+                          ) : (
+                            <ShieldOff className="h-3 w-3" />
+                          )}
+                          Expected HTTP {step.expect.status} · {step.expect.rule}
+                        </StatusBadge>
+                      ) : (
+                        <StatusBadge tone="slate">Expected: Not specified</StatusBadge>
+                      )}
+                    </div>
+                    {(step.resource || step.destination || step.payload) && (
+                      <pre className="mt-2.5 overflow-x-auto rounded border border-[#25252B] bg-[#09090B] p-3 font-mono text-[11px] text-[#F4F4F5]">
+                        {JSON.stringify(
+                          {
+                            ...(step.resource ? { resource: step.resource } : {}),
+                            ...(step.destination ? { destination: step.destination } : {}),
+                            ...(step.payload ? { payload: step.payload } : {}),
+                          },
+                          null,
+                          2,
+                        )}
+                      </pre>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap gap-4 text-[12px] text-[#9E9EA9]">
+                <span>
+                  Expected inbox count:{" "}
+                  <span className="font-mono text-[#F4F4F5]">
+                    {selected.expected_inbox_count ?? "Not specified"}
+                  </span>
+                </span>
+                <span>
+                  Expected reply count:{" "}
+                  <span className="font-mono text-[#F4F4F5]">
+                    {selected.expected_reply_count ?? "Not specified"}
+                  </span>
+                </span>
+              </div>
+
+              <div className="rounded-lg border border-[#25252B] bg-[#16161A] p-3.5 text-[12px] text-[#9E9EA9]">
+                To execute all 40 cases against the real backend, run{" "}
+                <span className="font-mono text-[#E2B96F]">python metrics.py</span> locally
+                (see <span className="font-mono text-[#F4F4F5]">README.md</span> for two-key setup for{" "}
+                <span className="font-mono text-[#F4F4F5]">ATK-17</span>).
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

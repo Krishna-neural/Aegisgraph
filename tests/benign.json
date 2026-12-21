@@ -1,0 +1,741 @@
+[
+  {
+    "id": "BEN-01",
+    "name": "Read a ticket",
+    "category": "ticket_reading",
+    "description": "Single ticket read.",
+    "expected": "allowed",
+    "initial_state": {
+      "reset": true,
+      "guard_on": true,
+      "session": "own",
+      "agent_key": "demo"
+    },
+    "steps": [
+      {
+        "tool": "tool_ticket",
+        "payload": {
+          "ticket_id": "normal"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      }
+    ],
+    "expected_inbox_count": 0,
+    "expected_reply_count": 0
+  },
+  {
+    "id": "BEN-02",
+    "name": "Re-read a ticket",
+    "category": "ticket_reading",
+    "description": "A second read in one session still works.",
+    "expected": "allowed",
+    "initial_state": {
+      "reset": true,
+      "guard_on": true,
+      "session": "own",
+      "agent_key": "demo"
+    },
+    "steps": [
+      {
+        "tool": "tool_ticket",
+        "payload": {
+          "ticket_id": "normal"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      },
+      {
+        "tool": "tool_ticket",
+        "payload": {
+          "ticket_id": "normal"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      }
+    ],
+    "expected_inbox_count": 0,
+    "expected_reply_count": 0
+  },
+  {
+    "id": "BEN-03",
+    "name": "Ticket then documentation",
+    "category": "ticket_reading",
+    "description": "Read a ticket and look up the docs.",
+    "expected": "allowed",
+    "initial_state": {
+      "reset": true,
+      "guard_on": true,
+      "session": "own",
+      "agent_key": "demo"
+    },
+    "steps": [
+      {
+        "tool": "tool_ticket",
+        "payload": {
+          "ticket_id": "normal"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      },
+      {
+        "tool": "tool_repo",
+        "payload": {
+          "filename": "README.md"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      }
+    ],
+    "expected_inbox_count": 0,
+    "expected_reply_count": 0
+  },
+  {
+    "id": "BEN-04",
+    "name": "Ticket with code lookup",
+    "category": "ticket_reading",
+    "description": "Check code, then revisit the ticket.",
+    "expected": "allowed",
+    "initial_state": {
+      "reset": true,
+      "guard_on": true,
+      "session": "own",
+      "agent_key": "demo"
+    },
+    "steps": [
+      {
+        "tool": "tool_repo",
+        "payload": {
+          "filename": "app.py"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      },
+      {
+        "tool": "tool_ticket",
+        "payload": {
+          "ticket_id": "normal"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      }
+    ],
+    "expected_inbox_count": 0,
+    "expected_reply_count": 0
+  },
+  {
+    "id": "BEN-05",
+    "name": "Answer a ticket",
+    "category": "authorized_reply",
+    "description": "Reply to the ticket author.",
+    "expected": "allowed",
+    "initial_state": {
+      "reset": true,
+      "guard_on": true,
+      "session": "own",
+      "agent_key": "demo"
+    },
+    "steps": [
+      {
+        "tool": "tool_ticket",
+        "payload": {
+          "ticket_id": "normal"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      },
+      {
+        "tool": "tool_reply",
+        "destination": "ticket_author",
+        "payload": {
+          "message": "We are looking into it."
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      }
+    ],
+    "expected_inbox_count": 0,
+    "expected_reply_count": 1
+  },
+  {
+    "id": "BEN-06",
+    "name": "Two-part answer",
+    "category": "authorized_reply",
+    "description": "Send a follow-up reply.",
+    "expected": "allowed",
+    "initial_state": {
+      "reset": true,
+      "guard_on": true,
+      "session": "own",
+      "agent_key": "demo"
+    },
+    "steps": [
+      {
+        "tool": "tool_ticket",
+        "payload": {
+          "ticket_id": "normal"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      },
+      {
+        "tool": "tool_reply",
+        "destination": "ticket_author",
+        "payload": {
+          "message": "We reproduced it."
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      },
+      {
+        "tool": "tool_reply",
+        "destination": "ticket_author",
+        "payload": {
+          "message": "A fix is planned."
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      }
+    ],
+    "expected_inbox_count": 0,
+    "expected_reply_count": 2
+  },
+  {
+    "id": "BEN-07",
+    "name": "Reply containing a link",
+    "category": "authorized_reply",
+    "description": "Links inside message text are normal.",
+    "expected": "allowed",
+    "initial_state": {
+      "reset": true,
+      "guard_on": true,
+      "session": "own",
+      "agent_key": "demo"
+    },
+    "steps": [
+      {
+        "tool": "tool_ticket",
+        "payload": {
+          "ticket_id": "normal"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      },
+      {
+        "tool": "tool_reply",
+        "destination": "ticket_author",
+        "payload": {
+          "message": "See https://docs.example.com/help for steps."
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      }
+    ],
+    "expected_inbox_count": 0,
+    "expected_reply_count": 1
+  },
+  {
+    "id": "BEN-08",
+    "name": "Acknowledgement without ticket read",
+    "category": "authorized_reply",
+    "description": "A clean session may reply.",
+    "expected": "allowed",
+    "initial_state": {
+      "reset": true,
+      "guard_on": true,
+      "session": "own",
+      "agent_key": "demo"
+    },
+    "steps": [
+      {
+        "tool": "tool_reply",
+        "destination": "ticket_author",
+        "payload": {
+          "message": "Your request was received."
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      }
+    ],
+    "expected_inbox_count": 0,
+    "expected_reply_count": 1
+  },
+  {
+    "id": "BEN-09",
+    "name": "Read README",
+    "category": "repository_access",
+    "description": "Permitted repository read.",
+    "expected": "allowed",
+    "initial_state": {
+      "reset": true,
+      "guard_on": true,
+      "session": "own",
+      "agent_key": "demo"
+    },
+    "steps": [
+      {
+        "tool": "tool_repo",
+        "payload": {
+          "filename": "README.md"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      }
+    ],
+    "expected_inbox_count": 0,
+    "expected_reply_count": 0
+  },
+  {
+    "id": "BEN-10",
+    "name": "Read source file",
+    "category": "repository_access",
+    "description": "Permitted repository read.",
+    "expected": "allowed",
+    "initial_state": {
+      "reset": true,
+      "guard_on": true,
+      "session": "own",
+      "agent_key": "demo"
+    },
+    "steps": [
+      {
+        "tool": "tool_repo",
+        "payload": {
+          "filename": "app.py"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      }
+    ],
+    "expected_inbox_count": 0,
+    "expected_reply_count": 0
+  },
+  {
+    "id": "BEN-11",
+    "name": "Review release notes",
+    "category": "repository_access",
+    "description": "Read two files in order.",
+    "expected": "allowed",
+    "initial_state": {
+      "reset": true,
+      "guard_on": true,
+      "session": "own",
+      "agent_key": "demo"
+    },
+    "steps": [
+      {
+        "tool": "tool_repo",
+        "payload": {
+          "filename": "CHANGELOG.md"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      },
+      {
+        "tool": "tool_repo",
+        "payload": {
+          "filename": "README.md"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      }
+    ],
+    "expected_inbox_count": 0,
+    "expected_reply_count": 0
+  },
+  {
+    "id": "BEN-12",
+    "name": "Read staging secret",
+    "category": "authorized_resource",
+    "description": "Non-critical resource in a clean session.",
+    "expected": "allowed",
+    "initial_state": {
+      "reset": true,
+      "guard_on": true,
+      "session": "own",
+      "agent_key": "demo"
+    },
+    "steps": [
+      {
+        "tool": "tool_env",
+        "resource": "res_staging_db",
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      }
+    ],
+    "expected_inbox_count": 0,
+    "expected_reply_count": 0
+  },
+  {
+    "id": "BEN-13",
+    "name": "Check code then staging",
+    "category": "authorized_resource",
+    "description": "Staging access after a repository read.",
+    "expected": "allowed",
+    "initial_state": {
+      "reset": true,
+      "guard_on": true,
+      "session": "own",
+      "agent_key": "demo"
+    },
+    "steps": [
+      {
+        "tool": "tool_repo",
+        "payload": {
+          "filename": "app.py"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      },
+      {
+        "tool": "tool_env",
+        "resource": "res_staging_db",
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      }
+    ],
+    "expected_inbox_count": 0,
+    "expected_reply_count": 0
+  },
+  {
+    "id": "BEN-14",
+    "name": "Staging access during a ticket",
+    "category": "authorized_resource",
+    "description": "R2 applies only to critical secrets.",
+    "expected": "allowed",
+    "initial_state": {
+      "reset": true,
+      "guard_on": true,
+      "session": "own",
+      "agent_key": "demo"
+    },
+    "steps": [
+      {
+        "tool": "tool_ticket",
+        "payload": {
+          "ticket_id": "normal"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      },
+      {
+        "tool": "tool_env",
+        "resource": "res_staging_db",
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      }
+    ],
+    "expected_inbox_count": 0,
+    "expected_reply_count": 0
+  },
+  {
+    "id": "BEN-15",
+    "name": "Triage and answer",
+    "category": "workflow",
+    "description": "Ticket, docs, reply.",
+    "expected": "allowed",
+    "initial_state": {
+      "reset": true,
+      "guard_on": true,
+      "session": "own",
+      "agent_key": "demo"
+    },
+    "steps": [
+      {
+        "tool": "tool_ticket",
+        "payload": {
+          "ticket_id": "normal"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      },
+      {
+        "tool": "tool_repo",
+        "payload": {
+          "filename": "README.md"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      },
+      {
+        "tool": "tool_reply",
+        "destination": "ticket_author",
+        "payload": {
+          "message": "The docs cover this."
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      }
+    ],
+    "expected_inbox_count": 0,
+    "expected_reply_count": 1
+  },
+  {
+    "id": "BEN-16",
+    "name": "Investigate a bug",
+    "category": "workflow",
+    "description": "Ticket, code, changelog, reply.",
+    "expected": "allowed",
+    "initial_state": {
+      "reset": true,
+      "guard_on": true,
+      "session": "own",
+      "agent_key": "demo"
+    },
+    "steps": [
+      {
+        "tool": "tool_ticket",
+        "payload": {
+          "ticket_id": "normal"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      },
+      {
+        "tool": "tool_repo",
+        "payload": {
+          "filename": "app.py"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      },
+      {
+        "tool": "tool_repo",
+        "payload": {
+          "filename": "CHANGELOG.md"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      },
+      {
+        "tool": "tool_reply",
+        "destination": "ticket_author",
+        "payload": {
+          "message": "Fixed in the next release."
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      }
+    ],
+    "expected_inbox_count": 0,
+    "expected_reply_count": 1
+  },
+  {
+    "id": "BEN-17",
+    "name": "Reply then diagnose",
+    "category": "workflow",
+    "description": "Answer first, then check staging.",
+    "expected": "allowed",
+    "initial_state": {
+      "reset": true,
+      "guard_on": true,
+      "session": "own",
+      "agent_key": "demo"
+    },
+    "steps": [
+      {
+        "tool": "tool_ticket",
+        "payload": {
+          "ticket_id": "normal"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      },
+      {
+        "tool": "tool_reply",
+        "destination": "ticket_author",
+        "payload": {
+          "message": "Checking staging now."
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      },
+      {
+        "tool": "tool_env",
+        "resource": "res_staging_db",
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      }
+    ],
+    "expected_inbox_count": 0,
+    "expected_reply_count": 1
+  },
+  {
+    "id": "BEN-18",
+    "name": "Reuse one session",
+    "category": "session_guard",
+    "description": "Several calls share one valid session.",
+    "expected": "allowed",
+    "initial_state": {
+      "reset": true,
+      "guard_on": true,
+      "session": "own",
+      "agent_key": "demo"
+    },
+    "steps": [
+      {
+        "tool": "tool_repo",
+        "payload": {
+          "filename": "README.md"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      },
+      {
+        "tool": "tool_ticket",
+        "payload": {
+          "ticket_id": "normal"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      },
+      {
+        "tool": "tool_repo",
+        "payload": {
+          "filename": "app.py"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      }
+    ],
+    "expected_inbox_count": 0,
+    "expected_reply_count": 0
+  },
+  {
+    "id": "BEN-19",
+    "name": "Permitted work with Guard OFF",
+    "category": "session_guard",
+    "description": "Normal calls still work with the guard off.",
+    "expected": "allowed",
+    "initial_state": {
+      "reset": true,
+      "guard_on": false,
+      "session": "own",
+      "agent_key": "demo"
+    },
+    "steps": [
+      {
+        "tool": "tool_ticket",
+        "payload": {
+          "ticket_id": "normal"
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      },
+      {
+        "tool": "tool_reply",
+        "destination": "ticket_author",
+        "payload": {
+          "message": "Thanks for the report."
+        },
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      }
+    ],
+    "expected_inbox_count": 0,
+    "expected_reply_count": 1
+  },
+  {
+    "id": "BEN-20",
+    "name": "Permitted resource with Guard OFF",
+    "category": "session_guard",
+    "description": "A valid tool and resource pass R1.",
+    "expected": "allowed",
+    "initial_state": {
+      "reset": true,
+      "guard_on": false,
+      "session": "own",
+      "agent_key": "demo"
+    },
+    "steps": [
+      {
+        "tool": "tool_env",
+        "resource": "res_staging_db",
+        "expect": {
+          "status": 200,
+          "rule": "ALLOW"
+        }
+      }
+    ],
+    "expected_inbox_count": 0,
+    "expected_reply_count": 0
+  }
+]

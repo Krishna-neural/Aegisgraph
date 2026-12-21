@@ -1,0 +1,559 @@
+"""Graph loading, validation, reachability, minimum-cut, revocation, and reset."""
+
+from __future__ import annotations
+
+import copy
+import json
+from collections import deque
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+from typing import Any
+
+import networkx as nx
+
+VALID_NODE_TYPES: frozenset[str] = frozenset(
+    {"user", "device", "agent", "token", "tool", "secret"}
+)
+EXPOSURE_SOURCE_TYPES: frozenset[str] = frozenset({"agent", "user", "device"})
+
+
+def _require_non_empty_str(value: Any, field: str, context: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{context}: '{field}' must be a non-empty string")
+    return value
+
+
+def _validate_target_ids(targets: Iterable[str]) -> list[str]:
+    if isinstance(targets, (str, bytes)):
+        raise ValueError("'targets' must be an iterable of node IDs, not a string")
+    result: list[str] = []
+    for item in targets:
+        result.append(_require_non_empty_str(item, "target", "targets"))
+    return sorted(set(result))
+
+
+def build_graph(raw: Any) -> nx.DiGraph:
+    """Validate a raw JSON graph object and build a NetworkX DiGraph."""
+    if not isinstance(raw, dict):
+        raise ValueError("Graph JSON must be an object with 'nodes' and 'edges' lists")
+    if "nodes" not in raw or "edges" not in raw:
+        raise ValueError("Graph JSON must contain both 'nodes' and 'edges'")
+
+    nodes = raw["nodes"]
+    edges = raw["edges"]
+    if not isinstance(nodes, list):
+        raise ValueError("'nodes' must be a list")
+    if not isinstance(edges, list):
+        raise ValueError("'edges' must be a list")
+
+    graph = nx.DiGraph()
+    seen_ids: set[str] = set()
+
+    for idx, node in enumerate(nodes):
+        ctx = f"node[{idx}]"
+        if not isinstance(node, dict):
+            raise ValueError(f"{ctx} must be an object")
+
+        node_id = _require_non_empty_str(node.get("id"), "id", ctx)
+        if node_id in seen_ids:
+            raise ValueError(f"Duplicate node id: '{node_id}'")
+        seen_ids.add(node_id)
+
+        node_type = _require_non_empty_str(node.get("type"), "type", f"node '{node_id}'")
+        if node_type not in VALID_NODE_TYPES:
+            raise ValueError(
+                f"node '{node_id}': unknown type '{node_type}' "
+                f"(allowed: {sorted(VALID_NODE_TYPES)})"
+            )
+
+        attrs: dict[str, Any] = {"type": node_type}
+
+        if "label" in node:
+            attrs["label"] = _require_non_empty_str(
+                node["label"], "label", f"node '{node_id}'"
+            )
+        else:
+            attrs["label"] = node_id
+
+        if "sensitivity" in node:
+            sensitivity = node["sensitivity"]
+            if not isinstance(sensitivity, str) or not sensitivity.strip():
+                raise ValueError(
+                    f"node '{node_id}': 'sensitivity' must be a non-empty string"
+                )
+            attrs["sensitivity"] = sensitivity
+
+        for bool_field in ("untrusted_input", "external"):
+            if bool_field in node:
+                val = node[bool_field]
+                if not isinstance(val, bool):
+                    raise ValueError(
+                        f"node '{node_id}': '{bool_field}' must be a boolean"
+                    )
+                attrs[bool_field] = val
+
+        if "allow" in node:
+            allow = node["allow"]
+            if not isinstance(allow, list) or not all(
+                isinstance(item, str) and bool(item.strip()) for item in allow
+            ):
+                raise ValueError(
+                    f"node '{node_id}': 'allow' must be a list of non-empty strings"
+                )
+            attrs["allow"] = list(allow)
+
+        graph.add_node(node_id, **attrs)
+
+    seen_edges: set[tuple[str, str]] = set()
+    for idx, edge in enumerate(edges):
+        ctx = f"edge[{idx}]"
+        if not isinstance(edge, dict):
+            raise ValueError(f"{ctx} must be an object")
+
+        source = _require_non_empty_str(edge.get("source"), "source", ctx)
+        target = _require_non_empty_str(edge.get("target"), "target", ctx)
+
+        if source not in graph:
+            raise ValueError(f"{ctx}: unknown source node '{source}'")
+        if target not in graph:
+            raise ValueError(f"{ctx}: unknown target node '{target}'")
+
+        pair = (source, target)
+        if pair in seen_edges:
+            raise ValueError(f"Duplicate edge: '{source}' -> '{target}'")
+        seen_edges.add(pair)
+
+        revocable = edge.get("revocable", True)
+        if not isinstance(revocable, bool):
+            raise ValueError(
+                f"{ctx} ('{source}' -> '{target}'): 'revocable' must be a boolean"
+            )
+
+        graph.add_edge(source, target, revocable=revocable)
+
+    return graph
+
+
+def load_graph(path: str | Path) -> nx.DiGraph:
+    """Load and validate a graph JSON file from disk."""
+    graph_path = Path(path)
+    try:
+        with graph_path.open("r", encoding="utf-8") as handle:
+            raw = json.load(handle)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Malformed graph JSON in '{graph_path}': {exc}") from exc
+    return build_graph(raw)
+
+
+def serialize_graph(graph: nx.DiGraph) -> dict[str, list[dict[str, Any]]]:
+    """Serialize a NetworkX DiGraph deterministically to the API JSON format."""
+    nodes = [
+        {"id": node_id, **graph.nodes[node_id]}
+        for node_id in sorted(graph.nodes)
+    ]
+    edges = [
+        {
+            "source": source,
+            "target": target,
+            "revocable": bool(graph.edges[source, target].get("revocable", True)),
+        }
+        for source, target in sorted(graph.edges)
+    ]
+    return {"nodes": nodes, "edges": edges}
+
+
+def tool_reaches_secret(graph: nx.DiGraph, tool: str) -> bool:
+    """Return True if the tool has any outgoing edge to a secret node."""
+    if tool not in graph:
+        return False
+    return any(
+        graph.nodes[neighbor].get("type") == "secret"
+        for neighbor in graph.successors(tool)
+    )
+
+
+def reachable_critical(graph: nx.DiGraph, node_id: str) -> list[str]:
+    """Return sorted IDs of critical secrets reachable from node_id.
+
+    Uses arbitrary-depth directed reachability (nx.descendants), which excludes
+    node_id itself. Raises KeyError if node_id is not in graph.
+    """
+    if node_id not in graph:
+        raise KeyError(f"Unknown node: '{node_id}'")
+    return sorted(
+        node
+        for node in nx.descendants(graph, node_id)
+        if graph.nodes[node].get("type") == "secret"
+        and graph.nodes[node].get("sensitivity") == "critical"
+    )
+
+
+def shortest_path(graph: nx.DiGraph, source: str, target: str) -> list[str] | None:
+    """Return the shortest directed path from source to target, or None if unreachable.
+
+    Tie-breaking: BFS explores outgoing neighbors in sorted (lexicographical)
+    order, so when multiple shortest paths exist the lexicographically smallest
+    node-ID sequence is returned deterministically.
+    """
+    if source not in graph:
+        raise KeyError(f"Unknown node: '{source}'")
+    if target not in graph:
+        raise KeyError(f"Unknown node: '{target}'")
+    if source == target:
+        return [source]
+
+    queue: deque[str] = deque([source])
+    parent: dict[str, str | None] = {source: None}
+
+    while queue:
+        current = queue.popleft()
+        for neighbor in sorted(graph.successors(current)):
+            if neighbor in parent:
+                continue
+            parent[neighbor] = current
+            if neighbor == target:
+                path: list[str] = []
+                cursor: str | None = target
+                while cursor is not None:
+                    path.append(cursor)
+                    cursor = parent[cursor]
+                path.reverse()
+                return path
+            queue.append(neighbor)
+
+    return None
+
+
+def compute_path(
+    graph: nx.DiGraph,
+    agent: str,
+    tool: str,
+    resource: str | None = None,
+) -> list[str]:
+    """Return deterministic shortest agent -> tool (optionally -> resource) path, or []."""
+    if agent not in graph or tool not in graph:
+        return []
+    path = shortest_path(graph, agent, tool)
+    if path is None:
+        return []
+    if resource and graph.has_edge(tool, resource):
+        path.append(resource)
+    return path
+
+
+def _non_revocable_reachable(graph: nx.DiGraph, source: str) -> set[str]:
+    """Return nodes reachable from source using only non-revocable edges."""
+    non_revocable = nx.DiGraph()
+    non_revocable.add_nodes_from(graph.nodes)
+    for u, v, data in graph.edges(data=True):
+        if not data.get("revocable", True):
+            non_revocable.add_edge(u, v)
+    return {source, *nx.descendants(non_revocable, source)}
+
+
+def _unique_sink_id(graph: nx.DiGraph) -> str:
+    return _unique_temp_id(graph, "_SINK")
+
+
+def _unique_temp_id(graph: nx.DiGraph, base: str, avoid: set[str] | None = None) -> str:
+    reserved = avoid or set()
+    candidate = base
+    while candidate in graph or candidate in reserved:
+        candidate = f"_{candidate}"
+    return candidate
+
+
+def _multi_source_min_revocations(
+    graph: nx.DiGraph,
+    sources: Iterable[str],
+    targets: Iterable[str],
+) -> tuple[list[tuple[str, str]], str | None]:
+    """Compute ONE minimum-cardinality revocable cut across multiple sources and targets.
+
+    Connects a virtual super-source to all starting nodes with uncapacitated
+    edges, and all cuttable targets to a virtual super-sink with uncapacitated
+    edges. Does not merge separate per-agent cuts.
+    """
+    unique_sources = sorted(set(sources))
+    unique_targets = _validate_target_ids(targets)
+    for src in unique_sources:
+        if src not in graph:
+            raise KeyError(f"Unknown node: '{src}'")
+    for target in unique_targets:
+        if target not in graph:
+            raise KeyError(f"Unknown node: '{target}'")
+
+    if not unique_sources or not unique_targets:
+        return [], None
+
+    # Nodes reachable from ANY source strictly along non-revocable edges.
+    non_revocable = nx.DiGraph()
+    non_revocable.add_nodes_from(graph.nodes)
+    for u, v, data in graph.edges(data=True):
+        if not data.get("revocable", True):
+            non_revocable.add_edge(u, v)
+
+    unbounded_nodes: set[str] = set()
+    for src in unique_sources:
+        unbounded_nodes.add(src)
+        unbounded_nodes.update(nx.descendants(non_revocable, src))
+
+    uncuttable = [t for t in unique_targets if t in unbounded_nodes]
+    cuttable = [t for t in unique_targets if t not in unbounded_nodes]
+
+    if not cuttable:
+        return [], f"No revocable cut exists for: {', '.join(uncuttable)}."
+
+    flow_graph = nx.DiGraph()
+    flow_graph.add_nodes_from(graph.nodes)
+    for u, v, data in graph.edges(data=True):
+        if data.get("revocable", True):
+            flow_graph.add_edge(u, v, capacity=1)
+        else:
+            flow_graph.add_edge(u, v)  # uncapacitated = infinite capacity
+
+    super_source = _unique_temp_id(graph, "_SOURCE")
+    super_sink = _unique_temp_id(graph, "_SINK", avoid={super_source})
+    for src in unique_sources:
+        flow_graph.add_edge(super_source, src)  # uncapacitated
+    for target in cuttable:
+        flow_graph.add_edge(target, super_sink)  # uncapacitated
+
+    try:
+        _, (part_a, part_b) = nx.minimum_cut(flow_graph, super_source, super_sink)
+    except nx.NetworkXUnbounded:
+        all_targets = sorted(uncuttable + cuttable)
+        return [], f"No revocable cut exists for: {', '.join(all_targets)}."
+
+    revocations = sorted(
+        (u, v) for u, v in graph.edges() if u in part_a and v in part_b
+    )
+
+    message: str | None = None
+    if uncuttable:
+        message = (
+            f"No revocable cut exists for: {', '.join(uncuttable)}. "
+            "Computed minimum revocations for remaining target(s): "
+            f"{', '.join(cuttable)}."
+        )
+    return revocations, message
+
+
+def min_revocations(
+    graph: nx.DiGraph,
+    source: str,
+    targets: Iterable[str],
+) -> tuple[list[tuple[str, str]], str | None]:
+    """Compute a single minimum-cardinality revocable edge cut to a virtual super-sink.
+
+    Every revocable edge has unit capacity (1); non-revocable edges are
+    uncapacitated (infinite capacity). Targets that cannot be disconnected by
+    any revocable edge are reported in the returned message while a single cut
+    is still computed for the remaining targets.
+    """
+    if source not in graph:
+        raise KeyError(f"Unknown node: '{source}'")
+
+    unique_targets = _validate_target_ids(targets)
+    for target in unique_targets:
+        if target not in graph:
+            raise KeyError(f"Unknown node: '{target}'")
+
+    if not unique_targets:
+        return [], None
+
+    # A target has no finite revocable cut iff it is reachable from source
+    # strictly along non-revocable edges (including target == source).
+    unbounded_nodes = _non_revocable_reachable(graph, source)
+    uncuttable = [t for t in unique_targets if t in unbounded_nodes]
+    cuttable = [t for t in unique_targets if t not in unbounded_nodes]
+
+    if not cuttable:
+        message = f"No revocable cut exists for: {', '.join(uncuttable)}."
+        return [], message
+
+    flow_graph = nx.DiGraph()
+    flow_graph.add_nodes_from(graph.nodes)
+    for u, v, data in graph.edges(data=True):
+        if data.get("revocable", True):
+            flow_graph.add_edge(u, v, capacity=1)
+        else:
+            flow_graph.add_edge(u, v)  # uncapacitated = infinite capacity
+
+    sink = _unique_sink_id(graph)
+    for target in cuttable:
+        flow_graph.add_edge(target, sink)  # uncapacitated virtual super-sink edge
+
+    try:
+        _, (part_a, part_b) = nx.minimum_cut(flow_graph, source, sink)
+    except nx.NetworkXUnbounded:
+        all_targets = uncuttable + cuttable
+        message = f"No revocable cut exists for: {', '.join(sorted(all_targets))}."
+        return [], message
+
+    revocations = sorted(
+        (u, v) for u, v in graph.edges() if u in part_a and v in part_b
+    )
+
+    message: str | None = None
+    if uncuttable:
+        message = (
+            f"No revocable cut exists for: {', '.join(uncuttable)}. "
+            "Computed minimum revocations for remaining target(s): "
+            f"{', '.join(cuttable)}."
+        )
+    return revocations, message
+
+
+def _validate_edge_pairs(edge_pairs: Any) -> list[tuple[str, str]]:
+    if isinstance(edge_pairs, (str, bytes, dict)) or not isinstance(
+        edge_pairs, Iterable
+    ):
+        raise ValueError("edge_pairs must be a sequence of [source, target] pairs")
+
+    validated: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for idx, pair in enumerate(edge_pairs):
+        ctx = f"edge_pairs[{idx}]"
+        if isinstance(pair, (str, bytes)) or not isinstance(pair, Sequence):
+            raise ValueError(f"{ctx} must be a 2-element [source, target] pair")
+        if len(pair) != 2:
+            raise ValueError(f"{ctx} must contain exactly 2 node IDs")
+        source = _require_non_empty_str(pair[0], "source", ctx)
+        target = _require_non_empty_str(pair[1], "target", ctx)
+        edge = (source, target)
+        if edge not in seen:
+            seen.add(edge)
+            validated.append(edge)
+    return validated
+
+
+class GraphEngine:
+    """Stateful permission graph engine shared by the simulator and runtime guard."""
+
+    def __init__(self, graph: nx.DiGraph) -> None:
+        self._baseline: nx.DiGraph = copy.deepcopy(graph)
+        self.graph: nx.DiGraph = copy.deepcopy(graph)
+
+    @classmethod
+    def from_file(cls, path: str | Path) -> "GraphEngine":
+        """Load a validated graph JSON file into a new GraphEngine."""
+        return cls(load_graph(path))
+
+    @classmethod
+    def from_raw(cls, raw: Any) -> "GraphEngine":
+        """Validate raw JSON graph data into a new GraphEngine."""
+        return cls(build_graph(raw))
+
+    @property
+    def baseline(self) -> nx.DiGraph:
+        """Return a defensive deep copy of the untouched baseline graph."""
+        return copy.deepcopy(self._baseline)
+
+    def serialize(self) -> dict[str, list[dict[str, Any]]]:
+        """Serialize the active graph for API responses."""
+        return serialize_graph(self.graph)
+
+    def reachable_critical(self, node_id: str) -> list[str]:
+        """Return sorted IDs of critical secrets reachable from node_id."""
+        return reachable_critical(self.graph, node_id)
+
+    def shortest_path(self, source: str, target: str) -> list[str] | None:
+        """Return the deterministic shortest directed path from source to target."""
+        return shortest_path(self.graph, source, target)
+
+    def min_revocations(
+        self,
+        source: str,
+        targets: Iterable[str],
+    ) -> tuple[list[tuple[str, str]], str | None]:
+        """Compute minimum-cardinality revocable edge cut for source -> targets."""
+        return min_revocations(self.graph, source, targets)
+
+    def simulate_compromise(self, node_id: str) -> dict[str, Any]:
+        """Return critical secrets, shortest paths, min revocations, and message."""
+        critical = self.reachable_critical(node_id)
+        paths: list[list[str]] = []
+        for target in critical:
+            path = self.shortest_path(node_id, target)
+            if path is not None:
+                paths.append(path)
+        revocations, message = self.min_revocations(node_id, critical)
+        return {
+            "critical": critical,
+            "paths": paths,
+            "revocations": [[u, v] for u, v in revocations],
+            "message": message,
+        }
+
+    def organization_exposure(self) -> dict[str, Any]:
+        """Compute organization-wide exposure across all agent, user, and device nodes.
+
+        Counts each reachable critical secret once, computes ONE combined
+        minimum cut via a virtual super-source and super-sink, and reports
+        revoked edges derived from baseline minus active graph.
+        """
+        sources = sorted(
+            node_id
+            for node_id, data in self.graph.nodes(data=True)
+            if data.get("type") in EXPOSURE_SOURCE_TYPES
+        )
+        critical_set: set[str] = set()
+        for src in sources:
+            critical_set.update(self.reachable_critical(src))
+        critical = sorted(critical_set)
+
+        paths: list[list[str]] = []
+        for target in critical:
+            candidates: list[list[str]] = []
+            for src in sources:
+                path = self.shortest_path(src, target)
+                if path is not None and len(path) > 1:
+                    candidates.append(path)
+            if candidates:
+                best = min(candidates, key=lambda p: (len(p), p))
+                paths.append(best)
+
+        revocations, message = _multi_source_min_revocations(
+            self.graph, sources, critical
+        )
+        revoked_edges = [
+            [u, v]
+            for u, v in sorted(set(self._baseline.edges()) - set(self.graph.edges()))
+        ]
+        return {
+            "sources": sources,
+            "critical": critical,
+            "critical_count": len(critical),
+            "paths": paths,
+            "revocations": [[u, v] for u, v in revocations],
+            "revoked_edges": revoked_edges,
+            "message": message,
+        }
+
+    def apply_revocations(
+        self,
+        edge_pairs: Iterable[Sequence[str]],
+    ) -> dict[str, Any]:
+        """Atomically validate and remove all requested revocable edges."""
+        edges = _validate_edge_pairs(edge_pairs)
+
+        for source, target in edges:
+            if not self.graph.has_edge(source, target):
+                raise ValueError(f"Edge does not exist: '{source}' -> '{target}'")
+            if not self.graph.edges[source, target].get("revocable", True):
+                raise ValueError(f"Edge is not revocable: '{source}' -> '{target}'")
+
+        for source, target in edges:
+            self.graph.remove_edge(source, target)
+
+        return {
+            "revoked": [[source, target] for source, target in edges],
+            "count": len(edges),
+            "graph": self.serialize(),
+        }
+
+    def reset(self) -> dict[str, list[dict[str, Any]]]:
+        """Restore the active graph from a deep copy of the baseline."""
+        self.graph = copy.deepcopy(self._baseline)
+        return self.serialize()

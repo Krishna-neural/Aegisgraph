@@ -1,0 +1,326 @@
+import { useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  Lock,
+  RotateCcw,
+  Scissors,
+  ShieldAlert,
+} from "lucide-react";
+import type {
+  ConnectionState,
+  GraphResponse,
+  OverviewResponse,
+  SimulateResponse,
+} from "../types/api";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { StatusBadge } from "./StatusBadge";
+
+interface RevocationAnalysisViewProps {
+  connectionState: ConnectionState;
+  graph: GraphResponse | null;
+  overview: OverviewResponse | null;
+  simulation: SimulateResponse | null;
+  simulatedNodeId: string | null;
+  busy: boolean;
+  onSimulate: (nodeId: string) => void;
+  onApplyRevocation: (edges: [string, string][]) => Promise<void>;
+  onReset: () => void;
+}
+
+export function RevocationAnalysisView({
+  connectionState,
+  graph,
+  overview,
+  simulation,
+  simulatedNodeId,
+  busy,
+  onSimulate,
+  onApplyRevocation,
+  onReset,
+}: RevocationAnalysisViewProps) {
+  const connected = connectionState === "connected";
+  const [selectedStart, setSelectedStart] = useState<string>("org");
+  const [pendingEdges, setPendingEdges] = useState<[string, string][] | null>(null);
+
+  useEffect(() => {
+    if (selectedStart !== "org" && graph && !graph.nodes.some((n) => n.id === selectedStart)) {
+      setSelectedStart("org");
+    }
+  }, [graph, selectedStart]);
+
+  const activeData =
+    selectedStart === "org"
+      ? overview
+      : simulatedNodeId === selectedStart
+        ? simulation
+        : null;
+
+  const startingOptions = graph
+    ? [...graph.nodes].sort((a, b) => a.type.localeCompare(b.type) || a.id.localeCompare(b.id))
+    : [];
+
+  return (
+    <div className="mx-auto flex w-full max-w-[1376px] flex-col gap-6 p-6 sm:p-8">
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <div>
+          <h1 className="text-[26px] font-semibold leading-9 tracking-[-0.6px] text-[#F4F4F5] sm:text-[30px] sm:leading-[38px]">
+            Revocation analysis
+          </h1>
+          <p className="mt-1 text-[13px] text-[#9E9EA9]">
+            Choose a starting node (or organization-wide) to inspect reachable critical
+            secrets, shortest paths, minimum-cut recommendations, and revocable edges.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <select
+            aria-label="Choose starting node"
+            value={selectedStart}
+            disabled={!connected || !graph}
+            onChange={(e) => {
+              const val = e.target.value;
+              setSelectedStart(val);
+              if (val !== "org") onSimulate(val);
+            }}
+            className="rounded-lg border border-[#25252B] bg-[#101013] px-3 py-2 text-[13px] text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none disabled:opacity-50"
+          >
+            <option value="org">Organization-wide (all agents, users, devices)</option>
+            {startingOptions.map((n) => (
+              <option key={n.id} value={n.id}>
+                [{n.type}] {n.id} — {n.label}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            disabled={busy || !connected}
+            onClick={onReset}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#25252B] bg-[#16161A] px-3.5 py-2 text-[13px] font-medium text-[#F4F4F5] transition-colors hover:bg-[#1E1E24] disabled:opacity-45"
+          >
+            <RotateCcw className="h-3.5 w-3.5 text-[#9E9EA9]" />
+            Reset graph
+          </button>
+        </div>
+      </div>
+
+      {!connected ? (
+        <div className="rounded-xl border border-[#EF4444]/60 bg-[#2C1116] p-5 text-[13px] text-[#FCA5A5]">
+          Backend disconnected. Revocation analysis is not available.
+        </div>
+      ) : (
+        <>
+          {/* Analysis Summary */}
+          <section className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <div className="rounded-xl border border-[#25252B] bg-[#101013] p-6">
+              <div className="text-[12px] font-medium tracking-[0.25px] text-[#9E9EA9]">
+                Reachable critical secrets
+              </div>
+              {!activeData ? (
+                <p className="mt-3 text-[13px] text-[#9E9EA9]">Loading analysis…</p>
+              ) : activeData.critical.length === 0 ? (
+                <p className="mt-3 flex items-center gap-2 text-[13px] text-[#86EFAC]">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  None reachable
+                </p>
+              ) : (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {activeData.critical.map((id) => (
+                    <StatusBadge key={id} tone="rose">
+                      <ShieldAlert className="h-3.5 w-3.5" />
+                      {id}
+                    </StatusBadge>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-[#25252B] bg-[#101013] p-6 lg:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[12px] font-medium tracking-[0.25px] text-[#9E9EA9]">
+                  Recommended minimum cut
+                </div>
+                {activeData && activeData.revocations.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setPendingEdges(activeData.revocations)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#E2B96F] px-3.5 py-2 text-[13px] font-medium text-[#140F05] transition-opacity hover:opacity-90 disabled:opacity-50"
+                  >
+                    <Scissors className="h-3.5 w-3.5" />
+                    Apply cut ({activeData.revocations.length})
+                  </button>
+                )}
+              </div>
+
+              {activeData?.message && (
+                <div className="mt-3 flex items-start gap-2 rounded-lg border border-[#F59E0B]/50 bg-[#2B1F0B] p-3 text-[13px] text-[#FCD34D]">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F59E0B]" />
+                  {activeData.message}
+                </div>
+              )}
+
+              {!activeData ? (
+                <p className="mt-3 text-[13px] text-[#9E9EA9]">Loading cut…</p>
+              ) : activeData.revocations.length === 0 ? (
+                <p className="mt-3 text-[13px] text-[#86EFAC]">No revocable cut required.</p>
+              ) : (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {activeData.revocations.map(([u, v]) => (
+                    <div
+                      key={`${u}->${v}`}
+                      className="inline-flex items-center gap-2 rounded-lg border border-[#EF4444]/60 bg-[#2C1116] px-3 py-2 font-mono text-[13px] text-[#FCA5A5]"
+                    >
+                      <Scissors className="h-3.5 w-3.5 text-[#EF4444]" />
+                      {u} → {v}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {activeData && activeData.paths.length > 0 && (
+                <div className="mt-5 space-y-2 border-t border-[#25252B] pt-4">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-[#9E9EA9]">
+                    Shortest paths
+                  </div>
+                  {activeData.paths.map((path, i) => (
+                    <div
+                      key={i}
+                      className="flex flex-wrap items-center gap-1.5 font-mono text-[12px] text-[#F4F4F5]"
+                    >
+                      {path.map((hop, hi) => (
+                        <span key={`${hop}-${hi}`} className="inline-flex items-center gap-1.5">
+                          <span
+                            className={
+                              activeData.critical.includes(hop)
+                                ? "text-[#FCA5A5]"
+                                : hi === 0
+                                  ? "text-[#E2B96F]"
+                                  : ""
+                            }
+                          >
+                            {hop}
+                          </span>
+                          {hi < path.length - 1 && (
+                            <ArrowRight className="h-3 w-3 text-[#52525E]" />
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* All Edges Table */}
+          <section className="overflow-hidden rounded-xl border border-[#25252B] bg-[#101013]">
+            <div className="flex items-center justify-between border-b border-[#25252B] px-6 py-4">
+              <h2 className="text-[16px] font-semibold text-[#F4F4F5]">
+                Active &amp; revoked edges
+              </h2>
+              <span className="font-mono text-[12px] text-[#9E9EA9]">
+                {graph?.edges.length ?? 0} active · {overview?.revoked_edges.length ?? 0} revoked
+              </span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-[13px]">
+                <thead className="border-b border-[#25252B] bg-[#16161A] text-[12px] font-medium text-[#9E9EA9]">
+                  <tr>
+                    <th className="px-6 py-3">Source</th>
+                    <th className="px-6 py-3">Target</th>
+                    <th className="px-6 py-3">Status</th>
+                    <th className="px-6 py-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#25252B]">
+                  {(graph?.edges ?? []).map((edge) => {
+                    const isCut = (activeData?.revocations ?? []).some(
+                      ([u, v]) => u === edge.source && v === edge.target,
+                    );
+                    return (
+                      <tr
+                        key={`${edge.source}->${edge.target}`}
+                        className="transition-colors hover:bg-[#16161A]"
+                      >
+                        <td className="px-6 py-3 font-mono text-[#F4F4F5]">{edge.source}</td>
+                        <td className="px-6 py-3 font-mono text-[#F4F4F5]">{edge.target}</td>
+                        <td className="px-6 py-3">
+                          <div className="flex flex-wrap gap-1.5">
+                            {edge.revocable ? (
+                              <StatusBadge tone="gold">Revocable</StatusBadge>
+                            ) : (
+                              <StatusBadge tone="slate">
+                                <Lock className="h-3 w-3" />
+                                Locked
+                              </StatusBadge>
+                            )}
+                            {isCut && <StatusBadge tone="rose">Recommended cut</StatusBadge>}
+                          </div>
+                        </td>
+                        <td className="px-6 py-3 text-right">
+                          {edge.revocable ? (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setPendingEdges([[edge.source, edge.target]])}
+                              className="text-[13px] font-medium text-[#E2B96F] hover:underline disabled:opacity-45"
+                            >
+                              Revoke
+                            </button>
+                          ) : (
+                            <span className="text-[12px] text-[#52525E]">Protected</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {(overview?.revoked_edges ?? []).map(([source, target]) => (
+                    <tr key={`revoked-${source}->${target}`} className="opacity-65">
+                      <td className="px-6 py-3 font-mono text-[#9E9EA9] line-through">{source}</td>
+                      <td className="px-6 py-3 font-mono text-[#9E9EA9] line-through">{target}</td>
+                      <td className="px-6 py-3">
+                        <StatusBadge tone="slate">Revoked</StatusBadge>
+                      </td>
+                      <td className="px-6 py-3 text-right text-[12px] text-[#9E9EA9]">
+                        Restore via Reset
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
+
+      <ConfirmDialog
+        open={pendingEdges !== null && pendingEdges.length > 0}
+        title={`Revoke ${(pendingEdges?.length ?? 0) > 1 ? "these permissions" : "this permission"}?`}
+        description="Calls POST /revocations/apply atomically, then refreshes the live graph and exposure analysis."
+        confirmLabel="Confirm revoke"
+        confirmTone="rose"
+        busy={busy}
+        onCancel={() => setPendingEdges(null)}
+        onConfirm={async () => {
+          const edges = pendingEdges;
+          setPendingEdges(null);
+          if (edges) await onApplyRevocation(edges);
+        }}
+      >
+        <div className="space-y-1.5">
+          {(pendingEdges ?? []).map(([u, v]) => (
+            <div
+              key={`${u}->${v}`}
+              className="rounded-lg border border-[#EF4444]/60 bg-[#2C1116] px-3 py-2 font-mono text-[12px] text-[#FCA5A5]"
+            >
+              {u} → {v}
+            </div>
+          ))}
+        </div>
+      </ConfirmDialog>
+    </div>
+  );
+}

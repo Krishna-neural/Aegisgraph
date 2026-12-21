@@ -1,0 +1,470 @@
+import { useMemo, useState } from "react";
+import {
+  CheckCircle2,
+  FlaskConical,
+  ScrollText,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  ShieldOff,
+  X,
+} from "lucide-react";
+import { formatDateTime, formatLatency, formatUtcTime } from "../lib/format";
+import { getRuleMeta } from "../lib/rules";
+import type { AuditEntry, ConnectionState, NavTab } from "../types/api";
+import { StatusBadge } from "./StatusBadge";
+
+type DecisionFilter = "all" | "allowed" | "blocked";
+type GuardFilter = "all" | "on" | "off";
+type TimeFilter = "all" | "5m" | "1h" | "today";
+
+interface AuditPanelProps {
+  connectionState: ConnectionState;
+  entries: AuditEntry[];
+  selectedEntry: AuditEntry | null;
+  onSelectEntry: (entry: AuditEntry | null) => void;
+  onNavigate: (tab: NavTab) => void;
+}
+
+export function AuditPanel({
+  connectionState,
+  entries,
+  selectedEntry,
+  onSelectEntry,
+  onNavigate,
+}: AuditPanelProps) {
+  const [decision, setDecision] = useState<DecisionFilter>("all");
+  const [guardFilter, setGuardFilter] = useState<GuardFilter>("all");
+  const [agentFilter, setAgentFilter] = useState("all");
+  const [toolFilter, setToolFilter] = useState("all");
+  const [ruleFilter, setRuleFilter] = useState("all");
+  const [timeFilter, setTimeFilter] = useState<TimeFilter>("all");
+  const [query, setQuery] = useState("");
+
+  const facets = useMemo(
+    () => ({
+      agents: [...new Set(entries.map((e) => e.agent))].sort(),
+      tools: [...new Set(entries.map((e) => e.tool))].sort(),
+      rules: [...new Set(entries.map((e) => e.rule))].sort(),
+    }),
+    [entries],
+  );
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const now = Date.now();
+    const todayPrefix = new Date().toISOString().slice(0, 10);
+
+    return entries.filter((entry) => {
+      if (decision === "allowed" && !entry.allowed) return false;
+      if (decision === "blocked" && entry.allowed) return false;
+      if (guardFilter === "on" && !entry.guard_on) return false;
+      if (guardFilter === "off" && entry.guard_on) return false;
+      if (agentFilter !== "all" && entry.agent !== agentFilter) return false;
+      if (toolFilter !== "all" && entry.tool !== toolFilter) return false;
+      if (ruleFilter !== "all" && entry.rule !== ruleFilter) return false;
+
+      if (timeFilter !== "all") {
+        const ts = Date.parse(entry.time);
+        if (timeFilter === "5m" && (Number.isNaN(ts) || now - ts > 5 * 60_000)) {
+          return false;
+        }
+        if (timeFilter === "1h" && (Number.isNaN(ts) || now - ts > 60 * 60_000)) {
+          return false;
+        }
+        if (timeFilter === "today" && !entry.time.startsWith(todayPrefix)) {
+          return false;
+        }
+      }
+
+      if (!q) return true;
+      return (
+        String(entry.id).includes(q) ||
+        entry.tool.toLowerCase().includes(q) ||
+        entry.rule.toLowerCase().includes(q) ||
+        entry.agent.toLowerCase().includes(q) ||
+        entry.session_id.toLowerCase().includes(q) ||
+        (entry.resource ?? "").toLowerCase().includes(q) ||
+        (entry.destination ?? "").toLowerCase().includes(q) ||
+        entry.masked_payload.toLowerCase().includes(q)
+      );
+    });
+  }, [
+    entries,
+    decision,
+    guardFilter,
+    agentFilter,
+    toolFilter,
+    ruleFilter,
+    timeFilter,
+    query,
+  ]);
+
+  function clearFilters() {
+    setDecision("all");
+    setGuardFilter("all");
+    setAgentFilter("all");
+    setToolFilter("all");
+    setRuleFilter("all");
+    setTimeFilter("all");
+    setQuery("");
+  }
+
+  return (
+    <div className="relative flex h-full min-h-0 overflow-hidden">
+      <div className="flex min-w-0 flex-1 flex-col gap-5 overflow-hidden p-6 sm:p-8">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-[26px] font-semibold leading-9 tracking-[-0.6px] text-[#F4F4F5] sm:text-[30px] sm:leading-[38px]">
+              Audit log
+            </h1>
+            <p className="mt-1 text-[13px] text-[#9E9EA9]">
+              Every SQLite field from <span className="font-mono text-[#F4F4F5]">GET /audit</span>.
+              Click any row to inspect masked payloads and rule details.
+            </p>
+          </div>
+          <span className="font-mono text-[12px] text-[#9E9EA9]">
+            Showing {filtered.length} of {entries.length}
+          </span>
+        </div>
+
+        {/* Multi-Facet Filter Bar */}
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#25252B] bg-[#101013] p-3">
+          <label className="relative flex min-w-[200px] flex-1 items-center">
+            <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#9E9EA9]" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search id, tool, rule, session, payload…"
+              className="w-full rounded-lg border border-[#25252B] bg-[#16161A] py-2 pl-9 pr-3 text-[12px] text-[#F4F4F5] placeholder-[#9E9EA9]/65 focus:border-[#E2B96F] focus:outline-none"
+            />
+          </label>
+
+          <select
+            aria-label="Filter by decision"
+            value={decision}
+            onChange={(e) => setDecision(e.target.value as DecisionFilter)}
+            className="rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
+          >
+            <option value="all">Decision: All</option>
+            <option value="allowed">Allowed</option>
+            <option value="blocked">Blocked</option>
+          </select>
+
+          <select
+            aria-label="Filter by agent"
+            value={agentFilter}
+            onChange={(e) => setAgentFilter(e.target.value)}
+            className="rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
+          >
+            <option value="all">Agent: All</option>
+            {facets.agents.map((a) => (
+              <option key={a} value={a}>
+                {a}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter by tool"
+            value={toolFilter}
+            onChange={(e) => setToolFilter(e.target.value)}
+            className="rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
+          >
+            <option value="all">Tool: All</option>
+            {facets.tools.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter by rule"
+            value={ruleFilter}
+            onChange={(e) => setRuleFilter(e.target.value)}
+            className="rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
+          >
+            <option value="all">Rule: All</option>
+            {facets.rules.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter by Guard state"
+            value={guardFilter}
+            onChange={(e) => setGuardFilter(e.target.value as GuardFilter)}
+            className="rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
+          >
+            <option value="all">Guard: All</option>
+            <option value="on">Guard ON</option>
+            <option value="off">Guard OFF</option>
+          </select>
+
+          <select
+            aria-label="Filter by time window"
+            value={timeFilter}
+            onChange={(e) => setTimeFilter(e.target.value as TimeFilter)}
+            className="rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
+          >
+            <option value="all">Time: All</option>
+            <option value="5m">Last 5 min</option>
+            <option value="1h">Last 1 hour</option>
+            <option value="today">Today (UTC)</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={clearFilters}
+            className="rounded-lg bg-[#E2B96F] px-3 py-2 text-[12px] font-medium text-[#140F05] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F]"
+          >
+            Clear filters
+          </button>
+        </div>
+
+        {/* Calm Hairline Audit Table */}
+        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[#25252B] bg-[#101013]">
+          {connectionState !== "connected" ? (
+            <div className="flex flex-1 items-center justify-center p-10 text-[13px] text-[#9E9EA9]">
+              {connectionState === "connecting"
+                ? "Loading audit logs…"
+                : "Backend disconnected. Audit logs are not available."}
+            </div>
+          ) : entries.length === 0 ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#25252B] bg-[#16161A] text-[#9E9EA9]">
+                <ScrollText className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="text-[16px] font-semibold text-[#F4F4F5]">
+                  No audit entries yet
+                </div>
+                <p className="mt-1 max-w-sm text-[13px] text-[#9E9EA9]">
+                  Run a demo in Attack Simulator to generate proxied tool calls.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate("simulator")}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#E2B96F] px-4 py-2 text-[13px] font-medium text-[#140F05] hover:opacity-90"
+              >
+                <FlaskConical className="h-4 w-4" />
+                Open Attack Simulator
+              </button>
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-2 p-10 text-center">
+              <p className="text-[16px] font-semibold text-[#F4F4F5]">
+                No matching audit events
+              </p>
+              <p className="text-[13px] text-[#9E9EA9]">
+                Clear or adjust the filters above.
+              </p>
+            </div>
+          ) : (
+            <div className="min-h-0 flex-1 overflow-auto">
+              <table className="w-full border-collapse text-left text-[12px]">
+                <thead className="sticky top-0 z-10 border-b border-[#25252B] bg-[#16161A] text-[12px] font-medium text-[#9E9EA9]">
+                  <tr>
+                    <th scope="col" className="px-3.5 py-3">ID</th>
+                    <th scope="col" className="px-3.5 py-3">Time</th>
+                    <th scope="col" className="px-3.5 py-3">Agent</th>
+                    <th scope="col" className="px-3.5 py-3">Session</th>
+                    <th scope="col" className="px-3.5 py-3">Tool</th>
+                    <th scope="col" className="px-3.5 py-3">Resource</th>
+                    <th scope="col" className="px-3.5 py-3">Destination</th>
+                    <th scope="col" className="px-3.5 py-3">Rule</th>
+                    <th scope="col" className="px-3.5 py-3">Decision</th>
+                    <th scope="col" className="px-3.5 py-3">Guard</th>
+                    <th scope="col" className="px-3.5 py-3 text-right">Latency</th>
+                    <th scope="col" className="px-3.5 py-3">Masked Payload</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#25252B]">
+                  {filtered.map((entry) => {
+                    const selected = selectedEntry?.id === entry.id;
+                    return (
+                      <tr
+                        key={entry.id}
+                        tabIndex={0}
+                        onClick={() => onSelectEntry(entry)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onSelectEntry(entry);
+                          }
+                        }}
+                        className={`cursor-pointer transition-colors duration-150 focus-visible:bg-[#1E1E24] focus-visible:outline-none ${
+                          selected ? "bg-[#1E1E24]" : "hover:bg-[#16161A]"
+                        }`}
+                      >
+                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#9E9EA9] tabular-nums">
+                          {entry.id}
+                        </td>
+                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#9E9EA9] tabular-nums">
+                          {formatUtcTime(entry.time)}
+                        </td>
+                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#F4F4F5]">
+                          {entry.agent}
+                        </td>
+                        <td
+                          className="max-w-[110px] truncate px-3.5 py-3 font-mono text-[#9E9EA9]"
+                          title={entry.session_id}
+                        >
+                          {entry.session_id}
+                        </td>
+                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#F4F4F5]">
+                          {entry.tool}
+                        </td>
+                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#9E9EA9]">
+                          {entry.resource ?? "—"}
+                        </td>
+                        <td className="max-w-[150px] truncate px-3.5 py-3 font-mono text-[#9E9EA9]">
+                          {entry.destination ?? "—"}
+                        </td>
+                        <td className="whitespace-nowrap px-3.5 py-3">
+                          <span
+                            className={`rounded border border-[#25252B] bg-[#1E1E24] px-2 py-0.5 font-mono text-[11px] font-medium ${
+                              entry.allowed ? "text-[#9E9EA9]" : "text-[#E2B96F]"
+                            }`}
+                          >
+                            {entry.rule}
+                          </span>
+                        </td>
+                        <td className="whitespace-nowrap px-3.5 py-3">
+                          <StatusBadge tone={entry.allowed ? "emerald" : "rose"}>
+                            {entry.allowed ? (
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                            ) : (
+                              <ShieldOff className="h-3.5 w-3.5" />
+                            )}
+                            {entry.allowed ? "Allowed" : "Blocked"}
+                          </StatusBadge>
+                        </td>
+                        <td className="whitespace-nowrap px-3.5 py-3">
+                          <StatusBadge tone={entry.guard_on ? "emerald" : "amber"}>
+                            {entry.guard_on ? (
+                              <ShieldCheck className="h-3.5 w-3.5" />
+                            ) : (
+                              <ShieldAlert className="h-3.5 w-3.5" />
+                            )}
+                            {entry.guard_on ? "ON" : "OFF"}
+                          </StatusBadge>
+                        </td>
+                        <td className="whitespace-nowrap px-3.5 py-3 text-right font-mono text-[#9E9EA9] tabular-nums">
+                          {formatLatency(entry.latency_ms)}
+                        </td>
+                        <td className="max-w-[180px] truncate px-3.5 py-3 font-mono text-[#9E9EA9]">
+                          {entry.masked_payload || "—"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Right Event Detail Drawer (Stitch audit/code.html) */}
+      {selectedEntry && (
+        <aside
+          aria-labelledby="audit-drawer-title"
+          className="flex h-full w-[380px] shrink-0 flex-col border-l border-[#25252B] bg-[#101013]"
+        >
+          <header className="flex items-start justify-between gap-3 border-b border-[#25252B] px-5 py-4">
+            <div>
+              <p className="text-[12px] font-medium text-[#9E9EA9]">Event details</p>
+              <h2
+                id="audit-drawer-title"
+                className="mt-0.5 font-mono text-[14px] font-medium text-[#E2B96F]"
+              >
+                evt_{selectedEntry.id}
+              </h2>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <StatusBadge tone={selectedEntry.allowed ? "emerald" : "rose"}>
+                  {selectedEntry.allowed ? (
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                  ) : (
+                    <ShieldOff className="h-3.5 w-3.5" />
+                  )}
+                  {selectedEntry.allowed ? "Allowed" : "Blocked"}
+                </StatusBadge>
+                <StatusBadge tone={selectedEntry.guard_on ? "emerald" : "amber"}>
+                  {selectedEntry.guard_on ? (
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                  ) : (
+                    <ShieldAlert className="h-3.5 w-3.5" />
+                  )}
+                  Guard {selectedEntry.guard_on ? "ON" : "OFF"}
+                </StatusBadge>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onSelectEntry(null)}
+              aria-label="Close detail drawer"
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#25252B] bg-[#16161A] text-[#9E9EA9] transition-colors hover:bg-[#1E1E24] hover:text-[#F4F4F5]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </header>
+
+          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
+            <div>
+              <span className="text-[12px] font-medium text-[#9E9EA9]">Plain explanation</span>
+              <div className="mt-1.5 rounded-lg border border-[#25252B] bg-[#16161A] p-3.5">
+                <div className="font-mono text-[12px] font-medium text-[#E2B96F]">
+                  {selectedEntry.rule}
+                </div>
+                <p className="mt-1 text-[13px] leading-5 text-[#F4F4F5]">
+                  {getRuleMeta(selectedEntry.rule).description}
+                </p>
+                <p className="mt-2 text-[11px] text-[#9E9EA9]">
+                  Graph <span className="font-mono">path</span>: Not available on{" "}
+                  <span className="font-mono">GET /audit</span>.
+                </p>
+              </div>
+            </div>
+
+            <dl className="divide-y divide-[#25252B] rounded-lg border border-[#25252B] bg-[#16161A] text-[12px]">
+              {[
+                ["id", String(selectedEntry.id)],
+                ["time", formatDateTime(selectedEntry.time)],
+                ["agent", selectedEntry.agent],
+                ["session_id", selectedEntry.session_id],
+                ["tool", selectedEntry.tool],
+                ["resource", selectedEntry.resource ?? "null"],
+                ["destination", selectedEntry.destination ?? "null"],
+                ["allowed", String(selectedEntry.allowed)],
+                ["guard_on", String(selectedEntry.guard_on)],
+                ["latency_ms", formatLatency(selectedEntry.latency_ms)],
+              ].map(([label, value]) => (
+                <div key={label} className="flex flex-col gap-0.5 px-3.5 py-2.5">
+                  <dt className="font-mono text-[11px] text-[#9E9EA9]">{label}</dt>
+                  <dd className="break-all font-mono text-[12px] text-[#F4F4F5]">
+                    {value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+
+            <div>
+              <div className="mb-1.5 text-[12px] font-medium text-[#9E9EA9]">
+                masked_payload
+              </div>
+              <pre className="whitespace-pre-wrap break-words rounded-lg border border-[#25252B] bg-[#09090B] p-3.5 font-mono text-[12px] text-[#F4F4F5]">
+                {selectedEntry.masked_payload || '"" (empty)'}
+              </pre>
+            </div>
+          </div>
+        </aside>
+      )}
+    </div>
+  );
+}
