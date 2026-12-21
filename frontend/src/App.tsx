@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, X } from "lucide-react";
 import { AuditPanel } from "./components/AuditPanel";
 import { BlastGraph, type SelectedEdgeInfo } from "./components/BlastGraph";
 import { DemoLabView } from "./components/DemoLabView";
+import { EditMapModal, type EditMapInitialTab } from "./components/EditMapModal";
 import { GuardRulesView } from "./components/GuardRulesView";
+import { ImportJsonModal } from "./components/ImportJsonModal";
 import { LayoutShell } from "./components/LayoutShell";
 import { OverviewView } from "./components/OverviewView";
 import { RevocationAnalysisView } from "./components/RevocationAnalysisView";
@@ -11,6 +13,8 @@ import { RevokePanel } from "./components/RevokePanel";
 import { ScenarioExplorerView } from "./components/ScenarioExplorerView";
 import { SettingsView } from "./components/SettingsView";
 import { ApiError, api } from "./lib/api";
+import { analyzeBlastRadius, type FixViewMode } from "./lib/blastmapEngine";
+import { SAMPLE_ORG_GRAPH } from "./lib/sampleOrgGraph";
 import type {
   AuditEntry,
   ConnectionState,
@@ -50,6 +54,17 @@ export default function App() {
   const [selectedEdge, setSelectedEdge] = useState<SelectedEdgeInfo | null>(null);
   const [compromisedNodeId, setCompromisedNodeId] = useState<string | null>(null);
   const [simulation, setSimulation] = useState<SimulateResponse | null>(null);
+
+  // BlastMap local-first state for the Security Graph tab (leaves other 7 tabs untouched).
+  const [localGraph, setLocalGraph] = useState<GraphResponse | null>(null);
+  const [localBaselineGraph, setLocalBaselineGraph] = useState<GraphResponse | null>(null);
+  const [localSourceLabel, setLocalSourceLabel] = useState<string | null>(null);
+  const [blastViewMode, setBlastViewMode] = useState<FixViewMode>("before");
+  const [blastCompromisedNodeId, setBlastCompromisedNodeId] = useState<string | null>(null);
+  const [editMapOpen, setEditMapOpen] = useState(false);
+  const [editMapInitialTab, setEditMapInitialTab] = useState<EditMapInitialTab>("nodes");
+  const [editMapInitialNodeId, setEditMapInitialNodeId] = useState<string | null>(null);
+  const [importJsonOpen, setImportJsonOpen] = useState(false);
 
   const [lastDemoRun, setLastDemoRun] = useState<DemoRunResponse | null>(null);
   const [lastAttackOff, setLastAttackOff] = useState<DemoRunResponse | null>(null);
@@ -211,8 +226,179 @@ export default function App() {
     setActiveTab("audit");
   }, []);
 
+  const isLocalBlastMode = localGraph !== null || connectionState !== "connected";
+  const activeBlastGraph: GraphResponse = localGraph ?? graph ?? SAMPLE_ORG_GRAPH;
+
+  const blastBaselineGraph: GraphResponse = useMemo(() => {
+    if (localGraph !== null) {
+      return localBaselineGraph ?? localGraph;
+    }
+    if (graph && overview) {
+      const existing = new Set(graph.edges.map((e) => `${e.source}->${e.target}`));
+      const extraRevoked = overview.revoked_edges
+        .filter(([u, v]) => !existing.has(`${u}->${v}`))
+        .map(([source, target]) => ({ source, target, revocable: true }));
+      return { nodes: graph.nodes, edges: [...graph.edges, ...extraRevoked] };
+    }
+    return SAMPLE_ORG_GRAPH;
+  }, [localGraph, localBaselineGraph, graph, overview]);
+
+  const effectiveBlastCompromised = useMemo(
+    () =>
+      blastCompromisedNodeId &&
+      activeBlastGraph.nodes.some((n) => n.id === blastCompromisedNodeId)
+        ? blastCompromisedNodeId
+        : null,
+    [blastCompromisedNodeId, activeBlastGraph.nodes],
+  );
+
+  const blastAnalysis = useMemo(
+    () =>
+      analyzeBlastRadius(
+        activeBlastGraph,
+        effectiveBlastCompromised,
+        blastBaselineGraph,
+      ),
+    [activeBlastGraph, effectiveBlastCompromised, blastBaselineGraph],
+  );
+
+  const blastSourceBadgeLabel = useMemo(() => {
+    if (localSourceLabel) return localSourceLabel;
+    if (localGraph !== null) return "Local edits";
+    if (connectionState === "connected" && graph) return "Synced with backend";
+    return "Local sample demo";
+  }, [localSourceLabel, localGraph, connectionState, graph]);
+
+  const handleBlastChangeGraph = useCallback(
+    (nextGraph: GraphResponse) => {
+      if (localGraph === null) {
+        setLocalBaselineGraph(blastBaselineGraph);
+      }
+      setLocalGraph(nextGraph);
+      if (!localSourceLabel) {
+        setLocalSourceLabel("Local edits");
+      }
+      setSelectedNodeId((prev) =>
+        prev && nextGraph.nodes.some((n) => n.id === prev) ? prev : null,
+      );
+      setSelectedEdge((prev) =>
+        prev &&
+        nextGraph.edges.some(
+          (e) => e.source === prev.source && e.target === prev.target,
+        )
+          ? prev
+          : null,
+      );
+    },
+    [localGraph, blastBaselineGraph, localSourceLabel],
+  );
+
+  const handleBlastImportJson = useCallback(
+    (importedGraph: GraphResponse, sourceLabel: string) => {
+      setLocalGraph(importedGraph);
+      setLocalBaselineGraph(importedGraph);
+      setLocalSourceLabel(`Imported: ${sourceLabel}`);
+      setBlastCompromisedNodeId(null);
+      setBlastViewMode("before");
+      setSelectedNodeId(null);
+      setSelectedEdge(null);
+      setToastError(null);
+    },
+    [],
+  );
+
+  const handleBlastApplyRevocation = useCallback(
+    async (edges: [string, string][]) => {
+      if (isLocalBlastMode) {
+        const cutSet = new Set(edges.map(([u, v]) => `${u}->${v}`));
+        const nextEdges = activeBlastGraph.edges.filter(
+          (e) => !cutSet.has(`${e.source}->${e.target}`),
+        );
+        if (localGraph === null) {
+          setLocalBaselineGraph(blastBaselineGraph);
+        }
+        setLocalGraph({ nodes: activeBlastGraph.nodes, edges: nextEdges });
+        if (!localSourceLabel) {
+          setLocalSourceLabel("Local edits");
+        }
+        setSelectedEdge(null);
+        return;
+      }
+      await handleApplyRevocation(edges);
+    },
+    [
+      isLocalBlastMode,
+      activeBlastGraph,
+      localGraph,
+      blastBaselineGraph,
+      localSourceLabel,
+      handleApplyRevocation,
+    ],
+  );
+
+  const handleBlastResetDemo = useCallback(() => {
+    setBlastCompromisedNodeId(null);
+    setBlastViewMode("before");
+    setSelectedNodeId(null);
+    setSelectedEdge(null);
+    setToastError(null);
+    if (localGraph !== null) {
+      setLocalGraph(null);
+      setLocalBaselineGraph(null);
+      setLocalSourceLabel(null);
+      return;
+    }
+    if (connectionState === "connected") {
+      void handleReset();
+    }
+  }, [localGraph, connectionState, handleReset]);
+
+  const handleBlastDeleteNode = useCallback(
+    (nodeId: string) => {
+      handleBlastChangeGraph({
+        nodes: activeBlastGraph.nodes.filter((n) => n.id !== nodeId),
+        edges: activeBlastGraph.edges.filter(
+          (e) => e.source !== nodeId && e.target !== nodeId,
+        ),
+      });
+    },
+    [activeBlastGraph, handleBlastChangeGraph],
+  );
+
+  const handleBlastToggleEdgeRevocable = useCallback(
+    (source: string, target: string) => {
+      handleBlastChangeGraph({
+        nodes: activeBlastGraph.nodes,
+        edges: activeBlastGraph.edges.map((e) =>
+          e.source === source && e.target === target
+            ? { ...e, revocable: !e.revocable }
+            : e,
+        ),
+      });
+      setSelectedEdge((prev) =>
+        prev && prev.source === source && prev.target === target
+          ? { ...prev, revocable: !prev.revocable }
+          : prev,
+      );
+    },
+    [activeBlastGraph, handleBlastChangeGraph],
+  );
+
+  const handleBlastDeleteEdge = useCallback(
+    (source: string, target: string) => {
+      handleBlastChangeGraph({
+        nodes: activeBlastGraph.nodes,
+        edges: activeBlastGraph.edges.filter(
+          (e) => !(e.source === source && e.target === target),
+        ),
+      });
+      setSelectedEdge(null);
+    },
+    [activeBlastGraph, handleBlastChangeGraph],
+  );
+
   const selectedNode: GraphNode | null =
-    graph?.nodes.find((node) => node.id === selectedNodeId) ?? null;
+    activeBlastGraph.nodes.find((node) => node.id === selectedNodeId) ?? null;
 
   return (
     <LayoutShell
@@ -277,39 +463,69 @@ export default function App() {
       {activeTab === "graph" && (
         <div className="flex h-full min-h-0 overflow-hidden">
           <div className="min-w-0 flex-1">
-            {graph ? (
-              <BlastGraph
-                graph={graph}
-                overview={overview}
-                selectedNodeId={selectedNodeId}
-                selectedEdge={selectedEdge}
-                compromisedNodeId={compromisedNodeId}
-                simulation={simulation}
-                busy={busy}
-                onSelectNode={handleSelectNode}
-                onSelectEdge={handleSelectEdge}
-                onRefresh={() => void loadAll()}
-              />
-            ) : (
-              <div className="flex h-full items-center justify-center bg-[#09090B] p-8 text-[13px] text-[#9E9EA9]">
-                {connectionState === "connecting"
-                  ? "Loading security graph…"
-                  : "Backend disconnected. Start Uvicorn on 127.0.0.1:8000 and click Refresh."}
-              </div>
-            )}
+            <BlastGraph
+              graph={activeBlastGraph}
+              analysis={blastAnalysis}
+              viewMode={blastViewMode}
+              selectedNodeId={selectedNodeId}
+              selectedEdge={selectedEdge}
+              compromisedNodeId={effectiveBlastCompromised}
+              sourceBadgeLabel={blastSourceBadgeLabel}
+              backendConnected={connectionState === "connected"}
+              busy={busy}
+              onSelectNode={handleSelectNode}
+              onSelectEdge={handleSelectEdge}
+              onAssumeCompromised={(nodeId) => {
+                setBlastCompromisedNodeId(nodeId);
+                setBlastViewMode("before");
+              }}
+              onOpenEditMap={() => {
+                setEditMapInitialTab("nodes");
+                setEditMapInitialNodeId(null);
+                setEditMapOpen(true);
+              }}
+              onOpenImportJson={() => setImportJsonOpen(true)}
+              onResetDemo={handleBlastResetDemo}
+              onRefresh={() => void loadAll()}
+            />
           </div>
           <RevokePanel
-            graph={graph}
-            overview={overview}
+            graph={activeBlastGraph}
+            analysis={blastAnalysis}
+            viewMode={blastViewMode}
             selectedNode={selectedNode}
             selectedEdge={selectedEdge}
-            compromisedNodeId={compromisedNodeId}
-            simulation={simulation}
-            busy={busy || connectionState !== "connected"}
+            compromisedNodeId={effectiveBlastCompromised}
+            isLocalOverride={isLocalBlastMode}
+            busy={busy}
+            onChangeViewMode={setBlastViewMode}
             onSelectNode={handleSelectNode}
-            onSimulate={(nodeId) => void handleSimulate(nodeId)}
-            onApplyRevocation={handleApplyRevocation}
-            onReset={() => void handleReset()}
+            onAssumeCompromised={(nodeId) => {
+              setBlastCompromisedNodeId(nodeId);
+              setBlastViewMode("before");
+            }}
+            onApplyRevocation={handleBlastApplyRevocation}
+            onEditNode={(nodeId) => {
+              setEditMapInitialTab("nodes");
+              setEditMapInitialNodeId(nodeId);
+              setEditMapOpen(true);
+            }}
+            onDeleteNode={handleBlastDeleteNode}
+            onToggleEdgeRevocable={handleBlastToggleEdgeRevocable}
+            onDeleteEdge={handleBlastDeleteEdge}
+          />
+          <EditMapModal
+            open={editMapOpen}
+            graph={activeBlastGraph}
+            initialTab={editMapInitialTab}
+            initialNodeId={editMapInitialNodeId}
+            onClose={() => setEditMapOpen(false)}
+            onChangeGraph={handleBlastChangeGraph}
+          />
+          <ImportJsonModal
+            open={importJsonOpen}
+            onClose={() => setImportJsonOpen(false)}
+            onImport={handleBlastImportJson}
           />
         </div>
       )}
