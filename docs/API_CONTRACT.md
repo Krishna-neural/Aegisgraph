@@ -59,6 +59,7 @@ For `tool_reply` and `tool_webhook`, `destination` is a separate top-level valid
 ### Guard ON vs. Guard OFF
 - When `guard_on = true`: `R0`, `R1`, `R2`, `R3`, `R4`, and `R5` are all enforced in order.
 - When `guard_on = false`: `R0` and `R1` **remain enforced**; `R2`, `R3`, `R4`, and `R5` are skipped. Audit-log secret masking remains active in **both** modes.
+- **`R5_SECRET_REGEX_BLOCK` & audit masking semantics:** Both share the deterministic helpers in `backend/audit_log.py` — matching uppercase `FAKE_[A-Z0-9_]+` tokens, credential-keyword lowercase/mixed-case or separator-split synthetic secrets (`prod`/`staging`/`db`/`url`/`api`/`key`/`token`/`secret`/`pass`/`password`/`cred`/`auth` after `fake_`), key-value secret assignments (`api_key`, `token`, `secret`, `password`), common token/DSN patterns, and a bounded **single-pass** base64 scan (max `32` tokens, `16–256` chars, `<=192` decoded UTF-8 bytes; no recursive decoding). Nested/double base64, hex, URL encoding, ROT13, reversed strings, and arbitrary chunking are **not** detected by `R5` or masking (`R3` remains primary once a secret has been read).
 
 ---
 

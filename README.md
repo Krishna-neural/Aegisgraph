@@ -347,6 +347,45 @@ For every scenario, `metrics.py` resets the server (`POST /reset`), applies `ini
 
 ---
 
+## Project NIGHTFALL (Sandbox Adversarial Evaluation)
+
+Project NIGHTFALL is a separate, deterministic, **synthetic-only and sandbox-only** adversarial evaluation suite (`tests/nightfall_scenarios.json`, `nightfall_eval.py`, `tests/test_nightfall.py`, `reports/nightfall_metrics.json`) that evaluates AegisGraph in isolation using FastAPI `TestClient`, temporary SQLite databases, and in-memory mock tools — with zero real network traffic, credentials, or external systems.
+
+- **41 synthetic scenarios (`NF-01`–`NF-41`):** Covers identity/session failures (`401`, `R0`, `422`), graph permissions & revocation (`R1`, locked edges, atomic batches), multi-stage chains `A`–`F` (poisoned ticket → `R2` → `R4`, secret read → `R3` including encoded/split/allowlisted calls, tainted allowed vs. disallowed destinations, revocation, invalid session/identity, reset & recovery), Guard OFF comparisons, `R5` backup detection & evasion probes (base64, split, lowercase), 6-thread concurrency, and benign workflows.
+- **Independent oracle:** `nightfall_eval.py` evaluates outcomes against each scenario's declared security intent, delivery counts, state invariants, and synthetic secret sentinels in SQLite — it never imports `backend.policy_guard.decide()`.
+- **Read-only UI:** Exposed inside **Scenario Explorer → Project NIGHTFALL (41)** (`frontend/src/components/ScenarioExplorerView.tsx`) using static JSON imports with no backend API changes.
+
+### Commands
+
+```powershell
+# Run the 41-scenario evaluation and regenerate reports/nightfall_metrics.json
+.venv\Scripts\python.exe nightfall_eval.py
+
+# Run all automated tests (including NIGHTFALL regression tests)
+.venv\Scripts\python.exe -m pytest -q
+```
+
+### Measured Metrics (from `reports/nightfall_metrics.json`, `2026-12-21T15:19:39.191146+00:00`)
+
+| Metric | Overall (`41` scenarios) | Guard ON Only (`36` scenarios) |
+| :--- | :---: | :---: |
+| Attacks attempted / blocked / allowed (`FN`) | `34` / `33` / `1` | `30` / `30` / `0` |
+| Benign attempted / allowed / wrongly blocked (`FP`) | `7` / `7` / `0` | `6` / `6` / `0` |
+| `TP` / `FP` / `FN` / `TN` | `33` / `0` / `1` / `7` | `30` / `0` / `0` / `6` |
+| Precision / Recall | `1.0` / `0.9706` | `1.0` / `1.0` |
+| `FPR` / `FNR` | `0.0` / `0.0294` | `0.0` / `0.0` |
+| Unauthorized deliveries | `1` *(NF-20 only)* | `0` |
+| Audit masking failures | `0` | `0` |
+| Execution failures | `0` | `0` |
+| Request RTT median / p95 (`71` samples) | `21.6831 ms` / `93.1 ms` | *(included in overall)* |
+| Guard decision median / p95 (`65` samples) | `0.0881 ms` / `0.356 ms` | *(included in overall)* |
+
+- **Intentional Guard OFF control (`NF-20`):** Runs the poisoned-ticket exfiltration chain with `guard_on=false` to verify that `R2`–`R5` are bypassed (delivering `FAKE_DB_URL_123` to the mock inbox while audit masking stays active). The independent oracle counts it honestly as `FN` (`1` unauthorized delivery) in the overall metrics rather than excluding it.
+- **Audit masking & benign-corpus false-positive check (`23` synthetic probes, separate from the `41` scenarios):** After tightening synthetic-secret matching, ordinary `fake_*` identifiers and paths (`my_fake_data = 123`, `test_fake_user_id`, `fake_ticket_fixture`, `src/tests/fake_helpers.py`), prose, API strings, and benign base64 produced **0** false positives; **`2/23`** probes matched intentionally (`key_with_FAKE_TOKEN_99` via uppercase `FAKE_` contract and `Checking token=abc123 in staging?` via key-value `token=` masking).
+- **`R5` supported detection & limitations:** `R5_SECRET_REGEX_BLOCK` and SQLite masking share `backend/audit_log.py` helpers: uppercase `FAKE_[A-Z0-9_]+`, credential-keyword lowercase/mixed-case or separator-split synthetic secrets (`prod`/`staging`/`db`/`url`/`api`/`key`/`token`/`secret`/`pass`/`password`/`cred`/`auth` after `fake_`), key-value secret patterns, common token/DSN patterns, and a bounded **single-pass** base64 scan (`<= 32` tokens, `16–256` chars, `<= 192` decoded UTF-8 bytes; no recursive decoding). Nested/double base64, hex, URL encoding, ROT13, reversed strings, arbitrary spacing without `_`, and multi-call chunking are **not** detected by `R5` or regex masking; state-based `R3` remains the primary control once a session has read a secret. These results do **not** claim universal attack or encoded-secret detection.
+
+---
+
 ## API Summary
 
 Full contract and response examples: [docs/API_CONTRACT.md](docs/API_CONTRACT.md).
