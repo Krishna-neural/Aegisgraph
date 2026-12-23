@@ -1053,6 +1053,44 @@ Additional metadata fields (such as `name`, `category`, `description`, `initial_
   - Drill `critical_secret` (B): fresh session taints via an `untrusted_input` tool, then requests a reachable critical secret via a granting tool. Expects `R2_TAINTED_CRITICAL_READ` when Guard is ON (when OFF, reports actual result and states R2–R5 are not enforced).
   - Drill `r4_destination` (C): fresh session taints via an `untrusted_input` tool with **no secret read**, then calls a reachable `external` tool with `destination: "https://attacker.example/hook"` (omitted from its `allow` list). Expects `R4_DESTINATION_NOT_ALLOWED` when Guard is ON (when OFF, reports actual result and states R2–R5 are not enforced).
   - Response shape: `{"agent": "<agent_id>", "guard_on": true, "drills": [{drill, status, expected_rule, actual_rule, http_status, agent, tool, resource, destination, taint_tool, session_id, missing_prerequisite, explanation}], "steps": [...]}` (`steps` retains the legacy summary array of executed drill outcomes).
+- `GET /graph/reach/{node_id}` (read-only): returns full downstream and upstream reachability for any active graph node (`user`, `device`, `agent`, `token`, `tool`, or `secret`) under the shared lock. Unknown `node_id` returns `404`.
+  - Depth semantics: the selected node has depth `0` and is excluded from both node arrays; direct neighbours have depth `1`; further nodes use minimum directed shortest-path depth.
+  - Edge semantics: returns **all** active edges whose `source` and `target` both lie in `{node_id} ∪ side_nodes` (including alternative routes, cross-edges, edges from the selected node, and cycle edges back into it). Nodes appearing on both sides due to cycles are kept in both arrays and listed in `both`.
+  - Ordering: nodes sorted by `(depth, id)`; edges sorted by `(source, target)`; `both` and `critical_downstream` sorted by ID.
+  - Response schema:
+    ```json
+    {
+      "node_id": "b",
+      "downstream": {
+        "nodes": [{"id": "c", "depth": 1}, {"id": "a", "depth": 2}, {"id": "d", "depth": 2}],
+        "edges": [
+          {"source": "a", "target": "b", "revocable": true},
+          {"source": "a", "target": "c", "revocable": true},
+          {"source": "b", "target": "c", "revocable": true},
+          {"source": "c", "target": "a", "revocable": true},
+          {"source": "c", "target": "d", "revocable": true}
+        ]
+      },
+      "upstream": {
+        "nodes": [{"id": "a", "depth": 1}, {"id": "x", "depth": 1}, {"id": "c", "depth": 2}],
+        "edges": [
+          {"source": "a", "target": "b", "revocable": true},
+          {"source": "a", "target": "c", "revocable": true},
+          {"source": "b", "target": "c", "revocable": true},
+          {"source": "c", "target": "a", "revocable": true},
+          {"source": "x", "target": "b", "revocable": true}
+        ]
+      },
+      "both": ["a", "c"],
+      "critical_downstream": ["d"],
+      "counts": {
+        "downstream_nodes": 3,
+        "upstream_nodes": 3,
+        "downstream_edges": 5,
+        "upstream_edges": 5
+      }
+    }
+    ```
 - `GET /graph/paths/to/{node_id}?limit=10` (read-only): returns upstream origin nodes (`agent`, `user`, `device`) and their shortest directed paths reaching `node_id`, sorted deterministically by `(len(path), path)`. `limit` defaults to `10` (integer, `1`–`50`; out-of-range returns `422`). Unknown `node_id` returns `404`.
   - Response shape: `{"target": "res_prod_db", "limit": 10, "total_origins": 4, "truncated": false, "direct_predecessors": ["tool_env"], "paths": [{"origin": "agent_support", "origin_type": "agent", "hops": 3, "direct": false, "path": ["agent_support", "tok_dev", "tool_env", "res_prod_db"]}]}`.
 - `POST /simulate/compromise/{node_id}` may include `also_affected`: others who lose critical access if the cut is applied.

@@ -8,6 +8,7 @@ import type {
   GraphSourceResponse,
   GraphValidateResponse,
   GuardResponse,
+  NodeReachResponse,
   OverviewResponse,
   ReplyMessage,
   ReversePathsResponse,
@@ -60,6 +61,15 @@ async function fetchWithTimeout(
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
 ): Promise<Response> {
   const controller = new AbortController();
+  const externalSignal = init?.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(url, {
@@ -67,12 +77,18 @@ async function fetchWithTimeout(
       signal: controller.signal,
     });
   } catch (err) {
+    if (externalSignal?.aborted) {
+      throw err;
+    }
     if (err instanceof DOMException && err.name === "AbortError") {
       throw new ApiError(0, `Request timed out after ${timeoutMs / 1000}s`);
     }
     throw err;
   } finally {
     window.clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
   }
 }
 
@@ -156,6 +172,12 @@ export const api = {
     request<DrillResponse>(`/demo/drill/${encodeURIComponent(agentId)}`, { method: "POST" }),
 
   getOverview: () => request<OverviewResponse>("/overview"),
+
+  getNodeReach: (nodeId: string, signal?: AbortSignal) =>
+    request<NodeReachResponse>(
+      `/graph/reach/${encodeURIComponent(nodeId)}`,
+      signal ? { signal } : undefined,
+    ),
 
   getPathsTo: (nodeId: string, limit: number = 10) =>
     request<ReversePathsResponse>(

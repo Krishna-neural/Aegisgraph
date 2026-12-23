@@ -77,6 +77,36 @@ export interface DrillResponse {
   }[];
 }
 
+export interface ReachNode {
+  id: string;
+  depth: number;
+}
+
+export interface ReachEdge {
+  source: string;
+  target: string;
+  revocable: boolean;
+}
+
+export interface ReachSide {
+  nodes: ReachNode[];
+  edges: ReachEdge[];
+}
+
+export interface NodeReachResponse {
+  node_id: string;
+  downstream: ReachSide;
+  upstream: ReachSide;
+  both: string[];
+  critical_downstream: string[];
+  counts: {
+    downstream_nodes: number;
+    upstream_nodes: number;
+    downstream_edges: number;
+    upstream_edges: number;
+  };
+}
+
 export interface ReversePathEntry {
   origin: string;
   origin_type: NodeType;

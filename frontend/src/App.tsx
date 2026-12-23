@@ -27,6 +27,7 @@ import type {
   GraphResponse,
   GraphSourceResponse,
   NavTab,
+  NodeReachResponse,
   OverviewResponse,
   ReplyMessage,
   ReversePathsResponse,
@@ -64,6 +65,10 @@ export default function App() {
   const [reversePathsLoading, setReversePathsLoading] = useState(false);
   const [reversePathsError, setReversePathsError] = useState<string | null>(null);
   const [agentDownstream, setAgentDownstream] = useState<SimulateResponse | null>(null);
+  const [nodeReach, setNodeReach] = useState<NodeReachResponse | null>(null);
+  const [nodeReachLoading, setNodeReachLoading] = useState(false);
+  const [nodeReachError, setNodeReachError] = useState<string | null>(null);
+  const [graphGen, setGraphGen] = useState(0);
   const [blastViewMode, setBlastViewMode] = useState<FixViewMode>("before");
   const [importJsonOpen, setImportJsonOpen] = useState(false);
 
@@ -75,9 +80,24 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const loadSeqRef = useRef(0);
   const simSeqRef = useRef(0);
+  const graphGenRef = useRef(0);
+  const reachTokenRef = useRef("");
+  const reachAbortRef = useRef<AbortController | null>(null);
+
+  const bumpGraphGen = useCallback(() => {
+    graphGenRef.current += 1;
+    setGraphGen(graphGenRef.current);
+  }, []);
+
+  const abortReach = useCallback(() => {
+    reachAbortRef.current?.abort();
+    reachAbortRef.current = null;
+    reachTokenRef.current = "";
+  }, []);
 
   const loadAll = useCallback(async () => {
     const seq = ++loadSeqRef.current;
+    abortReach();
     setBusy(true);
     try {
       const [
@@ -111,9 +131,11 @@ export default function App() {
       setSelectedNodeId((prev) =>
         prev && nextGraph.nodes.some((n) => n.id === prev) ? prev : null,
       );
+      bumpGraphGen();
     } catch (err) {
       if (seq !== loadSeqRef.current) return;
       simSeqRef.current += 1;
+      abortReach();
       setGraph(null);
       setGraphSource(null);
       setOverview(null);
@@ -129,6 +151,9 @@ export default function App() {
       setReversePathsError(null);
       setReversePathsLoading(false);
       setAgentDownstream(null);
+      setNodeReach(null);
+      setNodeReachError(null);
+      setNodeReachLoading(false);
       setLastDemoRun(null);
       setLastAttackOff(null);
       setLastAttackOn(null);
@@ -140,16 +165,29 @@ export default function App() {
         setBusy(false);
       }
     }
-  }, []);
+  }, [bumpGraphGen, abortReach]);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
 
+  const handleClearSelection = useCallback(() => {
+    abortReach();
+    setSelectedNodeId(null);
+    setSelectedEdge(null);
+    setNodeReach(null);
+    setNodeReachError(null);
+    setNodeReachLoading(false);
+  }, [abortReach]);
+
   const handleSelectEdge = useCallback((edge: SelectedEdgeInfo) => {
+    abortReach();
     setSelectedEdge(edge);
     setSelectedNodeId(null);
-  }, []);
+    setNodeReach(null);
+    setNodeReachError(null);
+    setNodeReachLoading(false);
+  }, [abortReach]);
 
   const handleSelectNode = useCallback((nodeId: string) => {
     setSelectedNodeId(nodeId);
@@ -180,6 +218,9 @@ export default function App() {
       setBusy(true);
       setToastError(null);
       try {
+        reachAbortRef.current?.abort();
+        reachAbortRef.current = null;
+        reachTokenRef.current = "";
         await api.applyRevocations(edges);
         setSelectedEdge(null);
         await loadAll();
@@ -200,6 +241,9 @@ export default function App() {
     setBusy(true);
     setToastError(null);
     try {
+      reachAbortRef.current?.abort();
+      reachAbortRef.current = null;
+      reachTokenRef.current = "";
       await api.reset();
       setLastDemoRun(null);
       setLastAttackOff(null);
@@ -274,6 +318,9 @@ export default function App() {
       setBusy(true);
       setToastError(null);
       try {
+        reachAbortRef.current?.abort();
+        reachAbortRef.current = null;
+        reachTokenRef.current = "";
         await api.importGraph(rawGraph as GraphResponse, sourceLabel);
         setBlastViewMode("before");
         setCompromisedNodeId(null);
@@ -301,6 +348,9 @@ export default function App() {
     setBusy(true);
     setToastError(null);
     try {
+      reachAbortRef.current?.abort();
+      reachAbortRef.current = null;
+      reachTokenRef.current = "";
       await api.restoreSample();
       setBlastViewMode("before");
       setCompromisedNodeId(null);
@@ -355,6 +405,59 @@ export default function App() {
 
   const selectedNode: GraphNode | null =
     graph?.nodes.find((node) => node.id === selectedNodeId) ?? null;
+
+  // Fetch full downstream/upstream reachability for ANY selected node using a
+  // (graphGen:selectedNodeId) token and AbortController so stale responses never win.
+  useEffect(() => {
+    reachAbortRef.current?.abort();
+    reachAbortRef.current = null;
+
+    if (connectionState !== "connected" || !selectedNodeId || !selectedNode) {
+      reachTokenRef.current = "";
+      setNodeReach(null);
+      setNodeReachError(null);
+      setNodeReachLoading(false);
+      return;
+    }
+
+    const token = `${graphGen}:${selectedNodeId}`;
+    reachTokenRef.current = token;
+    const controller = new AbortController();
+    reachAbortRef.current = controller;
+
+    setNodeReach(null);
+    setNodeReachLoading(true);
+    setNodeReachError(null);
+
+    void api
+      .getNodeReach(selectedNodeId, controller.signal)
+      .then((res) => {
+        if (
+          controller.signal.aborted ||
+          reachTokenRef.current !== token ||
+          res.node_id !== selectedNodeId
+        ) {
+          return;
+        }
+        setNodeReach(res);
+      })
+      .catch((err) => {
+        if (controller.signal.aborted || reachTokenRef.current !== token) {
+          return;
+        }
+        setNodeReach(null);
+        setNodeReachError(errorMessage(err));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted && reachTokenRef.current === token) {
+          setNodeReachLoading(false);
+        }
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [connectionState, selectedNodeId, selectedNode, graphGen]);
 
   // Fetch backend-authoritative reverse paths when a critical secret is selected,
   // and downstream critical secrets when an agent is selected. Re-runs on graph changes.
@@ -496,6 +599,7 @@ export default function App() {
                   graphSource={graphSource}
                   analysis={graphAnalysis}
                   reversePaths={reversePaths}
+                  nodeReach={nodeReach}
                   viewMode={blastViewMode}
                   selectedNodeId={selectedNodeId}
                   selectedEdge={selectedEdge}
@@ -507,6 +611,7 @@ export default function App() {
                   onChangeViewMode={setBlastViewMode}
                   onSelectNode={handleSelectNode}
                   onSelectEdge={handleSelectEdge}
+                  onClearSelection={handleClearSelection}
                   onAssumeCompromised={handleAssumeCompromised}
                   onOpenImportJson={() => setImportJsonOpen(true)}
                   onResetBackend={() => void handleReset()}
@@ -517,6 +622,9 @@ export default function App() {
               <RevokePanel
                 graph={graph}
                 analysis={graphAnalysis}
+                nodeReach={nodeReach}
+                nodeReachLoading={nodeReachLoading}
+                nodeReachError={nodeReachError}
                 reversePaths={reversePaths}
                 reversePathsLoading={reversePathsLoading}
                 reversePathsError={reversePathsError}
@@ -529,10 +637,7 @@ export default function App() {
                 }
                 busy={busy}
                 onSelectNode={handleSelectNode}
-                onClearSelection={() => {
-                  setSelectedNodeId(null);
-                  setSelectedEdge(null);
-                }}
+                onClearSelection={handleClearSelection}
                 onAssumeCompromised={handleAssumeCompromised}
                 onApplyRevocation={handleApplyRevocation}
               />

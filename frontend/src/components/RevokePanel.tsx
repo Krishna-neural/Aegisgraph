@@ -10,6 +10,8 @@ import {
 import type {
   GraphNode,
   GraphResponse,
+  NodeReachResponse,
+  ReachNode,
   ReversePathsResponse,
   SimulateResponse,
 } from "../types/api";
@@ -20,9 +22,22 @@ import type {
 } from "./BlastGraph";
 import { ConfirmDialog } from "./ConfirmDialog";
 
+function groupByDepth(nodes: ReachNode[]): [number, ReachNode[]][] {
+  const map = new Map<number, ReachNode[]>();
+  for (const n of nodes) {
+    const bucket = map.get(n.depth);
+    if (bucket) bucket.push(n);
+    else map.set(n.depth, [n]);
+  }
+  return [...map.entries()].sort((a, b) => a[0] - b[0]);
+}
+
 interface RevokePanelProps {
   graph: GraphResponse;
   analysis: BackendGraphAnalysis;
+  nodeReach: NodeReachResponse | null;
+  nodeReachLoading: boolean;
+  nodeReachError: string | null;
   reversePaths: ReversePathsResponse | null;
   reversePathsLoading: boolean;
   reversePathsError: string | null;
@@ -45,6 +60,9 @@ interface RevokePanelProps {
 export function RevokePanel({
   graph,
   analysis,
+  nodeReach,
+  nodeReachLoading,
+  nodeReachError,
   reversePaths,
   reversePathsLoading,
   reversePathsError,
@@ -416,6 +434,160 @@ export function RevokePanel({
                       </div>
                     )}
                   </dl>
+
+                  <div className="space-y-3 rounded-lg border border-white/[0.08] bg-white/[0.02] p-3">
+                    <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#E4E4E7]">
+                      Full route (reachability)
+                    </div>
+
+                    {nodeReachLoading ? (
+                      <p className="text-[12px] text-[#9E9EA9]">Loading route…</p>
+                    ) : nodeReachError ? (
+                      <p className="text-[12px] text-[#FCA5A5]">{nodeReachError}</p>
+                    ) : nodeReach && nodeReach.node_id === selectedNode.id ? (
+                      nodeReach.counts.downstream_nodes === 0 &&
+                      nodeReach.counts.upstream_nodes === 0 ? (
+                        <p className="text-[12px] text-[#9E9EA9]">
+                          Isolated node — no incoming or outgoing routes.
+                        </p>
+                      ) : (
+                        <div className="space-y-3 text-[11px]">
+                          <div className="grid grid-cols-2 gap-2 font-mono text-[10px]">
+                            <div className="rounded border border-[#38BDF8]/30 bg-[#0D1822]/70 px-2 py-1.5 text-[#7DD3FC]">
+                              <div>Downstream</div>
+                              <div className="mt-0.5 text-[#FAFAFA]">
+                                {nodeReach.counts.downstream_nodes} nodes ·{" "}
+                                {nodeReach.counts.downstream_edges} edges
+                              </div>
+                            </div>
+                            <div className="rounded border border-[#F59E0B]/30 bg-[#1E170B]/70 px-2 py-1.5 text-[#FCD34D]">
+                              <div>Upstream</div>
+                              <div className="mt-0.5 text-[#FAFAFA]">
+                                {nodeReach.counts.upstream_nodes} nodes ·{" "}
+                                {nodeReach.counts.upstream_edges} edges
+                              </div>
+                            </div>
+                          </div>
+
+                          {nodeReach.both.length > 0 && (
+                            <div>
+                              <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-[#D8B4FE]">
+                                Both / cycle ({nodeReach.both.length})
+                              </div>
+                              <div className="flex flex-wrap gap-1">
+                                {nodeReach.both.map((id) => (
+                                  <button
+                                    key={id}
+                                    type="button"
+                                    onClick={() => onSelectNode(id)}
+                                    className="rounded border border-[#A855F7]/40 bg-[#A855F7]/15 px-1.5 py-0.5 font-mono text-[10px] text-[#E9D5FF] hover:bg-[#A855F7]/25"
+                                  >
+                                    {id}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {nodeReach.critical_downstream.length > 0 && (
+                            <div>
+                              <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-[#FCA5A5]">
+                                Critical downstream ({nodeReach.critical_downstream.length})
+                              </div>
+                              <div className="flex flex-wrap gap-1">
+                                {nodeReach.critical_downstream.map((id) => (
+                                  <button
+                                    key={id}
+                                    type="button"
+                                    onClick={() => onSelectNode(id)}
+                                    className="rounded border border-[#EF4444]/40 bg-[#EF4444]/15 px-1.5 py-0.5 font-mono text-[10px] text-[#FCA5A5] hover:bg-[#EF4444]/25"
+                                  >
+                                    {id}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          <div>
+                            <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-[#7DD3FC]">
+                              Can reach — downstream ({nodeReach.counts.downstream_nodes})
+                            </div>
+                            {nodeReach.downstream.nodes.length === 0 ? (
+                              <p className="text-[#52525E]">None</p>
+                            ) : (
+                              <div className="space-y-1.5">
+                                {groupByDepth(nodeReach.downstream.nodes).map(
+                                  ([depth, list]) => (
+                                    <div key={`down-${depth}`}>
+                                      <div className="font-mono text-[10px] text-[#71717A]">
+                                        Depth {depth}
+                                        {depth === 1 ? " · direct" : ""}
+                                      </div>
+                                      <div className="mt-0.5 flex flex-wrap gap-1">
+                                        {list.map((n) => (
+                                          <button
+                                            key={n.id}
+                                            type="button"
+                                            onClick={() => onSelectNode(n.id)}
+                                            className={`rounded border px-1.5 py-0.5 font-mono text-[10px] hover:brightness-125 ${
+                                              nodeReach.both.includes(n.id)
+                                                ? "border-[#A855F7]/40 bg-[#A855F7]/15 text-[#E9D5FF]"
+                                                : "border-[#38BDF8]/30 bg-[#38BDF8]/10 text-[#BAE6FD]"
+                                            }`}
+                                          >
+                                            {n.id}
+                                          </button>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  ),
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          <div>
+                            <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-[#FCD34D]">
+                              Reached by — upstream ({nodeReach.counts.upstream_nodes})
+                            </div>
+                            {nodeReach.upstream.nodes.length === 0 ? (
+                              <p className="text-[#52525E]">None</p>
+                            ) : (
+                              <div className="space-y-1.5">
+                                {groupByDepth(nodeReach.upstream.nodes).map(
+                                  ([depth, list]) => (
+                                    <div key={`up-${depth}`}>
+                                      <div className="font-mono text-[10px] text-[#71717A]">
+                                        Depth {depth}
+                                        {depth === 1 ? " · direct" : ""}
+                                      </div>
+                                      <div className="mt-0.5 flex flex-wrap gap-1">
+                                        {list.map((n) => (
+                                          <button
+                                            key={n.id}
+                                            type="button"
+                                            onClick={() => onSelectNode(n.id)}
+                                            className={`rounded border px-1.5 py-0.5 font-mono text-[10px] hover:brightness-125 ${
+                                              nodeReach.both.includes(n.id)
+                                                ? "border-[#A855F7]/40 bg-[#A855F7]/15 text-[#E9D5FF]"
+                                                : "border-[#F59E0B]/30 bg-[#F59E0B]/10 text-[#FDE68A]"
+                                            }`}
+                                          >
+                                            {n.id}
+                                          </button>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  ),
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    ) : null}
+                  </div>
 
                   {selectedNode.type === "secret" &&
                     selectedNode.sensitivity === "critical" && (

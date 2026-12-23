@@ -235,6 +235,77 @@ def shortest_path(graph: nx.DiGraph, source: str, target: str) -> list[str] | No
     return None
 
 
+def node_reach(graph: nx.DiGraph, node_id: str) -> dict[str, Any]:
+    """Return full downstream and upstream reachability for node_id.
+
+    The selected node has depth 0 and is excluded from both node arrays.
+    All active edges whose endpoints both belong to {node_id} + side nodes are
+    included (not only shortest-path edges). Nodes sort by (depth, id); edges
+    sort by (source, target).
+    """
+    if node_id not in graph:
+        raise KeyError(f"Unknown node: '{node_id}'")
+
+    def _side(directed: nx.DiGraph) -> tuple[dict[str, int], list[tuple[str, str]]]:
+        depths = dict(nx.single_source_shortest_path_length(directed, node_id))
+        depths.pop(node_id, None)
+        keep = set(depths) | {node_id}
+        edges = [(u, v) for u, v in directed.edges if u in keep and v in keep]
+        return depths, edges
+
+    down_depths, down_pairs = _side(graph)
+    up_depths, up_rev_pairs = _side(graph.reverse(copy=False))
+    up_pairs = [(v, u) for u, v in up_rev_pairs]
+
+    down_nodes = [
+        {"id": nid, "depth": depth}
+        for nid, depth in sorted(
+            down_depths.items(), key=lambda item: (item[1], item[0])
+        )
+    ]
+    up_nodes = [
+        {"id": nid, "depth": depth}
+        for nid, depth in sorted(
+            up_depths.items(), key=lambda item: (item[1], item[0])
+        )
+    ]
+    down_edges = [
+        {
+            "source": u,
+            "target": v,
+            "revocable": bool(graph.edges[u, v].get("revocable", True)),
+        }
+        for u, v in sorted(down_pairs)
+    ]
+    up_edges = [
+        {
+            "source": u,
+            "target": v,
+            "revocable": bool(graph.edges[u, v].get("revocable", True)),
+        }
+        for u, v in sorted(up_pairs)
+    ]
+    both = sorted(set(down_depths) & set(up_depths))
+    critical_downstream = sorted(
+        nid
+        for nid in down_depths
+        if graph.nodes[nid].get("sensitivity") == "critical"
+    )
+    return {
+        "node_id": node_id,
+        "downstream": {"nodes": down_nodes, "edges": down_edges},
+        "upstream": {"nodes": up_nodes, "edges": up_edges},
+        "both": both,
+        "critical_downstream": critical_downstream,
+        "counts": {
+            "downstream_nodes": len(down_nodes),
+            "upstream_nodes": len(up_nodes),
+            "downstream_edges": len(down_edges),
+            "upstream_edges": len(up_edges),
+        },
+    }
+
+
 def paths_to_node(
     graph: nx.DiGraph,
     node_id: str,
@@ -523,6 +594,10 @@ class GraphEngine:
     def reverse_paths_to(self, node_id: str, limit: int = 10) -> dict[str, Any]:
         """Return upstream origin nodes and shortest paths reaching node_id."""
         return paths_to_node(self.graph, node_id, limit=limit)
+
+    def reach(self, node_id: str) -> dict[str, Any]:
+        """Return full downstream and upstream reachability for node_id."""
+        return node_reach(self.graph, node_id)
 
     def min_revocations(
         self,

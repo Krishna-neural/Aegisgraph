@@ -34,6 +34,7 @@ import type {
   GraphNode,
   GraphResponse,
   GraphSourceResponse,
+  NodeReachResponse,
   ReversePathsResponse,
 } from "../types/api";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -54,6 +55,8 @@ export interface BackendGraphAnalysis {
 
 export type GraphDisplayMode = "paths" | "full";
 
+export type ReachRole = "none" | "selected" | "both" | "downstream" | "upstream";
+
 interface CustomNodeData {
   node: GraphNode;
   isSelected: boolean;
@@ -61,6 +64,7 @@ interface CustomNodeData {
   isExposedAsset: boolean;
   isContainedAsset: boolean;
   onAttackPath: boolean;
+  reachRole: ReachRole;
   dimmed: boolean;
   [key: string]: unknown;
 }
@@ -83,6 +87,7 @@ function AegisNode({ data }: NodeProps<Node<CustomNodeData>>) {
     isExposedAsset,
     isContainedAsset,
     onAttackPath,
+    reachRole,
     dimmed,
   } = data;
 
@@ -96,7 +101,27 @@ function AegisNode({ data }: NodeProps<Node<CustomNodeData>>) {
   let iconClass = "bg-white/[0.05] text-[#9E9EA9]";
   let statusDot: { color: string; label: string } | null = null;
 
-  if (isExposedAsset || isCompromised) {
+  // Overlap priority: selected > both (cycle) > downstream > upstream.
+  if (reachRole === "selected" || isSelected) {
+    containerClass =
+      "border-[#E2B96F]/90 bg-[#1A1610] shadow-[0_0_24px_rgba(226,185,111,0.18)]";
+    iconClass = "bg-[#E2B96F]/20 text-[#F5DFB0]";
+  } else if (reachRole === "both") {
+    containerClass =
+      "border-[#A855F7]/85 bg-[#191122] shadow-[0_0_20px_rgba(168,85,247,0.18)]";
+    iconClass = "bg-[#A855F7]/20 text-[#D8B4FE]";
+    statusDot = { color: "bg-[#A855F7]", label: "Both" };
+  } else if (reachRole === "downstream") {
+    containerClass =
+      "border-[#38BDF8]/80 bg-[#0D1822] shadow-[0_0_18px_rgba(56,189,248,0.14)]";
+    iconClass = "bg-[#38BDF8]/15 text-[#7DD3FC]";
+    statusDot = { color: "bg-[#38BDF8]", label: "Downstream" };
+  } else if (reachRole === "upstream") {
+    containerClass =
+      "border-[#F59E0B]/80 bg-[#1E170B] shadow-[0_0_18px_rgba(245,158,11,0.14)]";
+    iconClass = "bg-[#F59E0B]/15 text-[#FCD34D]";
+    statusDot = { color: "bg-[#F59E0B]", label: "Upstream" };
+  } else if (isExposedAsset || isCompromised) {
     containerClass =
       "border-[#EF4444]/70 bg-[#1B1013] shadow-[0_0_24px_rgba(239,68,68,0.16)]";
     iconClass = "bg-[#EF4444]/15 text-[#FCA5A5]";
@@ -108,10 +133,6 @@ function AegisNode({ data }: NodeProps<Node<CustomNodeData>>) {
     containerClass = "border-[#22C55E]/60 bg-[#0D1A15]";
     iconClass = "bg-[#22C55E]/15 text-[#86EFAC]";
     statusDot = { color: "bg-[#22C55E]", label: "Contained" };
-  } else if (isSelected) {
-    containerClass =
-      "border-[#E2B96F]/80 bg-[#181612] shadow-[0_0_20px_rgba(226,185,111,0.12)]";
-    iconClass = "bg-[#E2B96F]/15 text-[#E2B96F]";
   } else if (onAttackPath) {
     containerClass = "border-[#EF4444]/40 bg-[#161316]";
     iconClass = "bg-[#EF4444]/10 text-[#FCA5A5]";
@@ -123,10 +144,20 @@ function AegisNode({ data }: NodeProps<Node<CustomNodeData>>) {
     statusDot = { color: "bg-[#E2B96F]", label: "External" };
   }
 
+  // Keep critical secrets visibly marked even while highlighted in a reach route.
+  if (
+    node.type === "secret" &&
+    node.sensitivity === "critical" &&
+    !isContainedAsset &&
+    reachRole !== "none"
+  ) {
+    statusDot = { color: "bg-[#EF4444]", label: "Critical" };
+  }
+
   return (
     <div
       className={`w-[248px] rounded-xl border px-3.5 py-3 text-left transition-all duration-150 ${containerClass} ${
-        dimmed ? "opacity-60" : "opacity-100"
+        dimmed ? "opacity-25" : "opacity-100"
       }`}
     >
       <Handle
@@ -263,6 +294,7 @@ interface BlastGraphInnerProps {
   graphSource: GraphSourceResponse | null;
   analysis: BackendGraphAnalysis;
   reversePaths?: ReversePathsResponse | null;
+  nodeReach?: NodeReachResponse | null;
   viewMode: FixViewMode;
   selectedNodeId: string | null;
   selectedEdge: SelectedEdgeInfo | null;
@@ -272,6 +304,7 @@ interface BlastGraphInnerProps {
   onChangeViewMode: (mode: FixViewMode) => void;
   onSelectNode: (nodeId: string) => void;
   onSelectEdge: (edge: SelectedEdgeInfo) => void;
+  onClearSelection: () => void;
   onAssumeCompromised: (nodeId: string | null) => void;
   onOpenImportJson: () => void;
   onResetBackend: () => void;
@@ -284,6 +317,7 @@ function BlastGraphInner({
   graphSource,
   analysis,
   reversePaths,
+  nodeReach,
   viewMode,
   selectedNodeId,
   selectedEdge,
@@ -293,6 +327,7 @@ function BlastGraphInner({
   onChangeViewMode,
   onSelectNode,
   onSelectEdge,
+  onClearSelection,
   onAssumeCompromised,
   onOpenImportJson,
   onResetBackend,
@@ -336,6 +371,28 @@ function BlastGraphInner({
       }
       return false;
     };
+    const activeReach =
+      nodeReach && selectedNodeId && nodeReach.node_id === selectedNodeId
+        ? nodeReach
+        : null;
+    const reachDownNodes = new Set(
+      activeReach ? activeReach.downstream.nodes.map((n) => n.id) : [],
+    );
+    const reachUpNodes = new Set(
+      activeReach ? activeReach.upstream.nodes.map((n) => n.id) : [],
+    );
+    const reachBothNodes = new Set(activeReach ? activeReach.both : []);
+    const reachDownEdges = new Set(
+      activeReach
+        ? activeReach.downstream.edges.map((e) => `${e.source}->${e.target}`)
+        : [],
+    );
+    const reachUpEdges = new Set(
+      activeReach
+        ? activeReach.upstream.edges.map((e) => `${e.source}->${e.target}`)
+        : [],
+    );
+
     const activePaths =
       reversePaths && reversePaths.paths.length > 0 && !compromisedNodeId
         ? reversePaths.paths.map((p) => p.path)
@@ -365,6 +422,7 @@ function BlastGraphInner({
 
     // In focused "Attack paths" view, keep the full before-fix chains visible
     // even when toggled to "After fix" so the user watches the cut sever the path!
+    // Also include the entire reach of any selected node so its route is never hidden.
     const focusNodes = new Set<string>();
     const focusEdges = new Set<string>();
     for (const path of beforePaths) {
@@ -380,6 +438,13 @@ function BlastGraphInner({
           focusEdges.add(`${entry.path[i]}->${entry.path[i + 1]}`);
         }
       }
+    }
+    if (activeReach) {
+      focusNodes.add(activeReach.node_id);
+      for (const n of reachDownNodes) focusNodes.add(n);
+      for (const n of reachUpNodes) focusNodes.add(n);
+      for (const key of reachDownEdges) focusEdges.add(key);
+      for (const key of reachUpEdges) focusEdges.add(key);
     }
     for (const [u, v] of analysis.revocations) {
       focusNodes.add(u);
@@ -416,22 +481,37 @@ function BlastGraphInner({
     ];
     const positions = computeLayeredPositions(visibleNodes, allLayoutEdges, useFocused);
     const hasHighlight =
-      activePaths.length > 0 || cutEdges.size > 0 || containedSet.size > 0;
+      Boolean(activeReach) ||
+      activePaths.length > 0 ||
+      cutEdges.size > 0 ||
+      containedSet.size > 0;
     const lookup = new Map<string, SelectedEdgeInfo>();
 
     const flowNodes: Node<CustomNodeData>[] = visibleNodes.map((node) => {
-      const relevant =
-        !hasHighlight ||
-        activeAttackNodes.has(node.id) ||
-        containedSet.has(node.id) ||
-        exposedSet.has(node.id) ||
-        node.id === selectedNodeId ||
-        node.id === compromisedNodeId;
+      // Overlap priority: selected > both (cycle) > downstream > upstream.
+      let reachRole: ReachRole = "none";
+      if (activeReach) {
+        if (node.id === activeReach.node_id) reachRole = "selected";
+        else if (reachBothNodes.has(node.id)) reachRole = "both";
+        else if (reachDownNodes.has(node.id)) reachRole = "downstream";
+        else if (reachUpNodes.has(node.id)) reachRole = "upstream";
+      }
+      const inReach = reachRole !== "none";
+      const relevant = activeReach
+        ? inReach
+        : !hasHighlight ||
+          activeAttackNodes.has(node.id) ||
+          containedSet.has(node.id) ||
+          exposedSet.has(node.id) ||
+          node.id === selectedNodeId ||
+          node.id === compromisedNodeId;
       return {
         id: node.id,
         type: "aegis",
         position: positions.get(node.id) ?? { x: 0, y: 0 },
         draggable: true,
+        initialWidth: 248,
+        initialHeight: 85,
         data: {
           node,
           isSelected: node.id === selectedNodeId,
@@ -439,7 +519,8 @@ function BlastGraphInner({
           isExposedAsset: exposedSet.has(node.id),
           isContainedAsset: containedSet.has(node.id),
           onAttackPath: activeAttackNodes.has(node.id),
-          dimmed: !useFocused && !relevant,
+          reachRole,
+          dimmed: !relevant,
         },
       };
     });
@@ -448,6 +529,9 @@ function BlastGraphInner({
       const key = `${edge.source}->${edge.target}`;
       const isCut = cutEdges.has(key);
       const isAttack = activeAttackEdges.has(key);
+      const inDown = reachDownEdges.has(key);
+      const inUp = reachUpEdges.has(key);
+      const inBoth = inDown && inUp;
       const isEdgeSelected =
         selectedEdge !== null &&
         !selectedEdge.revoked &&
@@ -464,7 +548,7 @@ function BlastGraphInner({
 
       let stroke = edge.revocable ? "rgba(226,185,111,0.55)" : "rgba(113,113,122,0.45)";
       let strokeWidth = 1.5;
-      let strokeDasharray: string | undefined = edge.revocable ? "4 4" : undefined;
+      let strokeDasharray: string | undefined = edge.revocable ? "5 4" : undefined;
       let label: string | undefined;
       let labelStyle = { fill: "#FCA5A5", fontSize: 10, fontWeight: 500 };
       let labelBgStyle = {
@@ -475,7 +559,13 @@ function BlastGraphInner({
       };
       let animated = false;
       let className: string | undefined;
-      let opacity = isEdgeSelected || isAttack || isCut || useFocused || !hasHighlight ? 1 : 0.38;
+      let opacity = activeReach
+        ? inDown || inUp || isEdgeSelected
+          ? 1
+          : 0.2
+        : isEdgeSelected || isAttack || isCut || useFocused || !hasHighlight
+          ? 1
+          : 0.35;
 
       if (isEdgeSelected) {
         stroke = "#E2B96F";
@@ -493,6 +583,19 @@ function BlastGraphInner({
           stroke: "rgba(34,197,94,0.55)",
           strokeOpacity: 1,
         };
+      } else if (activeReach && inBoth) {
+        // Both (cycle) beats downstream and upstream; keep revocable dash distinct.
+        stroke = "#A855F7";
+        strokeWidth = 2.4;
+        opacity = 1;
+      } else if (activeReach && inDown) {
+        stroke = "#38BDF8";
+        strokeWidth = 2.2;
+        opacity = 1;
+      } else if (activeReach && inUp) {
+        stroke = "#F59E0B";
+        strokeWidth = 2.2;
+        opacity = 1;
       } else if (isCut && viewMode === "before") {
         stroke = "#EF4444";
         strokeWidth = 2.2;
@@ -500,13 +603,13 @@ function BlastGraphInner({
         label = "Cut";
         animated = true;
         className = "attack-glow";
-      } else if (isAttack) {
+      } else if (isAttack && !activeReach) {
         stroke = "#EF4444";
         strokeWidth = 2;
         strokeDasharray = undefined;
         animated = true;
         className = "attack-glow";
-      } else if (viewMode === "after" && useFocused) {
+      } else if (viewMode === "after" && useFocused && !activeReach) {
         stroke = "rgba(113,113,122,0.4)";
         opacity = 0.45;
       }
@@ -584,6 +687,7 @@ function BlastGraphInner({
     graph,
     analysis,
     reversePaths,
+    nodeReach,
     viewMode,
     effectiveDisplayMode,
     selectedNodeId,
@@ -822,6 +926,7 @@ function BlastGraphInner({
             const info = edgeLookup.get(edge.id);
             if (info) onSelectEdge(info);
           }}
+          onPaneClick={() => onClearSelection()}
           fitView
           fitViewOptions={{ padding: 0.22 }}
           minZoom={0.28}
@@ -849,39 +954,60 @@ function BlastGraphInner({
         </div>
 
         {/* Minimal Floating Legend */}
-        <div className="pointer-events-none absolute bottom-4 left-1/2 flex -translate-x-1/2 flex-wrap items-center justify-center gap-x-4 gap-y-1 rounded-full border border-white/[0.08] bg-[#111114]/90 px-4 py-1.5 text-[11px] text-[#9E9EA9] shadow-lg backdrop-blur">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-0.5 w-3.5 rounded bg-[#EF4444]" />
-            Attack path
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-0 w-3.5 border-t-[1.5px] border-dashed border-[#EF4444]" />
-            Cut
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-0 w-3.5 border-t-[1.5px] border-dashed border-[#22C55E]" />
-            Removed
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-0 w-3.5 border-t-[1.5px] border-dotted border-[#71717A]" />
-            Revoked
-          </span>
-          {effectiveDisplayMode === "full" && (
-            <>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B]" />
-                Untrusted
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <Globe className="h-3 w-3 text-[#E2B96F]" />
-                External
-              </span>
-            </>
-          )}
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#EF4444]" />
-            Critical
-          </span>
+        <div className="pointer-events-none absolute bottom-3 left-1/2 flex max-w-[96%] -translate-x-1/2 flex-col items-center gap-1 rounded-xl border border-white/[0.08] bg-[#111114]/92 px-3.5 py-1.5 text-[10px] text-[#9E9EA9] shadow-lg backdrop-blur">
+          <div className="flex flex-wrap items-center justify-center gap-x-3.5 gap-y-1">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-[#E2B96F]" />
+              Selected
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-0.5 w-3.5 rounded bg-[#A855F7]" />
+              Both (cycle)
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-0.5 w-3.5 rounded bg-[#38BDF8]" />
+              Downstream
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-0.5 w-3.5 rounded bg-[#F59E0B]" />
+              Upstream
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-0.5 w-3.5 rounded bg-[#EF4444]" />
+              Attack path
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-0 w-3.5 border-t-[1.5px] border-dashed border-[#EF4444]" />
+              Cut
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-0 w-3.5 border-t-[1.5px] border-dashed border-[#22C55E]" />
+              Removed
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-0 w-3.5 border-t-[1.5px] border-dotted border-[#71717A]" />
+              Revoked
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#EF4444]" />
+              Critical
+            </span>
+            {effectiveDisplayMode === "full" && (
+              <>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B]" />
+                  Untrusted
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Globe className="h-3 w-3 text-[#E2B96F]" />
+                  External
+                </span>
+              </>
+            )}
+          </div>
+          <div className="text-[10px] text-[#71717A]">
+            Priority: Selected &gt; Both &gt; Downstream &gt; Upstream · Dashed = revocable edge, Solid = locked
+          </div>
         </div>
       </div>
 

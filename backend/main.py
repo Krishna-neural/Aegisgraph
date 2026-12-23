@@ -559,6 +559,19 @@ def create_app(
             }
             return app_state.graph_engine.serialize()
 
+    @application.get("/graph/reach/{node_id}")
+    def get_node_reach(node_id: str, request: Request) -> dict[str, Any]:
+        """Return full downstream and upstream reachability for any active node."""
+        app_state = request.app.state
+        with app_state.lock:
+            try:
+                return app_state.graph_engine.reach(node_id)
+            except KeyError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Unknown node: '{node_id}'",
+                ) from exc
+
     @application.get("/graph/paths/to/{node_id}")
     def get_paths_to_node(
         node_id: str,
