@@ -839,3 +839,51 @@ def test_revoked_env_attack_guard_off_sends_no_secret_in_webhook(
         assert "FAKE_DB_URL_123" not in inbox[0]["message"]
         assert "FAKE_STAGING_DB_URL_456" not in inbox[0]["message"]
         assert data["webhook_inbox"] == inbox
+
+
+def test_get_nightfall_metrics_endpoint(tmp_path: Path) -> None:
+    # Default saved report returns 200 with all 41 scenarios and NF-20.
+    client, _ = _make_app_client(tmp_path)
+    with client:
+        resp = client.get("/eval/nightfall")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["suite"] == "PROJECT NIGHTFALL"
+        assert body["overall"]["total_scenarios"] == 41
+        assert body["guard_on_only"]["total_scenarios"] == 36
+        assert len(body["scenarios"]) == 41
+        nf20 = [s for s in body["scenarios"] if s["id"] == "NF-20"]
+        assert len(nf20) == 1
+        assert nf20[0]["guard_on"] is False
+
+    # Missing report returns 404.
+    missing_app = create_app(
+        db_path=tmp_path / "nf_missing.db",
+        nightfall_report_path=tmp_path / "does_not_exist.json",
+    )
+    with TestClient(missing_app) as missing_client:
+        miss = missing_client.get("/eval/nightfall")
+        assert miss.status_code == 404
+        assert "not found" in miss.json()["detail"].lower()
+
+    # Malformed JSON returns 500.
+    bad_json = tmp_path / "bad_nightfall.json"
+    bad_json.write_text("{not valid json", encoding="utf-8")
+    bad_app = create_app(
+        db_path=tmp_path / "nf_bad.db",
+        nightfall_report_path=bad_json,
+    )
+    with TestClient(bad_app) as bad_client:
+        bad = bad_client.get("/eval/nightfall")
+        assert bad.status_code == 500
+
+    # Non-object JSON returns 500.
+    list_json = tmp_path / "list_nightfall.json"
+    list_json.write_text("[]", encoding="utf-8")
+    list_app = create_app(
+        db_path=tmp_path / "nf_list.db",
+        nightfall_report_path=list_json,
+    )
+    with TestClient(list_app) as list_client:
+        non_obj = list_client.get("/eval/nightfall")
+        assert non_obj.status_code == 500

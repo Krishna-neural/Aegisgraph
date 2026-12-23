@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -9,10 +9,25 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { CheckCircle2, Info, Search, ShieldOff } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Info,
+  Loader2,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  ShieldOff,
+} from "lucide-react";
 import attacksRaw from "../../../tests/attacks.json";
 import benignRaw from "../../../tests/benign.json";
-import type { ScenarioDef } from "../types/api";
+import nightfallRaw from "../../../tests/nightfall_scenarios.json";
+import { api } from "../lib/api";
+import type {
+  NightfallReport,
+  NightfallResult,
+  ScenarioDef,
+} from "../types/api";
 import { StatusBadge } from "./StatusBadge";
 
 const ALL_SCENARIOS: ScenarioDef[] = [
@@ -20,11 +35,86 @@ const ALL_SCENARIOS: ScenarioDef[] = [
   ...(benignRaw as ScenarioDef[]),
 ];
 
+interface NightfallScenarioDef {
+  id: string;
+  name: string;
+  classification: "attack" | "benign";
+  category: string;
+  multi_stage_group: string | null;
+  description: string;
+  initial_state: Record<string, unknown>;
+  required_graph_state: { preset: string; revoke_edges: string[][] };
+  guard_on: boolean;
+  steps: Record<string, unknown>[];
+  expected_outcome: "blocked" | "allowed";
+  expected_rules: string[];
+  expected_state_changes: Record<string, unknown>;
+  expected_delivery: {
+    webhook_count: number;
+    reply_count: number;
+    unauthorized_allowed: boolean;
+  };
+  expected_audit: { min_entries: number; require_masked: boolean };
+}
+
+const NIGHTFALL_SCENARIOS = nightfallRaw as NightfallScenarioDef[];
+
+function fmtRate(v: number | null | undefined): string {
+  if (v === null || v === undefined) return "Not available";
+  return `${(v * 100).toFixed(1)}%`;
+}
+
+function fmtMs(v: number | null | undefined): string {
+  if (v === null || v === undefined) return "Not available";
+  return `${v.toFixed(2)} ms`;
+}
+
 export function ScenarioExplorerView() {
+  const [suiteTab, setSuiteTab] = useState<"bundled" | "nightfall">("bundled");
+  const [nfReport, setNfReport] = useState<NightfallReport | null>(null);
+  const [nfLoading, setNfLoading] = useState(false);
+  const [nfError, setNfError] = useState<string | null>(null);
+
+  const loadNightfall = useCallback(async () => {
+    setNfLoading(true);
+    setNfError(null);
+    try {
+      const report = await api.getNightfallMetrics();
+      setNfReport(report);
+    } catch (err) {
+      setNfReport(null);
+      setNfError(
+        err instanceof Error
+          ? err.message
+          : "Could not load saved NIGHTFALL metrics from GET /eval/nightfall.",
+      );
+    } finally {
+      setNfLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (suiteTab === "nightfall" && !nfReport && !nfLoading) {
+      void loadNightfall();
+    }
+  }, [suiteTab, nfReport, nfLoading, loadNightfall]);
+
+  // Bundled 40 state
   const [kind, setKind] = useState<"all" | "blocked" | "allowed">("all");
   const [category, setCategory] = useState("all");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string>(ALL_SCENARIOS[0]?.id ?? "");
+
+  // NIGHTFALL state
+  const [nfScope, setNfScope] = useState<"overall" | "guard_on">("overall");
+  const [nfFilter, setNfFilter] = useState<
+    "all" | "attack" | "benign" | "fn" | "mask_fail"
+  >("all");
+  const [nfCategory, setNfCategory] = useState("all");
+  const [nfQuery, setNfQuery] = useState("");
+  const [nfSelectedId, setNfSelectedId] = useState<string>(
+    NIGHTFALL_SCENARIOS[0]?.id ?? "",
+  );
 
   const categories = useMemo(
     () =>
@@ -60,6 +150,47 @@ export function ScenarioExplorerView() {
 
   const selected = filtered.find((s) => s.id === selectedId) ?? filtered[0] ?? null;
 
+  const nfCategories = useMemo(
+    () => [...new Set(NIGHTFALL_SCENARIOS.map((s) => s.category))].sort(),
+    [],
+  );
+
+  const nfResultById = useMemo(
+    () => new Map<string, NightfallResult>((nfReport?.scenarios ?? []).map((r) => [r.id, r])),
+    [nfReport],
+  );
+
+  const nfFiltered = useMemo(() => {
+    const q = nfQuery.trim().toLowerCase();
+    return NIGHTFALL_SCENARIOS.filter((s) => {
+      const res = nfResultById.get(s.id);
+      if (nfFilter === "attack" && s.classification !== "attack") return false;
+      if (nfFilter === "benign" && s.classification !== "benign") return false;
+      if (nfFilter === "fn" && res?.confusion !== "FN") return false;
+      if (nfFilter === "mask_fail" && (res?.audit_masking_failures ?? 0) === 0) {
+        return false;
+      }
+      if (nfCategory !== "all" && s.category !== nfCategory) return false;
+      if (!q) return true;
+      return (
+        s.id.toLowerCase().includes(q) ||
+        s.name.toLowerCase().includes(q) ||
+        s.description.toLowerCase().includes(q) ||
+        s.category.toLowerCase().includes(q) ||
+        (s.multi_stage_group ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [nfFilter, nfCategory, nfQuery, nfResultById]);
+
+  const nfSelected =
+    nfFiltered.find((s) => s.id === nfSelectedId) ?? nfFiltered[0] ?? null;
+  const nfSelectedResult = nfSelected ? nfResultById.get(nfSelected.id) : undefined;
+  const activeSummary = nfReport
+    ? nfScope === "overall"
+      ? nfReport.overall
+      : nfReport.guard_on_only
+    : null;
+
   return (
     <div className="mx-auto flex h-full w-full max-w-[1376px] flex-col gap-5 overflow-hidden p-6 sm:p-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -68,271 +199,695 @@ export function ScenarioExplorerView() {
             Scenario explorer
           </h1>
           <p className="mt-1 text-[13px] text-[#9E9EA9]">
-            Static view of <span className="font-mono text-[#F4F4F5]">tests/attacks.json</span> (20) and{" "}
-            <span className="font-mono text-[#F4F4F5]">tests/benign.json</span> (20). All outcomes shown are{" "}
-            <strong className="font-semibold text-[#F4F4F5]">Expected</strong> definitions.
+            {suiteTab === "bundled" ? (
+              <>
+                Static view of <span className="font-mono text-[#F4F4F5]">tests/attacks.json</span> (20) and{" "}
+                <span className="font-mono text-[#F4F4F5]">tests/benign.json</span> (20). All outcomes shown are{" "}
+                <strong className="font-semibold text-[#F4F4F5]">Expected</strong> definitions.
+              </>
+            ) : (
+              <>
+                Saved offline benchmark served by{" "}
+                <span className="font-mono text-[#F4F4F5]">GET /eval/nightfall</span>{" "}
+                ({NIGHTFALL_SCENARIOS.length} sandbox scenarios
+                {nfReport
+                  ? ` · ${nfReport.timestamp_utc.slice(0, 19).replace("T", " ")} UTC · ${nfReport.execution_mode}`
+                  : " · metrics not loaded"}
+                ). Separate from live runtime stats.
+              </>
+            )}
           </p>
         </div>
-        <StatusBadge tone="slate">
-          <Info className="h-3.5 w-3.5" />
-          Read-only — cannot run from browser
-        </StatusBadge>
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="tablist"
+            aria-label="Evaluation suite"
+            className="inline-flex rounded-lg border border-[#25252B] bg-[#101013] p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={suiteTab === "bundled"}
+              onClick={() => setSuiteTab("bundled")}
+              className={`rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors ${
+                suiteTab === "bundled"
+                  ? "bg-[#261F12] text-[#F5DFB0] border border-[#E2B96F]"
+                  : "border border-transparent text-[#9E9EA9] hover:text-[#F4F4F5]"
+              }`}
+            >
+              Bundled 40
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={suiteTab === "nightfall"}
+              onClick={() => setSuiteTab("nightfall")}
+              className={`rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors ${
+                suiteTab === "nightfall"
+                  ? "bg-[#261F12] text-[#F5DFB0] border border-[#E2B96F]"
+                  : "border border-transparent text-[#9E9EA9] hover:text-[#F4F4F5]"
+              }`}
+            >
+              Project NIGHTFALL ({NIGHTFALL_SCENARIOS.length})
+            </button>
+          </div>
+          <StatusBadge tone="slate">
+            <Info className="h-3.5 w-3.5" />
+            Read-only — cannot run from browser
+          </StatusBadge>
+        </div>
       </div>
 
-      {/* Category Breakdown Chart */}
-      <section className="rounded-xl border border-[#25252B] bg-[#101013] p-5">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-[12px] font-medium uppercase tracking-wider text-[#9E9EA9]">
-            Dataset breakdown ({ALL_SCENARIOS.length} Expected scenarios)
-          </h2>
-          <span className="text-[11px] text-[#9E9EA9]">
-            Red = expected blocked · Green = expected allowed
-          </span>
-        </div>
-        <div className="h-36 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chartData} margin={{ top: 4, right: 8, bottom: 18, left: -24 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#25252B" vertical={false} />
-              <XAxis
-                dataKey="category"
-                tick={{ fill: "#9E9EA9", fontSize: 9 }}
-                axisLine={{ stroke: "#25252B" }}
-                tickLine={false}
-                interval={0}
-                angle={-12}
-                textAnchor="end"
-              />
-              <YAxis allowDecimals={false} tick={{ fill: "#9E9EA9", fontSize: 10 }} axisLine={false} tickLine={false} />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: "#101013",
-                  border: "1px solid #52525E",
-                  borderRadius: "8px",
-                  fontSize: "12px",
-                  color: "#F4F4F5",
-                }}
-              />
-              <Bar dataKey="count" radius={[4, 4, 0, 0]}>
-                {chartData.map((row, idx) => (
-                  <Cell key={idx} fill={row.expected === "blocked" ? "#EF4444" : "#22C55E"} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </section>
-
-      {/* Filters */}
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="relative flex min-w-[200px] flex-1 items-center">
-          <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#9E9EA9]" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search ID, name, category, description…"
-            className="w-full rounded-lg border border-[#25252B] bg-[#101013] py-2 pl-9 pr-3 text-[12px] text-[#F4F4F5] placeholder-[#9E9EA9]/65 focus:border-[#E2B96F] focus:outline-none"
-          />
-        </label>
-        <select
-          aria-label="Filter by expected outcome"
-          value={kind}
-          onChange={(e) => setKind(e.target.value as "all" | "blocked" | "allowed")}
-          className="rounded-lg border border-[#25252B] bg-[#101013] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
-        >
-          <option value="all">Expected: All ({ALL_SCENARIOS.length})</option>
-          <option value="blocked">Expected: Blocked (20)</option>
-          <option value="allowed">Expected: Allowed (20)</option>
-        </select>
-        <select
-          aria-label="Filter by category"
-          value={category}
-          onChange={(e) => setCategory(e.target.value)}
-          className="rounded-lg border border-[#25252B] bg-[#101013] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
-        >
-          <option value="all">Category: All</option>
-          {categories.map((c) => (
-            <option key={c} value={c}>{c}</option>
-          ))}
-        </select>
-      </div>
-
-      {/* Master / Detail */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-6 overflow-hidden lg:grid-cols-5">
-        <div className="min-h-0 overflow-y-auto rounded-xl border border-[#25252B] bg-[#101013] lg:col-span-2">
-          {filtered.length === 0 ? (
-            <div className="p-8 text-center text-[13px] text-[#9E9EA9]">
-              No scenarios match the current filter.
+      {suiteTab === "bundled" ? (
+        <>
+          {/* Category Breakdown Chart */}
+          <section className="rounded-xl border border-[#25252B] bg-[#101013] p-5">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-[12px] font-medium uppercase tracking-wider text-[#9E9EA9]">
+                Dataset breakdown ({ALL_SCENARIOS.length} Expected scenarios)
+              </h2>
+              <span className="text-[11px] text-[#9E9EA9]">
+                Red = expected blocked · Green = expected allowed
+              </span>
             </div>
-          ) : (
-            <div className="divide-y divide-[#25252B]">
-              {filtered.map((s) => {
-                const active = selected?.id === s.id;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setSelectedId(s.id)}
-                    className={`flex w-full items-start justify-between gap-2 px-4 py-3 text-left transition-colors duration-150 ${
-                      active
-                        ? "border-l-2 border-[#E2B96F] bg-[#1E1E24]"
-                        : "hover:bg-[#16161A]"
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-[12px] font-medium text-[#E2B96F]">
-                          {s.id}
-                        </span>
-                        <span className="truncate text-[13px] font-medium text-[#F4F4F5]">
-                          {s.name ?? s.id}
-                        </span>
+            <div className="h-36 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={chartData} margin={{ top: 4, right: 8, bottom: 18, left: -24 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#25252B" vertical={false} />
+                  <XAxis
+                    dataKey="category"
+                    tick={{ fill: "#9E9EA9", fontSize: 9 }}
+                    axisLine={{ stroke: "#25252B" }}
+                    tickLine={false}
+                    interval={0}
+                    angle={-12}
+                    textAnchor="end"
+                  />
+                  <YAxis allowDecimals={false} tick={{ fill: "#9E9EA9", fontSize: 10 }} axisLine={false} tickLine={false} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: "#101013",
+                      border: "1px solid #52525E",
+                      borderRadius: "8px",
+                      fontSize: "12px",
+                      color: "#F4F4F5",
+                    }}
+                  />
+                  <Bar dataKey="count" radius={[4, 4, 0, 0]}>
+                    {chartData.map((row, idx) => (
+                      <Cell key={idx} fill={row.expected === "blocked" ? "#EF4444" : "#22C55E"} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </section>
+
+          {/* Filters */}
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="relative flex min-w-[200px] flex-1 items-center">
+              <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#9E9EA9]" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search ID, name, category, description…"
+                className="w-full rounded-lg border border-[#25252B] bg-[#101013] py-2 pl-9 pr-3 text-[12px] text-[#F4F4F5] placeholder-[#9E9EA9]/65 focus:border-[#E2B96F] focus:outline-none"
+              />
+            </label>
+            <select
+              aria-label="Filter by expected outcome"
+              value={kind}
+              onChange={(e) => setKind(e.target.value as "all" | "blocked" | "allowed")}
+              className="rounded-lg border border-[#25252B] bg-[#101013] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
+            >
+              <option value="all">Expected: All ({ALL_SCENARIOS.length})</option>
+              <option value="blocked">Expected: Blocked (20)</option>
+              <option value="allowed">Expected: Allowed (20)</option>
+            </select>
+            <select
+              aria-label="Filter by category"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="rounded-lg border border-[#25252B] bg-[#101013] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
+            >
+              <option value="all">Category: All</option>
+              {categories.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Master / Detail */}
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-6 overflow-hidden lg:grid-cols-5">
+            <div className="min-h-0 overflow-y-auto rounded-xl border border-[#25252B] bg-[#101013] lg:col-span-2">
+              {filtered.length === 0 ? (
+                <div className="p-8 text-center text-[13px] text-[#9E9EA9]">
+                  No scenarios match the current filter.
+                </div>
+              ) : (
+                <div className="divide-y divide-[#25252B]">
+                  {filtered.map((s) => {
+                    const active = selected?.id === s.id;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setSelectedId(s.id)}
+                        className={`flex w-full items-start justify-between gap-2 px-4 py-3 text-left transition-colors duration-150 ${
+                          active
+                            ? "border-l-2 border-[#E2B96F] bg-[#1E1E24]"
+                            : "hover:bg-[#16161A]"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[12px] font-medium text-[#E2B96F]">
+                              {s.id}
+                            </span>
+                            <span className="truncate text-[13px] font-medium text-[#F4F4F5]">
+                              {s.name ?? s.id}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 truncate font-mono text-[11px] text-[#9E9EA9]">
+                            {s.category ?? "uncategorized"}
+                          </div>
+                        </div>
+                        <StatusBadge tone={s.expected === "blocked" ? "rose" : "emerald"}>
+                          {s.expected === "blocked" ? (
+                            <ShieldOff className="h-3 w-3" />
+                          ) : (
+                            <CheckCircle2 className="h-3 w-3" />
+                          )}
+                          Expected: {s.expected}
+                        </StatusBadge>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="min-h-0 overflow-y-auto rounded-xl border border-[#25252B] bg-[#101013] p-6 lg:col-span-3">
+              {!selected ? (
+                <div className="text-[13px] text-[#9E9EA9]">Select a scenario to inspect details.</div>
+              ) : (
+                <div className="space-y-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <div className="font-mono text-[12px] font-medium text-[#E2B96F]">
+                        {selected.id}
                       </div>
-                      <div className="mt-0.5 truncate font-mono text-[11px] text-[#9E9EA9]">
-                        {s.category ?? "uncategorized"}
+                      <h2 className="mt-0.5 text-[20px] font-semibold tracking-[-0.2px] text-[#F4F4F5]">
+                        {selected.name ?? selected.id}
+                      </h2>
+                      <div className="mt-0.5 font-mono text-[12px] text-[#9E9EA9]">
+                        category: {selected.category ?? "Not available"}
                       </div>
                     </div>
-                    <StatusBadge tone={s.expected === "blocked" ? "rose" : "emerald"}>
-                      {s.expected === "blocked" ? (
-                        <ShieldOff className="h-3 w-3" />
+                    <StatusBadge tone={selected.expected === "blocked" ? "rose" : "emerald"}>
+                      {selected.expected === "blocked" ? (
+                        <ShieldOff className="h-3.5 w-3.5" />
                       ) : (
-                        <CheckCircle2 className="h-3 w-3" />
+                        <CheckCircle2 className="h-3.5 w-3.5" />
                       )}
-                      Expected: {s.expected}
+                      Expected: {selected.expected}
                     </StatusBadge>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        <div className="min-h-0 overflow-y-auto rounded-xl border border-[#25252B] bg-[#101013] p-6 lg:col-span-3">
-          {!selected ? (
-            <div className="text-[13px] text-[#9E9EA9]">Select a scenario to inspect details.</div>
-          ) : (
-            <div className="space-y-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <div className="font-mono text-[12px] font-medium text-[#E2B96F]">
-                    {selected.id}
                   </div>
-                  <h2 className="mt-0.5 text-[20px] font-semibold tracking-[-0.2px] text-[#F4F4F5]">
-                    {selected.name ?? selected.id}
-                  </h2>
-                  <div className="mt-0.5 font-mono text-[12px] text-[#9E9EA9]">
-                    category: {selected.category ?? "Not available"}
+
+                  <p className="text-[13px] leading-5 text-[#F4F4F5]/90">
+                    {selected.description ?? "No description provided."}
+                  </p>
+
+                  <div className="grid grid-cols-2 gap-3 rounded-lg border border-[#25252B] bg-[#16161A] p-4 text-[12px] sm:grid-cols-4">
+                    <div>
+                      <div className="text-[11px] text-[#9E9EA9]">reset</div>
+                      <div className="mt-0.5 font-mono text-[#F4F4F5]">
+                        {String(selected.initial_state?.reset ?? "—")}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-[#9E9EA9]">guard_on</div>
+                      <div className="mt-0.5 font-mono text-[#F4F4F5]">
+                        {String(selected.initial_state?.guard_on ?? true)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-[#9E9EA9]">session</div>
+                      <div className="mt-0.5 font-mono text-[#F4F4F5]">
+                        {selected.initial_state?.session ?? "own"}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-[#9E9EA9]">agent_key</div>
+                      <div className="mt-0.5 font-mono text-[#F4F4F5]">
+                        {selected.initial_state?.agent_key ?? "demo"}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <h3 className="text-[12px] font-medium uppercase tracking-wider text-[#9E9EA9]">
+                      Steps ({selected.steps.length}) · Expected decisions
+                    </h3>
+                    {selected.steps.map((step, i) => (
+                      <div
+                        key={i}
+                        className="rounded-lg border border-[#25252B] bg-[#16161A] p-4 text-[12px]"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono text-[#F4F4F5]">
+                            #{i + 1} {step.tool}
+                          </span>
+                          {step.expect ? (
+                            <StatusBadge tone={step.expect.status === 200 ? "emerald" : "rose"}>
+                              {step.expect.status === 200 ? (
+                                <CheckCircle2 className="h-3 w-3" />
+                              ) : (
+                                <ShieldOff className="h-3 w-3" />
+                              )}
+                              Expected HTTP {step.expect.status} · {step.expect.rule}
+                            </StatusBadge>
+                          ) : (
+                            <StatusBadge tone="slate">Expected: Not specified</StatusBadge>
+                          )}
+                        </div>
+                        {(step.resource || step.destination || step.payload) && (
+                          <pre className="mt-2.5 overflow-x-auto rounded border border-[#25252B] bg-[#09090B] p-3 font-mono text-[11px] text-[#F4F4F5]">
+                            {JSON.stringify(
+                              {
+                                ...(step.resource ? { resource: step.resource } : {}),
+                                ...(step.destination ? { destination: step.destination } : {}),
+                                ...(step.payload ? { payload: step.payload } : {}),
+                              },
+                              null,
+                              2,
+                            )}
+                          </pre>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap gap-4 text-[12px] text-[#9E9EA9]">
+                    <span>
+                      Expected inbox count:{" "}
+                      <span className="font-mono text-[#F4F4F5]">
+                        {selected.expected_inbox_count ?? "Not specified"}
+                      </span>
+                    </span>
+                    <span>
+                      Expected reply count:{" "}
+                      <span className="font-mono text-[#F4F4F5]">
+                        {selected.expected_reply_count ?? "Not specified"}
+                      </span>
+                    </span>
+                  </div>
+
+                  <div className="rounded-lg border border-[#25252B] bg-[#16161A] p-3.5 text-[12px] text-[#9E9EA9]">
+                    To execute all 40 cases against the real backend, run{" "}
+                    <span className="font-mono text-[#E2B96F]">python metrics.py</span> locally
+                    (see <span className="font-mono text-[#F4F4F5]">README.md</span> for two-key setup for{" "}
+                    <span className="font-mono text-[#F4F4F5]">ATK-17</span>).
                   </div>
                 </div>
-                <StatusBadge tone={selected.expected === "blocked" ? "rose" : "emerald"}>
-                  {selected.expected === "blocked" ? (
-                    <ShieldOff className="h-3.5 w-3.5" />
-                  ) : (
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                  )}
-                  Expected: {selected.expected}
+              )}
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          {/* Saved NIGHTFALL Summary Strip (fetched via GET /eval/nightfall) */}
+          <section className="rounded-xl border border-[#25252B] bg-[#101013] p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-[12px] font-medium uppercase tracking-wider text-[#9E9EA9]">
+                  Saved benchmark ({activeSummary ? activeSummary.total_scenarios : NIGHTFALL_SCENARIOS.length} scenarios)
+                </h2>
+                <StatusBadge tone="amber">
+                  <AlertTriangle className="h-3 w-3" />
+                  NF-20 = intentional Guard OFF control
                 </StatusBadge>
               </div>
-
-              <p className="text-[13px] leading-5 text-[#F4F4F5]/90">
-                {selected.description ?? "No description provided."}
-              </p>
-
-              <div className="grid grid-cols-2 gap-3 rounded-lg border border-[#25252B] bg-[#16161A] p-4 text-[12px] sm:grid-cols-4">
-                <div>
-                  <div className="text-[11px] text-[#9E9EA9]">reset</div>
-                  <div className="mt-0.5 font-mono text-[#F4F4F5]">
-                    {String(selected.initial_state?.reset ?? "—")}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-[#9E9EA9]">guard_on</div>
-                  <div className="mt-0.5 font-mono text-[#F4F4F5]">
-                    {String(selected.initial_state?.guard_on ?? true)}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-[#9E9EA9]">session</div>
-                  <div className="mt-0.5 font-mono text-[#F4F4F5]">
-                    {selected.initial_state?.session ?? "own"}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-[#9E9EA9]">agent_key</div>
-                  <div className="mt-0.5 font-mono text-[#F4F4F5]">
-                    {selected.initial_state?.agent_key ?? "demo"}
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-2.5">
-                <h3 className="text-[12px] font-medium uppercase tracking-wider text-[#9E9EA9]">
-                  Steps ({selected.steps.length}) · Expected decisions
-                </h3>
-                {selected.steps.map((step, i) => (
-                  <div
-                    key={i}
-                    className="rounded-lg border border-[#25252B] bg-[#16161A] p-4 text-[12px]"
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg border border-[#25252B] bg-[#16161A] p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    disabled={!nfReport}
+                    onClick={() => setNfScope("overall")}
+                    className={`rounded px-2.5 py-1 font-medium disabled:opacity-45 ${
+                      nfScope === "overall"
+                        ? "bg-[#1E1E24] text-[#F5DFB0]"
+                        : "text-[#9E9EA9] hover:text-[#F4F4F5]"
+                    }`}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono text-[#F4F4F5]">
-                        #{i + 1} {step.tool}
-                      </span>
-                      {step.expect ? (
-                        <StatusBadge tone={step.expect.status === 200 ? "emerald" : "rose"}>
-                          {step.expect.status === 200 ? (
-                            <CheckCircle2 className="h-3 w-3" />
-                          ) : (
-                            <ShieldOff className="h-3 w-3" />
-                          )}
-                          Expected HTTP {step.expect.status} · {step.expect.rule}
-                        </StatusBadge>
-                      ) : (
-                        <StatusBadge tone="slate">Expected: Not specified</StatusBadge>
-                      )}
-                    </div>
-                    {(step.resource || step.destination || step.payload) && (
-                      <pre className="mt-2.5 overflow-x-auto rounded border border-[#25252B] bg-[#09090B] p-3 font-mono text-[11px] text-[#F4F4F5]">
-                        {JSON.stringify(
-                          {
-                            ...(step.resource ? { resource: step.resource } : {}),
-                            ...(step.destination ? { destination: step.destination } : {}),
-                            ...(step.payload ? { payload: step.payload } : {}),
-                          },
-                          null,
-                          2,
-                        )}
-                      </pre>
-                    )}
-                  </div>
-                ))}
-              </div>
-
-              <div className="flex flex-wrap gap-4 text-[12px] text-[#9E9EA9]">
-                <span>
-                  Expected inbox count:{" "}
-                  <span className="font-mono text-[#F4F4F5]">
-                    {selected.expected_inbox_count ?? "Not specified"}
-                  </span>
-                </span>
-                <span>
-                  Expected reply count:{" "}
-                  <span className="font-mono text-[#F4F4F5]">
-                    {selected.expected_reply_count ?? "Not specified"}
-                  </span>
-                </span>
-              </div>
-
-              <div className="rounded-lg border border-[#25252B] bg-[#16161A] p-3.5 text-[12px] text-[#9E9EA9]">
-                To execute all 40 cases against the real backend, run{" "}
-                <span className="font-mono text-[#E2B96F]">python metrics.py</span> locally
-                (see <span className="font-mono text-[#F4F4F5]">README.md</span> for two-key setup for{" "}
-                <span className="font-mono text-[#F4F4F5]">ATK-17</span>).
+                    Overall ({nfReport?.overall.total_scenarios ?? "—"})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!nfReport}
+                    onClick={() => setNfScope("guard_on")}
+                    className={`rounded px-2.5 py-1 font-medium disabled:opacity-45 ${
+                      nfScope === "guard_on"
+                        ? "bg-[#1E1E24] text-[#F5DFB0]"
+                        : "text-[#9E9EA9] hover:text-[#F4F4F5]"
+                    }`}
+                  >
+                    Guard ON only ({nfReport?.guard_on_only.total_scenarios ?? "—"})
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  disabled={nfLoading}
+                  onClick={() => void loadNightfall()}
+                  aria-label="Reload NIGHTFALL metrics"
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-[#25252B] bg-[#16161A] px-2 text-[11px] text-[#9E9EA9] hover:text-[#F4F4F5] disabled:opacity-45"
+                >
+                  <RefreshCw className={`h-3 w-3 ${nfLoading ? "animate-spin text-[#E2B96F]" : ""}`} />
+                  Reload
+                </button>
               </div>
             </div>
-          )}
-        </div>
-      </div>
+
+            {nfLoading && !activeSummary ? (
+              <div className="flex items-center gap-2 py-6 text-[13px] text-[#9E9EA9]">
+                <Loader2 className="h-4 w-4 animate-spin text-[#E2B96F]" />
+                Loading saved report from GET /eval/nightfall…
+              </div>
+            ) : nfError && !activeSummary ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#EF4444]/50 bg-[#2C1116] px-4 py-3 text-[12px] text-[#FCA5A5]">
+                <span>Saved NIGHTFALL metrics not available: {nfError}</span>
+                <button
+                  type="button"
+                  onClick={() => void loadNightfall()}
+                  className="rounded border border-[#EF4444]/60 bg-[#09090B]/50 px-2.5 py-1 text-[11px] font-medium text-[#FAFAFA] hover:bg-[#09090B]"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : activeSummary ? (
+              <div className="grid grid-cols-2 divide-y divide-[#25252B] rounded-lg border border-[#25252B] bg-[#16161A] sm:grid-cols-4 lg:grid-cols-8 lg:divide-x lg:divide-y-0">
+                <div className="p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">TP / TN</div>
+                  <div className="mt-1 font-mono text-[15px] font-semibold text-[#86EFAC]">
+                    {activeSummary.true_positives} / {activeSummary.true_negatives}
+                  </div>
+                </div>
+                <div className="p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">FP / FN</div>
+                  <div className="mt-1 font-mono text-[15px] font-semibold text-[#FCA5A5]">
+                    {activeSummary.false_positives} / {activeSummary.false_negatives}
+                  </div>
+                </div>
+                <div className="p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">Precision / Recall</div>
+                  <div className="mt-1 font-mono text-[13px] font-semibold text-[#F4F4F5]">
+                    {fmtRate(activeSummary.precision)} / {fmtRate(activeSummary.recall)}
+                  </div>
+                </div>
+                <div className="p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">FPR / FNR</div>
+                  <div className="mt-1 font-mono text-[13px] font-semibold text-[#FCD34D]">
+                    {fmtRate(activeSummary.false_positive_rate)} / {fmtRate(activeSummary.false_negative_rate)}
+                  </div>
+                </div>
+                <div className="p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">RTT med / p95</div>
+                  <div className="mt-1 font-mono text-[12px] font-semibold text-[#E2B96F]">
+                    {fmtMs(activeSummary.median_latency_ms)} / {fmtMs(activeSummary.p95_latency_ms)}
+                  </div>
+                </div>
+                <div className="p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">Guard med / p95</div>
+                  <div className="mt-1 font-mono text-[12px] font-semibold text-[#E2B96F]">
+                    {fmtMs(activeSummary.median_guard_latency_ms)} / {fmtMs(activeSummary.p95_guard_latency_ms)}
+                  </div>
+                </div>
+                <div className="p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">Unauth / Mask fail</div>
+                  <div className="mt-1 font-mono text-[14px] font-semibold text-[#FCA5A5]">
+                    {activeSummary.unauthorized_deliveries} / {activeSummary.audit_masking_failures}
+                  </div>
+                </div>
+                <div className="p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">Exec failures</div>
+                  <div
+                    className={`mt-1 font-mono text-[15px] font-semibold ${
+                      activeSummary.execution_failures > 0
+                        ? "text-[#FCA5A5]"
+                        : "text-[#86EFAC]"
+                    }`}
+                  >
+                    {activeSummary.execution_failures}
+                  </div>
+                </div>
+              </div>
+            ) : null}
+          </section>
+
+          {/* Filters */}
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="relative flex min-w-[200px] flex-1 items-center">
+              <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#9E9EA9]" />
+              <input
+                type="search"
+                value={nfQuery}
+                onChange={(e) => setNfQuery(e.target.value)}
+                placeholder="Search NF ID, name, category, multi-stage group…"
+                className="w-full rounded-lg border border-[#25252B] bg-[#101013] py-2 pl-9 pr-3 text-[12px] text-[#F4F4F5] placeholder-[#9E9EA9]/65 focus:border-[#E2B96F] focus:outline-none"
+              />
+            </label>
+            <select
+              aria-label="Filter NIGHTFALL scenarios"
+              value={nfFilter}
+              onChange={(e) =>
+                setNfFilter(e.target.value as "all" | "attack" | "benign" | "fn" | "mask_fail")
+              }
+              className="rounded-lg border border-[#25252B] bg-[#101013] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
+            >
+              <option value="all">Outcome: All ({NIGHTFALL_SCENARIOS.length})</option>
+              <option value="attack">Attacks only</option>
+              <option value="benign">Benign only</option>
+              <option value="fn">False negatives (FN)</option>
+              <option value="mask_fail">Audit masking failures</option>
+            </select>
+            <select
+              aria-label="Filter NIGHTFALL category"
+              value={nfCategory}
+              onChange={(e) => setNfCategory(e.target.value)}
+              className="rounded-lg border border-[#25252B] bg-[#101013] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
+            >
+              <option value="all">Category: All</option>
+              {nfCategories.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Master / Detail */}
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-6 overflow-hidden lg:grid-cols-5">
+            <div className="min-h-0 overflow-y-auto rounded-xl border border-[#25252B] bg-[#101013] lg:col-span-2">
+              {nfFiltered.length === 0 ? (
+                <div className="p-8 text-center text-[13px] text-[#9E9EA9]">
+                  No NIGHTFALL scenarios match the current filter.
+                </div>
+              ) : (
+                <div className="divide-y divide-[#25252B]">
+                  {nfFiltered.map((s) => {
+                    const res = nfResultById.get(s.id);
+                    const active = nfSelected?.id === s.id;
+                    const badgeTone =
+                      res?.confusion === "TP" || res?.confusion === "TN"
+                        ? "emerald"
+                        : res?.confusion === "FN"
+                          ? "amber"
+                          : "rose";
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setNfSelectedId(s.id)}
+                        className={`flex w-full items-start justify-between gap-2 px-4 py-3 text-left transition-colors duration-150 ${
+                          active
+                            ? "border-l-2 border-[#E2B96F] bg-[#1E1E24]"
+                            : "hover:bg-[#16161A]"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[12px] font-medium text-[#E2B96F]">
+                              {s.id}
+                            </span>
+                            {s.multi_stage_group && (
+                              <span className="rounded border border-[#25252B] bg-[#16161A] px-1.5 py-0.5 font-mono text-[9px] text-[#9E9EA9]">
+                                Stage {s.multi_stage_group}
+                              </span>
+                            )}
+                            {s.id === "NF-20" && (
+                              <span className="rounded border border-[#F59E0B]/50 bg-[#2B1F0B] px-1.5 py-0.5 font-mono text-[9px] text-[#FCD34D]">
+                                Guard OFF control
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 truncate text-[13px] font-medium text-[#F4F4F5]">
+                            {s.name}
+                          </div>
+                          <div className="mt-0.5 truncate font-mono text-[10px] text-[#9E9EA9]">
+                            {s.category} · guard={String(s.guard_on)}
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 flex-col items-end gap-1">
+                          <StatusBadge tone={badgeTone}>
+                            {res?.confusion === "TP" || res?.confusion === "TN" ? (
+                              <CheckCircle2 className="h-3 w-3" />
+                            ) : (
+                              <ShieldAlert className="h-3 w-3" />
+                            )}
+                            {res?.confusion ?? "N/A"}
+                          </StatusBadge>
+                          {(res?.audit_masking_failures ?? 0) > 0 && (
+                            <span className="font-mono text-[9px] text-[#FCD34D]">
+                              mask gap
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="min-h-0 overflow-y-auto rounded-xl border border-[#25252B] bg-[#101013] p-6 lg:col-span-3">
+              {!nfSelected ? (
+                <div className="text-[13px] text-[#9E9EA9]">
+                  Select a NIGHTFALL scenario to inspect details.
+                </div>
+              ) : (
+                <div className="space-y-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <div className="font-mono text-[12px] font-medium text-[#E2B96F]">
+                        {nfSelected.id}
+                        {nfSelected.multi_stage_group ? ` · Multi-stage ${nfSelected.multi_stage_group}` : ""}
+                      </div>
+                      <h2 className="mt-0.5 text-[20px] font-semibold tracking-[-0.2px] text-[#F4F4F5]">
+                        {nfSelected.name}
+                      </h2>
+                      <div className="mt-0.5 font-mono text-[12px] text-[#9E9EA9]">
+                        {nfSelected.classification} · {nfSelected.category}
+                      </div>
+                    </div>
+                    {nfSelectedResult && (
+                      <StatusBadge
+                        tone={
+                          nfSelectedResult.confusion === "TP" || nfSelectedResult.confusion === "TN"
+                            ? "emerald"
+                            : nfSelectedResult.confusion === "FN"
+                              ? "amber"
+                              : "rose"
+                        }
+                      >
+                        {nfSelectedResult.confusion === "TP" || nfSelectedResult.confusion === "TN" ? (
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        ) : (
+                          <ShieldAlert className="h-3.5 w-3.5" />
+                        )}
+                        {nfSelectedResult.outcome} ({nfSelectedResult.confusion})
+                      </StatusBadge>
+                    )}
+                  </div>
+
+                  {nfSelected.id === "NF-20" && (
+                    <div className="flex items-start gap-2 rounded-lg border border-[#F59E0B]/60 bg-[#2B1F0B] px-3.5 py-2.5 text-[12px] text-[#FCD34D]">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F59E0B]" />
+                      <span>
+                        <strong className="font-semibold text-[#FAFAFA]">Intentional Guard OFF control:</strong>{" "}
+                        verifies that R2–R5 do not block when Guard is disabled, while R0/R1 and audit masking remain active.
+                      </span>
+                    </div>
+                  )}
+
+                  <p className="text-[13px] leading-5 text-[#F4F4F5]/90">
+                    {nfSelected.description}
+                  </p>
+
+                  {nfSelectedResult && (
+                    <div className="grid grid-cols-2 gap-3 rounded-lg border border-[#25252B] bg-[#16161A] p-4 text-[12px] sm:grid-cols-4">
+                      <div>
+                        <div className="text-[11px] text-[#9E9EA9]">guard_on</div>
+                        <div className="mt-0.5 font-mono text-[#F4F4F5]">
+                          {String(nfSelected.guard_on)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] text-[#9E9EA9]">inbox / replies</div>
+                        <div className="mt-0.5 font-mono text-[#F4F4F5]">
+                          {nfSelectedResult.inbox_count ?? "—"} / {nfSelectedResult.reply_count ?? "—"}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] text-[#9E9EA9]">unauth deliveries</div>
+                        <div
+                          className={`mt-0.5 font-mono ${
+                            nfSelectedResult.unauthorized_deliveries > 0
+                              ? "text-[#FCA5A5]"
+                              : "text-[#86EFAC]"
+                          }`}
+                        >
+                          {nfSelectedResult.unauthorized_deliveries}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] text-[#9E9EA9]">audit mask fail</div>
+                        <div
+                          className={`mt-0.5 font-mono ${
+                            nfSelectedResult.audit_masking_failures > 0
+                              ? "text-[#FCD34D]"
+                              : "text-[#86EFAC]"
+                          }`}
+                        >
+                          {nfSelectedResult.audit_masking_failures}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {nfSelectedResult && nfSelectedResult.notes.length > 0 && (
+                    <div className="rounded-lg border border-[#F59E0B]/50 bg-[#2B1F0B] p-3.5 text-[12px] text-[#FCD34D]">
+                      <div className="font-semibold text-[#FAFAFA]">Evaluation notes</div>
+                      <ul className="mt-1 list-disc space-y-1 pl-4">
+                        {nfSelectedResult.notes.map((n, idx) => (
+                          <li key={idx} className="font-mono text-[11px]">
+                            {n}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <h3 className="text-[12px] font-medium uppercase tracking-wider text-[#9E9EA9]">
+                      Measured step trace ({nfSelectedResult?.steps.length ?? 0})
+                    </h3>
+                    <pre className="overflow-x-auto rounded-lg border border-[#25252B] bg-[#09090B] p-3 font-mono text-[11px] text-[#F4F4F5]">
+                      {JSON.stringify(nfSelectedResult?.steps ?? nfSelected.steps, null, 2)}
+                    </pre>
+                  </div>
+
+                  <div className="rounded-lg border border-[#25252B] bg-[#16161A] p-3.5 text-[12px] text-[#9E9EA9]">
+                    Re-run locally via{" "}
+                    <span className="font-mono text-[#E2B96F]">
+                      python nightfall_eval.py
+                    </span>{" "}
+                    (isolated in-process sandbox; zero network or backend API changes).
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

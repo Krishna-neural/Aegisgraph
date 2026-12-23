@@ -332,7 +332,12 @@ export function parseAndAdaptGraphJson(rawText: string): AdaptGraphResult {
       usedAdapter = true;
     }
     const loweredType = rawTypeCandidate.trim().toLowerCase();
-    const mappedType = NODE_TYPE_ALIASES[loweredType];
+    const mappedType = Object.prototype.hasOwnProperty.call(
+      NODE_TYPE_ALIASES,
+      loweredType,
+    )
+      ? NODE_TYPE_ALIASES[loweredType]
+      : undefined;
     if (!mappedType) {
       errors.push(
         `node '${id}': unknown type '${rawTypeCandidate}' (allowed: ${VALID_NODE_TYPES.join(", ")}).`,

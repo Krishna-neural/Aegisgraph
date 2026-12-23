@@ -59,6 +59,7 @@ For `tool_reply` and `tool_webhook`, `destination` is a separate top-level valid
 ### Guard ON vs. Guard OFF
 - When `guard_on = true`: `R0`, `R1`, `R2`, `R3`, `R4`, and `R5` are all enforced in order.
 - When `guard_on = false`: `R0` and `R1` **remain enforced**; `R2`, `R3`, `R4`, and `R5` are skipped. Audit-log secret masking remains active in **both** modes.
+- **`R5_SECRET_REGEX_BLOCK` & audit masking semantics:** Both share the deterministic helpers in `backend/audit_log.py` — matching uppercase `FAKE_[A-Z0-9_]+` tokens, credential-keyword lowercase/mixed-case or separator-split synthetic secrets (`prod`/`staging`/`db`/`url`/`api`/`key`/`token`/`secret`/`pass`/`password`/`cred`/`auth` after `fake_`), key-value secret assignments (`api_key`, `token`, `secret`, `password`), common token/DSN patterns, and a bounded **single-pass** base64 scan (max `32` tokens, `16–256` chars, `<=192` decoded UTF-8 bytes; no recursive decoding). Nested/double base64, hex, URL encoding, ROT13, reversed strings, and arbitrary chunking are **not** detected by `R5` or masking (`R3` remains primary once a secret has been read).
 
 ---
 
@@ -938,6 +939,41 @@ Runs a scripted demo scenario server-side using the current `guard_on` state. Cr
 ```json
 {
   "detail": "Origin not allowed for admin or demo route"
+}
+```
+
+---
+
+## Saved Evaluation Metrics *(Read-Only)*
+
+### `GET /eval/nightfall`
+Serves the saved Project NIGHTFALL evaluation report (`reports/nightfall_metrics.json`, configurable via `AEGIS_NIGHTFALL_REPORT_PATH`). These are **saved offline sandbox benchmark results**, not live runtime statistics.
+
+- **Auth:** None (read-only)
+- **Request body / parameters:** None
+
+#### Success `200 OK`
+Returns the saved JSON object containing:
+- `suite` (`string`): `"PROJECT NIGHTFALL"`
+- `timestamp_utc` (`string`): UTC ISO-8601 timestamp when `nightfall_eval.py` ran
+- `execution_mode` (`string`): `"in_process_isolated_sandbox"`
+- `overall` (`object`): Aggregate counts, `true_positives`, `false_positives`, `false_negatives`, `true_negatives`, `precision`, `recall`, `false_positive_rate`, `false_negative_rate`, `median_latency_ms`, `p95_latency_ms`, `median_guard_latency_ms`, `p95_guard_latency_ms`, `latency_samples`, `guard_latency_samples`, `unauthorized_deliveries`, `audit_masking_failures`, and `execution_failures`
+- `guard_on_only` (`object`): Same schema computed over the Guard ON subset (`36` scenarios)
+- `scenarios` (`list[object]`): Per-scenario outcomes (`NF-01`–`NF-41`), including intentional Guard OFF control `NF-20`
+
+*(All latency fields in the saved report reflect a single local sandbox run, not guaranteed performance figures.)*
+
+#### Error `404 Not Found` (report file missing)
+```json
+{
+  "detail": "Saved NIGHTFALL metrics report not found"
+}
+```
+
+#### Error `500 Internal Server Error` (corrupt or non-object report JSON)
+```json
+{
+  "detail": "Saved NIGHTFALL metrics report could not be parsed"
 }
 ```
 

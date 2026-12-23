@@ -37,6 +37,8 @@
 
 :root {
   color-scheme: dark;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 html,
@@ -49,36 +51,36 @@ body,
   font-family: var(--font-sans);
 }
 
-/* Attack-path glow used exclusively on active compromised/attack edges */
+/* Subtle emphasis on active attack edges without neon clutter */
 .attack-glow {
-  filter: drop-shadow(0 0 10px rgba(239, 68, 68, 0.55));
+  filter: drop-shadow(0 0 4px rgba(239, 68, 68, 0.35));
 }
 
-/* Obsidian theme overrides for React Flow */
+/* Minimal dark theme overrides for React Flow */
 .react-flow {
   background-color: #09090b;
 }
 
 .react-flow__controls {
-  background: #101013;
-  border: 1px solid #25252b;
-  border-radius: 8px;
+  background: #111114;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
   overflow: hidden;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
 .react-flow__controls-button {
-  background: #101013;
-  border-bottom: 1px solid #25252b;
+  background: transparent;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   fill: #9e9ea9;
   color: #9e9ea9;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   transition: background-color 150ms ease, color 150ms ease;
 }
 
 .react-flow__controls-button:hover {
-  background: #1e1e24;
+  background: rgba(255, 255, 255, 0.06);
   fill: #f4f4f5;
   color: #f4f4f5;
 }
@@ -91,22 +93,22 @@ body,
   display: none;
 }
 
-/* Subtle obsidian scrollbars */
+/* Subtle scrollbars */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #25252b #09090b;
+  scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
 }
 *::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 *::-webkit-scrollbar-track {
-  background: #09090b;
+  background: transparent;
 }
 *::-webkit-scrollbar-thumb {
-  background: #25252b;
-  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 9999px;
 }
 *::-webkit-scrollbar-thumb:hover {
-  background: #52525e;
+  background: rgba(255, 255, 255, 0.22);
 }

@@ -5,6 +5,7 @@ import type {
   DemoScenario,
   GraphResponse,
   GuardResponse,
+  NightfallReport,
   OverviewResponse,
   ReplyMessage,
   SimulateResponse,
@@ -14,6 +15,8 @@ import type {
 const API_BASE =
   (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, "") ||
   "http://127.0.0.1:8000";
+
+const DEFAULT_TIMEOUT_MS = 10_000;
 
 export class ApiError extends Error {
   status: number;
@@ -48,8 +51,30 @@ async function extractErrorDetail(res: Response): Promise<string> {
   return res.statusText || `HTTP ${res.status}`;
 }
 
+async function fetchWithTimeout(
+  url: string,
+  init?: RequestInit,
+  timeoutMs: number = DEFAULT_TIMEOUT_MS,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new ApiError(0, `Request timed out after ${timeoutMs / 1000}s`);
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await fetchWithTimeout(`${API_BASE}${path}`, {
     ...init,
     headers: {
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
@@ -74,7 +99,7 @@ export interface EndpointProbeResult {
 async function probe(endpoint: string): Promise<EndpointProbeResult> {
   const start = performance.now();
   try {
-    const res = await fetch(`${API_BASE}${endpoint}`);
+    const res = await fetchWithTimeout(`${API_BASE}${endpoint}`);
     const latencyMs = Math.round((performance.now() - start) * 10) / 10;
     if (!res.ok) {
       return {
@@ -90,7 +115,7 @@ async function probe(endpoint: string): Promise<EndpointProbeResult> {
     return {
       endpoint,
       ok: false,
-      status: null,
+      status: err instanceof ApiError && err.status > 0 ? err.status : null,
       latencyMs: Math.round((performance.now() - start) * 10) / 10,
       error: err instanceof Error ? err.message : "Network error",
     };
@@ -145,6 +170,8 @@ export const api = {
 
   getReplies: () => request<ReplyMessage[]>("/demo/replies"),
 
+  getNightfallMetrics: () => request<NightfallReport>("/eval/nightfall"),
+
   runDemo: (scenario: DemoScenario) =>
     request<DemoRunResponse>(`/demo/run/${encodeURIComponent(scenario)}`, {
       method: "POST",
@@ -158,6 +185,7 @@ export const api = {
       probe("/audit"),
       probe("/demo/webhook_inbox"),
       probe("/demo/replies"),
+      probe("/eval/nightfall"),
     ]),
 };
 

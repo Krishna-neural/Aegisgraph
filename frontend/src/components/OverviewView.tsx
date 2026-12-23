@@ -79,14 +79,19 @@ export function OverviewView({
   const recentActivity = audit.slice(0, 8);
 
   const ruleChartData = useMemo(() => {
-    const counts = new Map<string, { rule: string; count: number; allowed: boolean }>();
+    const counts = new Map<
+      string,
+      { rule: string; shortLabel: string; count: number; allowed: boolean }
+    >();
     for (const entry of audit) {
       const existing = counts.get(entry.rule);
       if (existing) {
         existing.count += 1;
       } else {
+        const match = /^(R\d+)_/.exec(entry.rule);
         counts.set(entry.rule, {
-          rule: entry.rule.replace(/_/g, " ").replace(/^R(\d+) /, "R$1 "),
+          rule: entry.rule,
+          shortLabel: match ? match[1] : entry.rule,
           count: 1,
           allowed: entry.allowed,
         });
@@ -518,24 +523,28 @@ export function OverviewView({
           ) : (
             <div className="mt-4 h-56 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={ruleChartData} margin={{ top: 6, right: 8, bottom: 20, left: -20 }}>
+                <BarChart data={ruleChartData} margin={{ top: 8, right: 10, bottom: 8, left: -20 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#25252B" vertical={false} />
                   <XAxis
-                    dataKey="rule"
-                    tick={{ fill: "#9E9EA9", fontSize: 10 }}
+                    dataKey="shortLabel"
+                    tick={{ fill: "#9E9EA9", fontSize: 11 }}
                     axisLine={{ stroke: "#25252B" }}
                     tickLine={false}
                     interval={0}
-                    angle={-15}
-                    textAnchor="end"
                   />
                   <YAxis
                     allowDecimals={false}
-                    tick={{ fill: "#9E9EA9", fontSize: 10 }}
+                    tick={{ fill: "#9E9EA9", fontSize: 11 }}
                     axisLine={false}
                     tickLine={false}
                   />
                   <Tooltip
+                    formatter={(value) => [value ?? 0, "Decisions"]}
+                    labelFormatter={(_label, payload) =>
+                      payload && payload[0]?.payload?.rule
+                        ? String(payload[0].payload.rule)
+                        : ""
+                    }
                     contentStyle={{
                       backgroundColor: "#101013",
                       border: "1px solid #52525E",

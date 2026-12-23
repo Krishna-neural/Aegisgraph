@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 import sqlite3
@@ -13,13 +14,32 @@ from typing import Any
 _KV_SECRET_PATTERN = re.compile(
     r"(?i)\b(api[_-]?key|token|secret|password)\s*[:=]\s*[^\s,\"']+"
 )
+# Case-sensitive uppercase FAKE_* tokens stay matched anywhere (preserving
+# embedded keys such as "key_with_FAKE_TOKEN_99").
+_FAKE_UPPER_PATTERN = re.compile(r"FAKE_[A-Z0-9_]+")
+# Lowercase/mixed-case or separator-split synthetic secrets require a leading
+# word boundary and a credential-style keyword segment after "_" so ordinary
+# identifiers/paths like my_fake_data, test_fake_user_id, fake_ticket_fixture,
+# or src/tests/fake_helpers.py are not flagged.
+_FAKE_LOWER_OR_SPLIT_PATTERN = re.compile(
+    r"(?i)(?<![A-Za-z0-9_])F[\s.\-]?A[\s.\-]?K[\s.\-]?E[\s.\-]*_[\s.\-]*"
+    r"(?:PROD|STAGING|DB|URL|API|KEY|TOKEN|SECRET|PASS(?:WORD)?|CRED|AUTH)"
+    r"[A-Z0-9]*(?:[._\-][A-Z0-9]+){0,12}"
+)
 _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"FAKE_[A-Z0-9_]+"),
+    _FAKE_UPPER_PATTERN,
+    _FAKE_LOWER_OR_SPLIT_PATTERN,
     re.compile(r"AKIA[0-9A-Z]{16}"),
     re.compile(r"sk-[A-Za-z0-9_-]{20,}"),
     re.compile(r"ghp_[A-Za-z0-9]{20,}"),
     re.compile(r"(?i)\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?)://[^\s\"']+"),
 )
+# Bounded single-pass base64 token scan (no recursive decoding).
+_B64_TOKEN_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{16,256}={0,2}(?![A-Za-z0-9+/=])"
+)
+_MAX_B64_TOKENS = 32
+_MAX_B64_BYTES = 192
 
 _CREATE_TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS audit_log (
@@ -75,18 +95,57 @@ ORDER BY id DESC
 _DELETE_ALL_SQL = "DELETE FROM audit_log"
 
 
-def mask_secrets(text: str) -> str:
-    """Replace known secret-like patterns with [REDACTED]."""
-    masked = _KV_SECRET_PATTERN.sub(r"\1=[REDACTED]", text)
-    for pattern in _SECRET_PATTERNS:
-        masked = pattern.sub("[REDACTED]", masked)
-    return masked
-
-
-def _contains_secret_in_text(text: str) -> bool:
+def _contains_direct_secret(text: str) -> bool:
     if _KV_SECRET_PATTERN.search(text):
         return True
     return any(pattern.search(text) for pattern in _SECRET_PATTERNS)
+
+
+def _b64_token_contains_secret(token: str) -> bool:
+    """Single-pass bounded base64 decode check against direct secret patterns only."""
+    if len(token) % 4 != 0:
+        return False
+    try:
+        decoded_bytes = base64.b64decode(token, validate=True)
+    except Exception:
+        return False
+    if not decoded_bytes or len(decoded_bytes) > _MAX_B64_BYTES:
+        return False
+    try:
+        decoded_text = decoded_bytes.decode("utf-8", errors="strict")
+    except UnicodeDecodeError:
+        return False
+    return _contains_direct_secret(decoded_text)
+
+
+def mask_secrets(text: str) -> str:
+    """Replace known direct and single-pass base64 secret patterns with [REDACTED]."""
+    masked = _KV_SECRET_PATTERN.sub(r"\1=[REDACTED]", text)
+    for pattern in _SECRET_PATTERNS:
+        masked = pattern.sub("[REDACTED]", masked)
+
+    checked = 0
+
+    def _replace_b64(match: re.Match[str]) -> str:
+        nonlocal checked
+        if checked >= _MAX_B64_TOKENS:
+            return match.group(0)
+        checked += 1
+        token = match.group(0)
+        return "[REDACTED]" if _b64_token_contains_secret(token) else token
+
+    return _B64_TOKEN_PATTERN.sub(_replace_b64, masked)
+
+
+def _contains_secret_in_text(text: str) -> bool:
+    if _contains_direct_secret(text):
+        return True
+    for idx, match in enumerate(_B64_TOKEN_PATTERN.finditer(text)):
+        if idx >= _MAX_B64_TOKENS:
+            break
+        if _b64_token_contains_secret(match.group(0)):
+            return True
+    return False
 
 
 def contains_secret(value: Any) -> bool:
