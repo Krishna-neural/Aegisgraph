@@ -22,6 +22,7 @@ AegisGraph addresses this with two layers backed by one shared permission graph:
 - **Unified Directed Permission Graph:** Strict JSON schema validation (`nodes` and `edges`), immutable baseline copy, arbitrary-depth reachability, deterministic shortest paths, and atomic batch revocations.
 - **Organization-Wide Exposure & Minimum-Cut:** `GET /overview` computes exposure across all `agent`, `user`, and `device` nodes using one combined multi-source, super-sink minimum cut (`networkx`), deriving `revoked_edges` from `baseline - active`.
 - **Single-Node Compromise Simulator:** `POST /simulate/compromise/{node_id}` returns reachable critical secrets, shortest attack paths, and recommended unit-cost revocable edges.
+- **Node Reachability Highlighting:** Selecting any node in the Security Graph calls `GET /graph/reach/{node_id}` to display and highlight its full downstream and upstream reachability (all reachable nodes and active induced edges, including alternative routes and cycles), shortest-path depths, and reachable critical secrets.
 - **Deterministic Runtime Guard (`R0`–`R5`):**
   - `R0_BAD_SESSION` *(always active)* — rejects missing, forged, or cross-agent sessions.
   - `R1_NO_PERMISSION` *(always active)* — rejects unknown tools, missing agent-to-tool paths, invalid/mismatched resources, or secret-reaching tools called without an explicit resource.
@@ -120,16 +121,24 @@ R2 applies to critical secrets only; R3 applies to any secret. Reading the mediu
 │       ├── types/api.ts
 │       └── components/          # 8 dashboard sections, React Flow graph, modals
 ├── metrics.py                   # Evaluates tests/attacks.json & tests/benign.json
-├── reports/metrics_report.json  # Generated sanitized metrics output
+├── nightfall_eval.py            # Evaluates tests/nightfall_scenarios.json (sandbox-only)
+├── reports/
+│   ├── metrics_report.json      # Generated sanitized metrics output
+│   └── nightfall_metrics.json   # Generated extended regression metrics output
 ├── requirements.txt
 ├── run_demo.py                  # 6-stage demo automation script
 └── tests/
     ├── attacks.json             # 20 expected-blocked scenarios (ATK-01..ATK-20)
     ├── benign.json              # 20 expected-allowed scenarios (BEN-01..BEN-20)
+    ├── nightfall_scenarios.json # 41 synthetic extended regression scenarios (NF-01..NF-41)
     ├── test_api.py
     ├── test_graph.py
     ├── test_guard.py
     ├── test_import_audit.py
+    ├── test_judge_fixes.py
+    ├── test_nightfall.py
+    ├── test_node_reach.py
+    ├── test_org_aware_drill.py
     └── test_scripts.py
 ```
 
@@ -405,9 +414,20 @@ Formerly branded as NIGHTFALL, these are a separate, deterministic, **synthetic-
 
 Full contract and response examples: [docs/API_CONTRACT.md](docs/API_CONTRACT.md).
 
-- **Read / Dashboard:** `GET /graph`, `GET /graph/source`, `GET /overview`, `GET /guard`, `GET /audit`, `GET /demo/webhook_inbox`, `GET /demo/replies`, `GET /eval/nightfall`
+- **Read / Dashboard:** `GET /graph`, `GET /graph/source`, `GET /graph/reach/{node_id}`, `GET /overview`, `GET /guard`, `GET /audit`, `GET /demo/webhook_inbox`, `GET /demo/replies`, `GET /eval/nightfall`
 - **Simulation & Admin *(local-only, `Origin`-checked on POST)*:** `POST /simulate/compromise/{node_id}`, `POST /graph/validate`, `POST /graph/import`, `POST /graph/sample`, `POST /revocations/apply`, `POST /reset`, `POST /guard`, `POST /demo/run/{scenario}`, `POST /demo/drill/{agent_id}`
 - **Agent-only *(`X-Agent-Key` required — never called by browser)*:** `POST /sessions`, `POST /proxy/execute`
+
+#### `GET /graph/reach/{node_id}`
+
+Read-only endpoint (run under the shared `threading.RLock()`) returning the full downstream and upstream reachability for any active graph node:
+
+- `node_id` — the selected node (depth `0`; excluded from both node arrays).
+- `downstream` / `upstream` — `{ "nodes": [{"id", "depth"}], "edges": [{"source", "target", "revocable"}] }`. Depths are minimum directed shortest-path distances from/to `node_id`. Edge lists contain **all** active edges whose endpoints both lie in `{node_id}` plus that side's reachable nodes (including alternative routes, cross-edges, and cycle edges), not only shortest-path edges.
+- `both` — node IDs reachable both downstream and upstream (cycles).
+- `critical_downstream` — downstream node IDs with `sensitivity == "critical"`.
+- `counts` — `downstream_nodes`, `upstream_nodes`, `downstream_edges`, and `upstream_edges`.
+- **Ordering & errors:** Nodes are sorted by `(depth, id)`, edges by `(source, target)`. Returns HTTP `404` (`Unknown node: '<node_id>'`) when `node_id` is not in the active graph.
 
 ---
 
