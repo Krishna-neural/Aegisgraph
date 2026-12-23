@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Loader2,
   RefreshCw,
+  RotateCcw,
   Shield,
   ShieldAlert,
   ShieldCheck,
@@ -13,23 +14,29 @@ import {
 import { API_BASE, api, type EndpointProbeResult } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import type { ConnectionState } from "../types/api";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { StatusBadge } from "./StatusBadge";
 
 interface SettingsViewProps {
   connectionState: ConnectionState;
   lastRefresh: string | null;
   guardOn: boolean | null;
+  busy: boolean;
   onRefreshGlobal: () => void;
+  onReset: () => void;
 }
 
 export function SettingsView({
   connectionState,
   lastRefresh,
   guardOn,
+  busy,
   onRefreshGlobal,
+  onReset,
 }: SettingsViewProps) {
   const [probes, setProbes] = useState<EndpointProbeResult[] | null>(null);
   const [probing, setProbing] = useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
   const runProbes = useCallback(async () => {
     setProbing(true);
@@ -56,18 +63,29 @@ export function SettingsView({
             Live read-only endpoint probes and local security configuration boundaries.
           </p>
         </div>
-        <button
-          type="button"
-          disabled={probing}
-          onClick={() => {
-            onRefreshGlobal();
-            void runProbes();
-          }}
-          className="inline-flex items-center gap-2 rounded-lg bg-[#E2B96F] px-4 py-2 text-[13px] font-medium text-[#140F05] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F] disabled:opacity-50"
-        >
-          <RefreshCw className={`h-4 w-4 ${probing ? "animate-spin" : ""}`} />
-          Re-check API
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={busy || connectionState !== "connected"}
+            onClick={() => setConfirmResetOpen(true)}
+            className="inline-flex items-center gap-2 rounded-lg border border-[#EF4444]/50 bg-[#2C1116] px-4 py-2 text-[13px] font-medium text-[#FCA5A5] transition-colors hover:bg-[#3A161D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EF4444] disabled:opacity-45"
+          >
+            <RotateCcw className="h-4 w-4" />
+            Reset backend
+          </button>
+          <button
+            type="button"
+            disabled={probing}
+            onClick={() => {
+              onRefreshGlobal();
+              void runProbes();
+            }}
+            className="inline-flex items-center gap-2 rounded-lg bg-[#E2B96F] px-4 py-2 text-[13px] font-medium text-[#140F05] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F] disabled:opacity-50"
+          >
+            <RefreshCw className={`h-4 w-4 ${probing ? "animate-spin" : ""}`} />
+            Re-check API
+          </button>
+        </div>
       </div>
 
       {/* Unified Metadata Strip */}
@@ -197,6 +215,20 @@ export function SettingsView({
           <li>Frontend URL must be <span className="font-mono text-[#FAFAFA]">http://localhost:5173</span> to match backend CORS/Origin allowlists.</li>
         </ul>
       </section>
+
+      <ConfirmDialog
+        open={confirmResetOpen}
+        title="Reset backend demo state?"
+        description="Calls POST /reset to restore the baseline graph, clear sessions, webhook inbox, replies, and audit logs, and turn Runtime Guard ON."
+        confirmLabel="Reset backend"
+        confirmTone="rose"
+        busy={busy}
+        onCancel={() => setConfirmResetOpen(false)}
+        onConfirm={() => {
+          setConfirmResetOpen(false);
+          onReset();
+        }}
+      />
     </div>
   );
 }

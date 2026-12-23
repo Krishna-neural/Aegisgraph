@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, X } from "lucide-react";
 import { AuditPanel } from "./components/AuditPanel";
 import { BlastGraph, type SelectedEdgeInfo } from "./components/BlastGraph";
@@ -13,7 +13,11 @@ import { RevokePanel } from "./components/RevokePanel";
 import { ScenarioExplorerView } from "./components/ScenarioExplorerView";
 import { SettingsView } from "./components/SettingsView";
 import { ApiError, api } from "./lib/api";
-import { analyzeBlastRadius, type FixViewMode } from "./lib/blastmapEngine";
+import {
+  analyzeBlastRadius,
+  buildBackendBlastAnalysis,
+  type FixViewMode,
+} from "./lib/blastmapEngine";
 import { SAMPLE_ORG_GRAPH } from "./lib/sampleOrgGraph";
 import type {
   AuditEntry,
@@ -72,8 +76,11 @@ export default function App() {
   const [runningScenario, setRunningScenario] = useState<DemoScenario | null>(null);
   const [selectedAuditEntry, setSelectedAuditEntry] = useState<AuditEntry | null>(null);
   const [busy, setBusy] = useState(false);
+  const loadSeqRef = useRef(0);
+  const simSeqRef = useRef(0);
 
   const loadAll = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setBusy(true);
     try {
       const [nextGraph, nextOverview, nextGuard, nextAudit, nextInbox, nextReplies] =
@@ -85,6 +92,7 @@ export default function App() {
           api.getWebhookInbox(),
           api.getReplies(),
         ]);
+      if (seq !== loadSeqRef.current) return;
       setGraph(nextGraph);
       setOverview(nextOverview);
       setGuardOn(nextGuard.guard_on);
@@ -98,10 +106,13 @@ export default function App() {
         prev && nextGraph.nodes.some((n) => n.id === prev) ? prev : null,
       );
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setConnectionState("disconnected");
       setConnectionError(errorMessage(err));
     } finally {
-      setBusy(false);
+      if (seq === loadSeqRef.current) {
+        setBusy(false);
+      }
     }
   }, []);
 
@@ -109,29 +120,27 @@ export default function App() {
     void loadAll();
   }, [loadAll]);
 
-  const handleSelectNode = useCallback((nodeId: string) => {
-    setSelectedNodeId(nodeId);
-    setSelectedEdge(null);
-    setCompromisedNodeId(null);
-    setSimulation(null);
-  }, []);
-
   const handleSelectEdge = useCallback((edge: SelectedEdgeInfo) => {
     setSelectedEdge(edge);
     setSelectedNodeId(null);
   }, []);
 
   const handleSimulate = useCallback(async (nodeId: string) => {
+    const seq = ++simSeqRef.current;
     setBusy(true);
     setToastError(null);
     try {
       const sim = await api.simulateCompromise(nodeId);
+      if (seq !== simSeqRef.current) return;
       setCompromisedNodeId(nodeId);
       setSimulation(sim);
     } catch (err) {
+      if (seq !== simSeqRef.current) return;
       setToastError(errorMessage(err));
     } finally {
-      setBusy(false);
+      if (seq === simSeqRef.current) {
+        setBusy(false);
+      }
     }
   }, []);
 
@@ -165,9 +174,11 @@ export default function App() {
       setLastAttackOff(null);
       setLastAttackOn(null);
       setSelectedAuditEntry(null);
+      setSelectedNodeId(null);
       setSelectedEdge(null);
       setSimulation(null);
       setCompromisedNodeId(null);
+      simSeqRef.current += 1;
       await loadAll();
     } catch (err) {
       setToastError(errorMessage(err));
@@ -226,10 +237,15 @@ export default function App() {
     setActiveTab("audit");
   }, []);
 
-  const isLocalBlastMode = localGraph !== null || connectionState !== "connected";
-  const activeBlastGraph: GraphResponse = localGraph ?? graph ?? SAMPLE_ORG_GRAPH;
+  const handleSelectBlastNode = useCallback((nodeId: string) => {
+    setSelectedNodeId(nodeId);
+    setSelectedEdge(null);
+  }, []);
 
-  const blastBaselineGraph: GraphResponse = useMemo(() => {
+  const isLocalSandbox = localGraph !== null;
+  const activeBlastGraph: GraphResponse | null = isLocalSandbox ? localGraph : graph;
+
+  const blastBaselineGraph: GraphResponse | null = useMemo(() => {
     if (localGraph !== null) {
       return localBaselineGraph ?? localGraph;
     }
@@ -240,34 +256,57 @@ export default function App() {
         .map(([source, target]) => ({ source, target, revocable: true }));
       return { nodes: graph.nodes, edges: [...graph.edges, ...extraRevoked] };
     }
-    return SAMPLE_ORG_GRAPH;
+    return graph;
   }, [localGraph, localBaselineGraph, graph, overview]);
 
-  const effectiveBlastCompromised = useMemo(
-    () =>
-      blastCompromisedNodeId &&
-      activeBlastGraph.nodes.some((n) => n.id === blastCompromisedNodeId)
-        ? blastCompromisedNodeId
-        : null,
-    [blastCompromisedNodeId, activeBlastGraph.nodes],
-  );
+  const effectiveBlastCompromised = useMemo(() => {
+    if (!activeBlastGraph) return null;
+    const candidate = isLocalSandbox ? blastCompromisedNodeId : compromisedNodeId;
+    return candidate && activeBlastGraph.nodes.some((n) => n.id === candidate)
+      ? candidate
+      : null;
+  }, [isLocalSandbox, blastCompromisedNodeId, compromisedNodeId, activeBlastGraph]);
 
-  const blastAnalysis = useMemo(
-    () =>
-      analyzeBlastRadius(
+  const blastAnalysis = useMemo(() => {
+    if (!activeBlastGraph) return null;
+    if (isLocalSandbox) {
+      return analyzeBlastRadius(
         activeBlastGraph,
         effectiveBlastCompromised,
         blastBaselineGraph,
-      ),
-    [activeBlastGraph, effectiveBlastCompromised, blastBaselineGraph],
-  );
+      );
+    }
+    return buildBackendBlastAnalysis(
+      activeBlastGraph,
+      overview,
+      effectiveBlastCompromised,
+      simulation,
+    );
+  }, [
+    isLocalSandbox,
+    activeBlastGraph,
+    effectiveBlastCompromised,
+    blastBaselineGraph,
+    overview,
+    simulation,
+  ]);
 
   const blastSourceBadgeLabel = useMemo(() => {
-    if (localSourceLabel) return localSourceLabel;
-    if (localGraph !== null) return "Local edits";
-    if (connectionState === "connected" && graph) return "Synced with backend";
-    return "Local sample demo";
-  }, [localSourceLabel, localGraph, connectionState, graph]);
+    if (localSourceLabel) return `${localSourceLabel} — not enforced`;
+    if (localGraph !== null) return "Local sandbox — not enforced";
+    return "Synced with backend";
+  }, [localSourceLabel, localGraph]);
+
+  const handleOpenOfflineSandbox = useCallback(() => {
+    setLocalGraph(SAMPLE_ORG_GRAPH);
+    setLocalBaselineGraph(SAMPLE_ORG_GRAPH);
+    setLocalSourceLabel("Offline sandbox (sample data)");
+    setBlastCompromisedNodeId(null);
+    setBlastViewMode("before");
+    setSelectedNodeId(null);
+    setSelectedEdge(null);
+    setToastError(null);
+  }, []);
 
   const handleBlastChangeGraph = useCallback(
     (nextGraph: GraphResponse) => {
@@ -276,7 +315,7 @@ export default function App() {
       }
       setLocalGraph(nextGraph);
       if (!localSourceLabel) {
-        setLocalSourceLabel("Local edits");
+        setLocalSourceLabel("Local sandbox (unsaved edits)");
       }
       setSelectedNodeId((prev) =>
         prev && nextGraph.nodes.some((n) => n.id === prev) ? prev : null,
@@ -297,7 +336,7 @@ export default function App() {
     (importedGraph: GraphResponse, sourceLabel: string) => {
       setLocalGraph(importedGraph);
       setLocalBaselineGraph(importedGraph);
-      setLocalSourceLabel(`Imported: ${sourceLabel}`);
+      setLocalSourceLabel(`Imported sandbox: ${sourceLabel}`);
       setBlastCompromisedNodeId(null);
       setBlastViewMode("before");
       setSelectedNodeId(null);
@@ -307,9 +346,26 @@ export default function App() {
     [],
   );
 
+  const handleBlastAssumeCompromised = useCallback(
+    (nodeId: string | null) => {
+      setBlastViewMode("before");
+      if (isLocalSandbox) {
+        setBlastCompromisedNodeId(nodeId);
+        return;
+      }
+      if (nodeId === null) {
+        setCompromisedNodeId(null);
+        setSimulation(null);
+        return;
+      }
+      void handleSimulate(nodeId);
+    },
+    [isLocalSandbox, handleSimulate],
+  );
+
   const handleBlastApplyRevocation = useCallback(
     async (edges: [string, string][]) => {
-      if (isLocalBlastMode) {
+      if (isLocalSandbox && activeBlastGraph) {
         const cutSet = new Set(edges.map(([u, v]) => `${u}->${v}`));
         const nextEdges = activeBlastGraph.edges.filter(
           (e) => !cutSet.has(`${e.source}->${e.target}`),
@@ -319,7 +375,7 @@ export default function App() {
         }
         setLocalGraph({ nodes: activeBlastGraph.nodes, edges: nextEdges });
         if (!localSourceLabel) {
-          setLocalSourceLabel("Local edits");
+          setLocalSourceLabel("Local sandbox (unsaved edits)");
         }
         setSelectedEdge(null);
         return;
@@ -327,7 +383,7 @@ export default function App() {
       await handleApplyRevocation(edges);
     },
     [
-      isLocalBlastMode,
+      isLocalSandbox,
       activeBlastGraph,
       localGraph,
       blastBaselineGraph,
@@ -336,25 +392,37 @@ export default function App() {
     ],
   );
 
-  const handleBlastResetDemo = useCallback(() => {
+  const handleExitSandbox = useCallback(() => {
+    setLocalGraph(null);
+    setLocalBaselineGraph(null);
+    setLocalSourceLabel(null);
     setBlastCompromisedNodeId(null);
     setBlastViewMode("before");
     setSelectedNodeId(null);
     setSelectedEdge(null);
     setToastError(null);
-    if (localGraph !== null) {
-      setLocalGraph(null);
-      setLocalBaselineGraph(null);
-      setLocalSourceLabel(null);
-      return;
-    }
-    if (connectionState === "connected") {
-      void handleReset();
-    }
-  }, [localGraph, connectionState, handleReset]);
+  }, []);
+
+  const handleResetSample = useCallback(() => {
+    setLocalGraph(SAMPLE_ORG_GRAPH);
+    setLocalBaselineGraph(SAMPLE_ORG_GRAPH);
+    setLocalSourceLabel("Offline sandbox (sample data)");
+    setBlastCompromisedNodeId(null);
+    setBlastViewMode("before");
+    setSelectedNodeId(null);
+    setSelectedEdge(null);
+    setToastError(null);
+  }, []);
+
+  const handleBlastResetBackend = useCallback(() => {
+    setBlastCompromisedNodeId(null);
+    setBlastViewMode("before");
+    void handleReset();
+  }, [handleReset]);
 
   const handleBlastDeleteNode = useCallback(
     (nodeId: string) => {
+      if (!activeBlastGraph) return;
       handleBlastChangeGraph({
         nodes: activeBlastGraph.nodes.filter((n) => n.id !== nodeId),
         edges: activeBlastGraph.edges.filter(
@@ -367,6 +435,7 @@ export default function App() {
 
   const handleBlastToggleEdgeRevocable = useCallback(
     (source: string, target: string) => {
+      if (!activeBlastGraph) return;
       handleBlastChangeGraph({
         nodes: activeBlastGraph.nodes,
         edges: activeBlastGraph.edges.map((e) =>
@@ -386,6 +455,7 @@ export default function App() {
 
   const handleBlastDeleteEdge = useCallback(
     (source: string, target: string) => {
+      if (!activeBlastGraph) return;
       handleBlastChangeGraph({
         nodes: activeBlastGraph.nodes,
         edges: activeBlastGraph.edges.filter(
@@ -398,7 +468,7 @@ export default function App() {
   );
 
   const selectedNode: GraphNode | null =
-    activeBlastGraph.nodes.find((node) => node.id === selectedNodeId) ?? null;
+    activeBlastGraph?.nodes.find((node) => node.id === selectedNodeId) ?? null;
 
   return (
     <LayoutShell
@@ -461,73 +531,120 @@ export default function App() {
       )}
 
       {activeTab === "graph" && (
-        <div className="flex h-full min-h-0 overflow-hidden">
-          <div className="min-w-0 flex-1">
-            <BlastGraph
-              graph={activeBlastGraph}
-              analysis={blastAnalysis}
-              viewMode={blastViewMode}
-              selectedNodeId={selectedNodeId}
-              selectedEdge={selectedEdge}
-              compromisedNodeId={effectiveBlastCompromised}
-              sourceBadgeLabel={blastSourceBadgeLabel}
-              backendConnected={connectionState === "connected"}
-              busy={busy}
-              onSelectNode={handleSelectNode}
-              onSelectEdge={handleSelectEdge}
-              onAssumeCompromised={(nodeId) => {
-                setBlastCompromisedNodeId(nodeId);
-                setBlastViewMode("before");
-              }}
-              onOpenEditMap={() => {
-                setEditMapInitialTab("nodes");
-                setEditMapInitialNodeId(null);
-                setEditMapOpen(true);
-              }}
-              onOpenImportJson={() => setImportJsonOpen(true)}
-              onResetDemo={handleBlastResetDemo}
-              onRefresh={() => void loadAll()}
-            />
-          </div>
-          <RevokePanel
-            graph={activeBlastGraph}
-            analysis={blastAnalysis}
-            viewMode={blastViewMode}
-            selectedNode={selectedNode}
-            selectedEdge={selectedEdge}
-            compromisedNodeId={effectiveBlastCompromised}
-            isLocalOverride={isLocalBlastMode}
-            busy={busy}
-            onChangeViewMode={setBlastViewMode}
-            onSelectNode={handleSelectNode}
-            onAssumeCompromised={(nodeId) => {
-              setBlastCompromisedNodeId(nodeId);
-              setBlastViewMode("before");
-            }}
-            onApplyRevocation={handleBlastApplyRevocation}
-            onEditNode={(nodeId) => {
-              setEditMapInitialTab("nodes");
-              setEditMapInitialNodeId(nodeId);
-              setEditMapOpen(true);
-            }}
-            onDeleteNode={handleBlastDeleteNode}
-            onToggleEdgeRevocable={handleBlastToggleEdgeRevocable}
-            onDeleteEdge={handleBlastDeleteEdge}
-          />
-          <EditMapModal
-            open={editMapOpen}
-            graph={activeBlastGraph}
-            initialTab={editMapInitialTab}
-            initialNodeId={editMapInitialNodeId}
-            onClose={() => setEditMapOpen(false)}
-            onChangeGraph={handleBlastChangeGraph}
-          />
+        <>
+          {activeBlastGraph && blastAnalysis ? (
+            <div className="flex h-full min-h-0 overflow-hidden">
+              <div className="min-w-0 flex-1">
+                <BlastGraph
+                  graph={activeBlastGraph}
+                  analysis={blastAnalysis}
+                  viewMode={blastViewMode}
+                  selectedNodeId={selectedNodeId}
+                  selectedEdge={selectedEdge}
+                  compromisedNodeId={effectiveBlastCompromised}
+                  isLocalSandbox={isLocalSandbox}
+                  sourceBadgeLabel={blastSourceBadgeLabel}
+                  backendConnected={connectionState === "connected"}
+                  busy={busy}
+                  onChangeViewMode={setBlastViewMode}
+                  onSelectNode={handleSelectBlastNode}
+                  onSelectEdge={handleSelectEdge}
+                  onAssumeCompromised={handleBlastAssumeCompromised}
+                  onOpenEditMap={() => {
+                    setEditMapInitialTab("nodes");
+                    setEditMapInitialNodeId(null);
+                    setEditMapOpen(true);
+                  }}
+                  onOpenImportJson={() => setImportJsonOpen(true)}
+                  onExitSandbox={handleExitSandbox}
+                  onResetSample={handleResetSample}
+                  onResetBackend={handleBlastResetBackend}
+                  onRefresh={() => void loadAll()}
+                />
+              </div>
+              <RevokePanel
+                graph={activeBlastGraph}
+                analysis={blastAnalysis}
+                viewMode={blastViewMode}
+                selectedNode={selectedNode}
+                selectedEdge={selectedEdge}
+                compromisedNodeId={effectiveBlastCompromised}
+                isLocalOverride={isLocalSandbox}
+                busy={busy}
+                onChangeViewMode={setBlastViewMode}
+                onSelectNode={handleSelectBlastNode}
+                onClearSelection={() => {
+                  setSelectedNodeId(null);
+                  setSelectedEdge(null);
+                }}
+                onAssumeCompromised={handleBlastAssumeCompromised}
+                onApplyRevocation={handleBlastApplyRevocation}
+                onEditNode={(nodeId) => {
+                  setEditMapInitialTab("nodes");
+                  setEditMapInitialNodeId(nodeId);
+                  setEditMapOpen(true);
+                }}
+                onDeleteNode={handleBlastDeleteNode}
+                onToggleEdgeRevocable={handleBlastToggleEdgeRevocable}
+                onDeleteEdge={handleBlastDeleteEdge}
+              />
+              <EditMapModal
+                open={editMapOpen}
+                graph={activeBlastGraph}
+                initialTab={editMapInitialTab}
+                initialNodeId={editMapInitialNodeId}
+                onClose={() => setEditMapOpen(false)}
+                onChangeGraph={handleBlastChangeGraph}
+              />
+            </div>
+          ) : (
+            <div className="flex h-full flex-col items-center justify-center gap-4 bg-[#09090B] p-8 text-center">
+              <div className="max-w-md space-y-2">
+                <h2 className="text-[18px] font-semibold text-[#F4F4F5]">
+                  {connectionState === "connecting"
+                    ? "Loading live security graph…"
+                    : "Backend disconnected"}
+                </h2>
+                <p className="text-[13px] leading-5 text-[#9E9EA9]">
+                  {connectionState === "connecting"
+                    ? "Waiting for responses from /graph and /overview."
+                    : "Start Uvicorn on 127.0.0.1:8000 and retry to view live backend data, or explicitly open the local sandbox to explore sample data or an imported JSON map."}
+                </p>
+              </div>
+              {connectionState !== "connecting" && (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void loadAll()}
+                    disabled={busy}
+                    className="rounded-lg bg-[#E2B96F] px-4 py-2 text-[13px] font-medium text-[#140F05] transition-opacity hover:opacity-90 disabled:opacity-50"
+                  >
+                    Retry connection
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleOpenOfflineSandbox}
+                    className="rounded-lg border border-[#25252B] bg-[#16161A] px-4 py-2 text-[13px] font-medium text-[#F4F4F5] transition-colors hover:border-[#E2B96F]/70 hover:bg-[#1E1E24]"
+                  >
+                    Open local sandbox
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setImportJsonOpen(true)}
+                    className="rounded-lg border border-[#25252B] bg-[#16161A] px-4 py-2 text-[13px] font-medium text-[#F4F4F5] transition-colors hover:border-[#E2B96F]/70 hover:bg-[#1E1E24]"
+                  >
+                    Import JSON
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           <ImportJsonModal
             open={importJsonOpen}
             onClose={() => setImportJsonOpen(false)}
             onImport={handleBlastImportJson}
           />
-        </div>
+        </>
       )}
 
       {activeTab === "guard" && (
@@ -570,7 +687,9 @@ export default function App() {
           connectionState={connectionState}
           lastRefresh={lastRefresh}
           guardOn={guardOn}
+          busy={busy}
           onRefreshGlobal={() => void loadAll()}
+          onReset={() => void handleReset()}
         />
       )}
     </LayoutShell>

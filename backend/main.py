@@ -9,6 +9,7 @@ does not provide multi-worker or distributed locking.
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
@@ -35,6 +36,7 @@ from demo_sandbox.mock_agent import SUPPORTED_SCENARIOS, run_scenario_steps
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_GRAPH_PATH = REPO_ROOT / "demo_sandbox" / "sample_org.json"
 DEFAULT_DB_PATH = REPO_ROOT / "audit.db"
+DEFAULT_NIGHTFALL_REPORT_PATH = REPO_ROOT / "reports" / "nightfall_metrics.json"
 CORS_ORIGINS = ["http://localhost:5173"]
 ALLOWED_ADMIN_ORIGINS: frozenset[str] = frozenset(
     {"http://localhost:5173", "http://127.0.0.1:8000"}
@@ -276,6 +278,7 @@ def create_app(
     db_path: str | Path | None = None,
     agent_keys: dict[str, str] | None = None,
     guard_on: bool = True,
+    nightfall_report_path: str | Path | None = None,
 ) -> FastAPI:
     """Create and configure the AegisGraph FastAPI application."""
     resolved_graph_path = Path(
@@ -283,6 +286,10 @@ def create_app(
     )
     resolved_db_path = Path(
         db_path or os.environ.get("AEGIS_DB_PATH", DEFAULT_DB_PATH)
+    )
+    resolved_nightfall_path = Path(
+        nightfall_report_path
+        or os.environ.get("AEGIS_NIGHTFALL_REPORT_PATH", DEFAULT_NIGHTFALL_REPORT_PATH)
     )
 
     graph_engine = GraphEngine.from_file(resolved_graph_path)
@@ -317,6 +324,7 @@ def create_app(
     application.state.tools = tools
     application.state.audit_log = audit_log
     application.state.lock = state_lock
+    application.state.nightfall_report_path = resolved_nightfall_path
 
     def require_agent(
         x_agent_key: str | None = Header(default=None, alias="X-Agent-Key"),
@@ -486,6 +494,29 @@ def create_app(
         """Return SQLite audit log entries newest first."""
         with application.state.lock:
             return application.state.audit_log.list_entries()
+
+    @application.get("/eval/nightfall")
+    def get_nightfall_metrics(request: Request) -> dict[str, Any]:
+        """Serve the saved Project NIGHTFALL evaluation report (read-only)."""
+        report_path: Path = request.app.state.nightfall_report_path
+        if not report_path.is_file():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Saved NIGHTFALL metrics report not found",
+            )
+        try:
+            data = json.loads(report_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Saved NIGHTFALL metrics report could not be parsed",
+            ) from exc
+        if not isinstance(data, dict):
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Saved NIGHTFALL metrics report must be a JSON object",
+            )
+        return data
 
     @application.post("/proxy/execute")
     def proxy_execute(

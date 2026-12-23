@@ -944,6 +944,41 @@ Runs a scripted demo scenario server-side using the current `guard_on` state. Cr
 
 ---
 
+## Saved Evaluation Metrics *(Read-Only)*
+
+### `GET /eval/nightfall`
+Serves the saved Project NIGHTFALL evaluation report (`reports/nightfall_metrics.json`, configurable via `AEGIS_NIGHTFALL_REPORT_PATH`). These are **saved offline sandbox benchmark results**, not live runtime statistics.
+
+- **Auth:** None (read-only)
+- **Request body / parameters:** None
+
+#### Success `200 OK`
+Returns the saved JSON object containing:
+- `suite` (`string`): `"PROJECT NIGHTFALL"`
+- `timestamp_utc` (`string`): UTC ISO-8601 timestamp when `nightfall_eval.py` ran
+- `execution_mode` (`string`): `"in_process_isolated_sandbox"`
+- `overall` (`object`): Aggregate counts, `true_positives`, `false_positives`, `false_negatives`, `true_negatives`, `precision`, `recall`, `false_positive_rate`, `false_negative_rate`, `median_latency_ms`, `p95_latency_ms`, `median_guard_latency_ms`, `p95_guard_latency_ms`, `latency_samples`, `guard_latency_samples`, `unauthorized_deliveries`, `audit_masking_failures`, and `execution_failures`
+- `guard_on_only` (`object`): Same schema computed over the Guard ON subset (`36` scenarios)
+- `scenarios` (`list[object]`): Per-scenario outcomes (`NF-01`–`NF-41`), including intentional Guard OFF control `NF-20`
+
+*(All latency fields in the saved report reflect a single local sandbox run, not guaranteed performance figures.)*
+
+#### Error `404 Not Found` (report file missing)
+```json
+{
+  "detail": "Saved NIGHTFALL metrics report not found"
+}
+```
+
+#### Error `500 Internal Server Error` (corrupt or non-object report JSON)
+```json
+{
+  "detail": "Saved NIGHTFALL metrics report could not be parsed"
+}
+```
+
+---
+
 ## Frontend Integration Notes
 
 1. **Serve the frontend at `http://localhost:5173`.** CORS and the admin/demo `Origin` check allow `http://localhost:5173` (not `127.0.0.1:5173`).

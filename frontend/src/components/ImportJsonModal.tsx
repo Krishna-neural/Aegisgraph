@@ -96,8 +96,8 @@ export function ImportJsonModal({
                 Import JSON Map
               </h2>
               <p className="mt-0.5 text-[12px] text-[#9E9EA9]">
-                Unified mapper validates and normalizes AegisGraph or BlastMap JSON exports
-                100% locally in your browser.
+                Validates and normalizes AegisGraph or BlastMap JSON exports into an
+                isolated local sandbox (does not modify the live backend or Runtime Guard).
               </p>
             </div>
           </div>
@@ -284,7 +284,7 @@ export function ImportJsonModal({
         {/* Footer */}
         <footer className="flex items-center justify-between gap-3 border-t border-[#25252B] px-6 py-4">
           <span className="text-[11px] text-[#9E9EA9]">
-            Imported maps run locally without overwriting your backend graph.
+            Imported maps open in local sandbox mode without overwriting your live backend graph.
           </span>
           <div className="flex items-center gap-2">
             <button

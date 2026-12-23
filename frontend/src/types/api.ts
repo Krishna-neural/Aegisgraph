@@ -145,3 +145,63 @@ export type NavTab =
   | "revocation"
   | "scenarios"
   | "settings";
+
+export interface NightfallSummary {
+  total_scenarios: number;
+  attacks_attempted: number;
+  attacks_correctly_blocked: number;
+  attacks_incorrectly_allowed: number;
+  benign_attempted: number;
+  benign_correctly_allowed: number;
+  benign_wrongly_blocked: number;
+  true_positives: number;
+  false_positives: number;
+  false_negatives: number;
+  true_negatives: number;
+  precision: number | null;
+  recall: number | null;
+  false_positive_rate: number | null;
+  false_negative_rate: number | null;
+  median_latency_ms: number | null;
+  p95_latency_ms: number | null;
+  median_guard_latency_ms: number | null;
+  p95_guard_latency_ms: number | null;
+  latency_samples?: number;
+  guard_latency_samples?: number;
+  unauthorized_deliveries: number;
+  audit_masking_failures: number;
+  execution_failures: number;
+}
+
+export interface NightfallResult {
+  id: string;
+  name: string;
+  classification: "attack" | "benign";
+  category: string;
+  multi_stage_group: string | null;
+  guard_on: boolean;
+  expected_outcome: "blocked" | "allowed";
+  outcome:
+    | "correctly_blocked"
+    | "incorrectly_allowed"
+    | "correctly_allowed"
+    | "wrongly_blocked"
+    | "execution_failure";
+  confusion: "TP" | "FP" | "FN" | "TN" | "FAILURE";
+  inbox_count: number | null;
+  reply_count: number | null;
+  unauthorized_deliveries: number;
+  audit_entries: number;
+  audit_masking_failures: number;
+  steps: Record<string, unknown>[];
+  notes: string[];
+}
+
+export interface NightfallReport {
+  suite: string;
+  timestamp_utc: string;
+  execution_mode: string;
+  overall: NightfallSummary;
+  guard_on_only: NightfallSummary;
+  scenarios: NightfallResult[];
+}

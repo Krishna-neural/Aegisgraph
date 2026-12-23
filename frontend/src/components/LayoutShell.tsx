@@ -10,29 +10,49 @@ import {
   Scissors,
   ScrollText,
   Shield,
-  ShieldAlert,
-  ShieldCheck,
-  Wifi,
-  WifiOff,
 } from "lucide-react";
 import type { ConnectionState, NavTab } from "../types/api";
-import { StatusBadge } from "./StatusBadge";
 
 interface NavItem {
   id: NavTab;
   label: string;
+  shortLabel?: string;
   icon: typeof Shield;
+}
+
+interface NavGroup {
+  label: string;
+  items: NavItem[];
 }
 
 export const NAV_ITEMS: NavItem[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "simulator", label: "Attack Simulator", icon: FlaskConical },
-  { id: "graph", label: "Security Graph", icon: GitBranch },
-  { id: "guard", label: "Runtime Guard", icon: Shield },
-  { id: "audit", label: "Audit Logs", icon: ScrollText },
-  { id: "revocation", label: "Revocation Analysis", icon: Scissors },
-  { id: "scenarios", label: "Scenario Explorer", icon: ListChecks },
-  { id: "settings", label: "Settings / API Status", icon: Activity },
+  { id: "graph", label: "Security Graph", shortLabel: "Graph", icon: GitBranch },
+  { id: "simulator", label: "Attack Simulator", shortLabel: "Simulator", icon: FlaskConical },
+  { id: "revocation", label: "Revocation Analysis", shortLabel: "Revocations", icon: Scissors },
+  { id: "guard", label: "Runtime Guard", shortLabel: "Guard Rules", icon: Shield },
+  { id: "audit", label: "Audit Logs", shortLabel: "Audit Log", icon: ScrollText },
+  { id: "scenarios", label: "Scenario Explorer", shortLabel: "Scenarios", icon: ListChecks },
+  { id: "settings", label: "Settings / API Status", shortLabel: "API Status", icon: Activity },
+];
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    label: "Monitor",
+    items: NAV_ITEMS.filter((i) => i.id === "overview" || i.id === "graph"),
+  },
+  {
+    label: "Simulate",
+    items: NAV_ITEMS.filter((i) => i.id === "simulator" || i.id === "revocation"),
+  },
+  {
+    label: "Protect",
+    items: NAV_ITEMS.filter((i) => i.id === "guard" || i.id === "audit"),
+  },
+  {
+    label: "Reference",
+    items: NAV_ITEMS.filter((i) => i.id === "scenarios" || i.id === "settings"),
+  },
 ];
 
 interface LayoutShellProps {
@@ -58,159 +78,189 @@ export function LayoutShell({
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[#09090B] text-[#F4F4F5]">
-      {/* Slim Icon Rail Sidebar (Stitch design) */}
+      {/* Calm labeled sidebar on desktop (lg+), compact icon rail on narrow screens */}
       <aside
         aria-label="Primary navigation"
-        className="flex w-16 shrink-0 flex-col items-center justify-between border-r border-[#25252B] bg-[#101013] py-4"
+        className="flex w-16 shrink-0 flex-col justify-between border-r border-white/[0.06] bg-[#0C0C0F] py-3.5 lg:w-[220px]"
       >
-        <div className="flex flex-col items-center gap-6">
-          {/* Brand Emblem */}
+        <div className="flex flex-col gap-6">
+          {/* Brand */}
           <button
             type="button"
             onClick={() => onSelectTab("overview")}
             aria-label="AegisGraph Home"
-            className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#E2B96F] bg-[#261F12] text-[#E2B96F] transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F]"
+            className="flex items-center gap-2.5 px-3 text-left transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F] lg:px-4"
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M12 2L4 5.5V11.5C4 16.8 7.4 21.6 12 23C16.6 21.6 20 16.8 20 11.5V5.5L12 2Z"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinejoin="round"
-              />
-              <circle cx="12" cy="11" r="2.25" fill="currentColor" />
-              <path
-                d="M12 13.25V17"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-              />
-            </svg>
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#E2B96F]/[0.12] text-[#E2B96F] ring-1 ring-inset ring-[#E2B96F]/30">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M12 2L4 5.5V11.5C4 16.8 7.4 21.6 12 23C16.6 21.6 20 16.8 20 11.5V5.5L12 2Z"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinejoin="round"
+                />
+                <circle cx="12" cy="11" r="2.25" fill="currentColor" />
+                <path
+                  d="M12 13.25V17"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </span>
+            <span className="hidden min-w-0 lg:block">
+              <span className="block truncate text-[14px] font-semibold tracking-[-0.2px] text-[#F4F4F5]">
+                AegisGraph
+              </span>
+              <span className="block truncate text-[11px] text-[#71717A]">
+                Local demo
+              </span>
+            </span>
           </button>
 
-          {/* 8 Section Rail Buttons with Hover/Focus Tooltips */}
-          <nav className="flex flex-col items-center gap-2">
-            {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
-              const active = id === activeTab;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  aria-current={active ? "page" : undefined}
-                  aria-label={label}
-                  onClick={() => onSelectTab(id)}
-                  className={`group relative flex h-10 w-10 items-center justify-center rounded-lg transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F] ${
-                    active
-                      ? "border border-[#E2B96F] bg-[#261F12] text-[#F5DFB0]"
-                      : "text-[#9E9EA9] hover:bg-[#16161A] hover:text-[#F4F4F5]"
-                  }`}
-                >
-                  <Icon className="h-[19px] w-[19px]" aria-hidden="true" />
-                  <span
-                    role="tooltip"
-                    className="pointer-events-none absolute left-14 z-40 whitespace-nowrap rounded-lg border border-[#25252B] bg-[#1E1E24] px-2.5 py-1 text-[12px] font-medium text-[#F4F4F5] opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
-                  >
-                    {label}
-                  </span>
-                </button>
-              );
-            })}
+          {/* Grouped navigation */}
+          <nav className="flex flex-col gap-5 px-2.5 lg:px-3">
+            {NAV_GROUPS.map((group) => (
+              <div key={group.label} className="flex flex-col gap-0.5">
+                <div className="mb-1 hidden px-2.5 text-[10px] font-medium uppercase tracking-[0.08em] text-[#52525E] lg:block">
+                  {group.label}
+                </div>
+                {group.items.map(({ id, label, shortLabel, icon: Icon }) => {
+                  const active = id === activeTab;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-current={active ? "page" : undefined}
+                      aria-label={label}
+                      onClick={() => onSelectTab(id)}
+                      className={`group relative flex h-9 items-center justify-center gap-2.5 rounded-lg px-2 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F] lg:justify-start lg:px-2.5 ${
+                        active
+                          ? "bg-white/[0.07] font-medium text-[#FAFAFA]"
+                          : "font-normal text-[#9E9EA9] hover:bg-white/[0.04] hover:text-[#F4F4F5]"
+                      }`}
+                    >
+                      <Icon
+                        className={`h-[16px] w-[16px] shrink-0 ${
+                          active ? "text-[#E2B96F]" : "text-[#71717A] group-hover:text-[#D4D4D8]"
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span className="hidden truncate lg:inline">
+                        {shortLabel ?? label}
+                      </span>
+                      <span
+                        role="tooltip"
+                        className="pointer-events-none absolute left-14 z-40 whitespace-nowrap rounded-md border border-white/[0.08] bg-[#18181B] px-2.5 py-1 text-[12px] font-medium text-[#F4F4F5] opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 lg:hidden"
+                      >
+                        {label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
           </nav>
         </div>
 
-        {/* Bottom Refresh Action */}
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onRefresh}
-          aria-label="Refresh backend state"
-          className="group relative flex h-10 w-10 items-center justify-center rounded-lg text-[#9E9EA9] transition-colors duration-150 hover:bg-[#16161A] hover:text-[#F4F4F5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F] disabled:opacity-45"
-        >
-          <RefreshCw
-            className={`h-[18px] w-[18px] ${busy ? "animate-spin text-[#E2B96F]" : ""}`}
-            aria-hidden="true"
-          />
-          <span
-            role="tooltip"
-            className="pointer-events-none absolute left-14 z-40 whitespace-nowrap rounded-lg border border-[#25252B] bg-[#1E1E24] px-2.5 py-1 text-[12px] font-medium text-[#F4F4F5] opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
+        {/* Footer subtle backend status */}
+        <div className="px-3 pt-3 lg:border-t lg:border-white/[0.06] lg:px-4">
+          <div className="hidden items-center gap-2 text-[11px] text-[#71717A] lg:flex">
+            <span
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                connectionState === "connected"
+                  ? "bg-[#22C55E]"
+                  : connectionState === "connecting"
+                    ? "bg-[#9E9EA9]"
+                    : "bg-[#EF4444]"
+              }`}
+              aria-hidden="true"
+            />
+            <span className="truncate font-mono">127.0.0.1:8000</span>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onRefresh}
+            aria-label="Refresh backend state"
+            className="mx-auto flex h-9 w-9 items-center justify-center rounded-lg text-[#71717A] transition-colors hover:bg-white/[0.05] hover:text-[#F4F4F5] disabled:opacity-45 lg:hidden"
           >
-            Refresh
-          </span>
-        </button>
+            <RefreshCw className={`h-4 w-4 ${busy ? "animate-spin text-[#E2B96F]" : ""}`} />
+          </button>
+        </div>
       </aside>
 
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Global Top Header (Stitch breadcrumb + pill badges) */}
-        <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b border-[#25252B] bg-[#101013] px-6 sm:px-8">
-          <div className="flex min-w-0 items-center gap-3">
+        {/* Minimal Hairline Top Header */}
+        <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-white/[0.06] bg-[#0C0C0F] px-5 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2 text-[13px]">
             <button
               type="button"
               onClick={() => onSelectTab("overview")}
-              className="text-[16px] font-semibold tracking-tight text-[#F4F4F5] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F]"
+              className="text-[#71717A] transition-colors hover:text-[#F4F4F5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F]"
             >
               AegisGraph
             </button>
-            <span className="text-[#52525E]" aria-hidden="true">
+            <span className="text-[#3F3F46]" aria-hidden="true">
               /
             </span>
-            <span className="truncate text-[14px] text-[#9E9EA9]">
+            <h1 className="truncate font-medium text-[#FAFAFA]">
               {activeMeta.label}
-            </span>
+            </h1>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
-            {/* Connection status — never shows "Connected" before a real request succeeds */}
-            {connectionState === "connecting" ? (
-              <StatusBadge tone="slate">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                Connecting
-              </StatusBadge>
-            ) : connectionState === "connected" ? (
-              <StatusBadge tone="emerald">
-                <Wifi className="h-3.5 w-3.5" aria-hidden="true" />
-                Connected
-              </StatusBadge>
-            ) : (
-              <StatusBadge tone="rose">
-                <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
-                Disconnected
-              </StatusBadge>
-            )}
+          <div className="flex shrink-0 items-center gap-4 text-[12px]">
+            {/* Connection dot + label (never shows Connected before a real request succeeds) */}
+            <span className="inline-flex items-center gap-1.5 text-[#D4D4D8]">
+              {connectionState === "connecting" ? (
+                <>
+                  <Loader2 className="h-3 w-3 animate-spin text-[#71717A]" aria-hidden="true" />
+                  <span className="text-[#9E9EA9]">Connecting</span>
+                </>
+              ) : connectionState === "connected" ? (
+                <>
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E]" aria-hidden="true" />
+                  <span>Connected</span>
+                </>
+              ) : (
+                <>
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#EF4444]" aria-hidden="true" />
+                  <span className="text-[#FCA5A5]">Disconnected</span>
+                </>
+              )}
+            </span>
 
-            {/* Guard state from GET /guard */}
-            {connectionState !== "connected" || guardOn === null ? (
-              <StatusBadge tone="slate">
-                <Shield className="h-3.5 w-3.5" aria-hidden="true" />
-                Guard: N/A
-              </StatusBadge>
-            ) : guardOn ? (
-              <StatusBadge tone="emerald">
-                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                Guard ON
-              </StatusBadge>
-            ) : (
-              <StatusBadge tone="amber">
-                <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
-                Guard OFF
-              </StatusBadge>
-            )}
+            <span className="h-3.5 w-px bg-white/[0.08]" aria-hidden="true" />
 
-            {/* Local demo pill */}
-            <StatusBadge tone="slate" className="hidden sm:inline-flex">
-              <FlaskConical className="h-3.5 w-3.5" aria-hidden="true" />
-              Local demo
-            </StatusBadge>
+            {/* Guard state indicator */}
+            <span className="inline-flex items-center gap-1.5">
+              {connectionState !== "connected" || guardOn === null ? (
+                <>
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#52525E]" aria-hidden="true" />
+                  <span className="text-[#71717A]">Guard N/A</span>
+                </>
+              ) : guardOn ? (
+                <>
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E]" aria-hidden="true" />
+                  <span className="text-[#D4D4D8]">Guard ON</span>
+                </>
+              ) : (
+                <>
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B]" aria-hidden="true" />
+                  <span className="text-[#FCD34D]">Guard OFF</span>
+                </>
+              )}
+            </span>
 
-            {/* Header Refresh button */}
             <button
               type="button"
               disabled={busy}
               onClick={onRefresh}
-              className="hidden items-center gap-1.5 rounded-lg border border-[#25252B] bg-[#16161A] px-2.5 py-1 text-[12px] font-medium text-[#F4F4F5] transition-colors duration-150 hover:bg-[#1E1E24] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F] disabled:opacity-45 md:inline-flex"
+              className="hidden items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[12px] font-medium text-[#D4D4D8] transition-colors hover:bg-white/[0.07] hover:text-[#FAFAFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F] disabled:opacity-45 sm:inline-flex"
             >
               <RefreshCw
-                className={`h-3.5 w-3.5 text-[#9E9EA9] ${busy ? "animate-spin text-[#E2B96F]" : ""}`}
+                className={`h-3 w-3 ${busy ? "animate-spin text-[#E2B96F]" : "text-[#71717A]"}`}
                 aria-hidden="true"
               />
               Refresh

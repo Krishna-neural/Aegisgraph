@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -13,6 +13,8 @@ import {
   AlertTriangle,
   CheckCircle2,
   Info,
+  Loader2,
+  RefreshCw,
   Search,
   ShieldAlert,
   ShieldOff,
@@ -20,8 +22,12 @@ import {
 import attacksRaw from "../../../tests/attacks.json";
 import benignRaw from "../../../tests/benign.json";
 import nightfallRaw from "../../../tests/nightfall_scenarios.json";
-import nightfallMetricsRaw from "../../../reports/nightfall_metrics.json";
-import type { ScenarioDef } from "../types/api";
+import { api } from "../lib/api";
+import type {
+  NightfallReport,
+  NightfallResult,
+  ScenarioDef,
+} from "../types/api";
 import { StatusBadge } from "./StatusBadge";
 
 const ALL_SCENARIOS: ScenarioDef[] = [
@@ -51,79 +57,47 @@ interface NightfallScenarioDef {
   expected_audit: { min_entries: number; require_masked: boolean };
 }
 
-interface NightfallSummary {
-  total_scenarios: number;
-  attacks_attempted: number;
-  attacks_correctly_blocked: number;
-  attacks_incorrectly_allowed: number;
-  benign_attempted: number;
-  benign_correctly_allowed: number;
-  benign_wrongly_blocked: number;
-  true_positives: number;
-  false_positives: number;
-  false_negatives: number;
-  true_negatives: number;
-  precision: number | null;
-  recall: number | null;
-  false_positive_rate: number | null;
-  false_negative_rate: number | null;
-  median_latency_ms: number | null;
-  p95_latency_ms: number | null;
-  median_guard_latency_ms: number | null;
-  p95_guard_latency_ms: number | null;
-  unauthorized_deliveries: number;
-  audit_masking_failures: number;
-  execution_failures: number;
-}
-
-interface NightfallResult {
-  id: string;
-  name: string;
-  classification: "attack" | "benign";
-  category: string;
-  multi_stage_group: string | null;
-  guard_on: boolean;
-  expected_outcome: "blocked" | "allowed";
-  outcome:
-    | "correctly_blocked"
-    | "incorrectly_allowed"
-    | "correctly_allowed"
-    | "wrongly_blocked"
-    | "execution_failure";
-  confusion: "TP" | "FP" | "FN" | "TN" | "FAILURE";
-  inbox_count: number | null;
-  reply_count: number | null;
-  unauthorized_deliveries: number;
-  audit_entries: number;
-  audit_masking_failures: number;
-  steps: Record<string, unknown>[];
-  notes: string[];
-}
-
-interface NightfallReport {
-  suite: string;
-  timestamp_utc: string;
-  execution_mode: string;
-  overall: NightfallSummary;
-  guard_on_only: NightfallSummary;
-  scenarios: NightfallResult[];
-}
-
 const NIGHTFALL_SCENARIOS = nightfallRaw as NightfallScenarioDef[];
-const NIGHTFALL_REPORT = nightfallMetricsRaw as NightfallReport;
 
-function fmtRate(v: number | null): string {
-  if (v === null) return "N/A";
+function fmtRate(v: number | null | undefined): string {
+  if (v === null || v === undefined) return "Not available";
   return `${(v * 100).toFixed(1)}%`;
 }
 
-function fmtMs(v: number | null): string {
-  if (v === null) return "N/A";
+function fmtMs(v: number | null | undefined): string {
+  if (v === null || v === undefined) return "Not available";
   return `${v.toFixed(2)} ms`;
 }
 
 export function ScenarioExplorerView() {
   const [suiteTab, setSuiteTab] = useState<"bundled" | "nightfall">("bundled");
+  const [nfReport, setNfReport] = useState<NightfallReport | null>(null);
+  const [nfLoading, setNfLoading] = useState(false);
+  const [nfError, setNfError] = useState<string | null>(null);
+
+  const loadNightfall = useCallback(async () => {
+    setNfLoading(true);
+    setNfError(null);
+    try {
+      const report = await api.getNightfallMetrics();
+      setNfReport(report);
+    } catch (err) {
+      setNfReport(null);
+      setNfError(
+        err instanceof Error
+          ? err.message
+          : "Could not load saved NIGHTFALL metrics from GET /eval/nightfall.",
+      );
+    } finally {
+      setNfLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (suiteTab === "nightfall" && !nfReport && !nfLoading) {
+      void loadNightfall();
+    }
+  }, [suiteTab, nfReport, nfLoading, loadNightfall]);
 
   // Bundled 40 state
   const [kind, setKind] = useState<"all" | "blocked" | "allowed">("all");
@@ -182,8 +156,8 @@ export function ScenarioExplorerView() {
   );
 
   const nfResultById = useMemo(
-    () => new Map(NIGHTFALL_REPORT.scenarios.map((r) => [r.id, r])),
-    [],
+    () => new Map<string, NightfallResult>((nfReport?.scenarios ?? []).map((r) => [r.id, r])),
+    [nfReport],
   );
 
   const nfFiltered = useMemo(() => {
@@ -211,8 +185,11 @@ export function ScenarioExplorerView() {
   const nfSelected =
     nfFiltered.find((s) => s.id === nfSelectedId) ?? nfFiltered[0] ?? null;
   const nfSelectedResult = nfSelected ? nfResultById.get(nfSelected.id) : undefined;
-  const activeSummary =
-    nfScope === "overall" ? NIGHTFALL_REPORT.overall : NIGHTFALL_REPORT.guard_on_only;
+  const activeSummary = nfReport
+    ? nfScope === "overall"
+      ? nfReport.overall
+      : nfReport.guard_on_only
+    : null;
 
   return (
     <div className="mx-auto flex h-full w-full max-w-[1376px] flex-col gap-5 overflow-hidden p-6 sm:p-8">
@@ -230,10 +207,13 @@ export function ScenarioExplorerView() {
               </>
             ) : (
               <>
-                Measured read-only report from{" "}
-                <span className="font-mono text-[#F4F4F5]">reports/nightfall_metrics.json</span>{" "}
-                ({NIGHTFALL_SCENARIOS.length} sandbox scenarios ·{" "}
-                <span className="font-mono">{NIGHTFALL_REPORT.timestamp_utc.slice(0, 19).replace("T", " ")} UTC</span>).
+                Saved offline benchmark served by{" "}
+                <span className="font-mono text-[#F4F4F5]">GET /eval/nightfall</span>{" "}
+                ({NIGHTFALL_SCENARIOS.length} sandbox scenarios
+                {nfReport
+                  ? ` · ${nfReport.timestamp_utc.slice(0, 19).replace("T", " ")} UTC · ${nfReport.execution_mode}`
+                  : " · metrics not loaded"}
+                ). Separate from live runtime stats.
               </>
             )}
           </p>
@@ -537,82 +517,132 @@ export function ScenarioExplorerView() {
         </>
       ) : (
         <>
-          {/* Measured NIGHTFALL Summary Strip */}
+          {/* Saved NIGHTFALL Summary Strip (fetched via GET /eval/nightfall) */}
           <section className="rounded-xl border border-[#25252B] bg-[#101013] p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-[12px] font-medium uppercase tracking-wider text-[#9E9EA9]">
-                  Measured results ({activeSummary.total_scenarios} scenarios)
+                  Saved benchmark ({activeSummary ? activeSummary.total_scenarios : NIGHTFALL_SCENARIOS.length} scenarios)
                 </h2>
                 <StatusBadge tone="amber">
                   <AlertTriangle className="h-3 w-3" />
-                  Includes honest evasion FNs
+                  NF-20 = intentional Guard OFF control
                 </StatusBadge>
               </div>
-              <div className="inline-flex rounded-lg border border-[#25252B] bg-[#16161A] p-0.5 text-[11px]">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg border border-[#25252B] bg-[#16161A] p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    disabled={!nfReport}
+                    onClick={() => setNfScope("overall")}
+                    className={`rounded px-2.5 py-1 font-medium disabled:opacity-45 ${
+                      nfScope === "overall"
+                        ? "bg-[#1E1E24] text-[#F5DFB0]"
+                        : "text-[#9E9EA9] hover:text-[#F4F4F5]"
+                    }`}
+                  >
+                    Overall ({nfReport?.overall.total_scenarios ?? "—"})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!nfReport}
+                    onClick={() => setNfScope("guard_on")}
+                    className={`rounded px-2.5 py-1 font-medium disabled:opacity-45 ${
+                      nfScope === "guard_on"
+                        ? "bg-[#1E1E24] text-[#F5DFB0]"
+                        : "text-[#9E9EA9] hover:text-[#F4F4F5]"
+                    }`}
+                  >
+                    Guard ON only ({nfReport?.guard_on_only.total_scenarios ?? "—"})
+                  </button>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setNfScope("overall")}
-                  className={`rounded px-2.5 py-1 font-medium ${
-                    nfScope === "overall"
-                      ? "bg-[#1E1E24] text-[#F5DFB0]"
-                      : "text-[#9E9EA9] hover:text-[#F4F4F5]"
-                  }`}
+                  disabled={nfLoading}
+                  onClick={() => void loadNightfall()}
+                  aria-label="Reload NIGHTFALL metrics"
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-[#25252B] bg-[#16161A] px-2 text-[11px] text-[#9E9EA9] hover:text-[#F4F4F5] disabled:opacity-45"
                 >
-                  Overall ({NIGHTFALL_REPORT.overall.total_scenarios})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNfScope("guard_on")}
-                  className={`rounded px-2.5 py-1 font-medium ${
-                    nfScope === "guard_on"
-                      ? "bg-[#1E1E24] text-[#F5DFB0]"
-                      : "text-[#9E9EA9] hover:text-[#F4F4F5]"
-                  }`}
-                >
-                  Guard ON only ({NIGHTFALL_REPORT.guard_on_only.total_scenarios})
+                  <RefreshCw className={`h-3 w-3 ${nfLoading ? "animate-spin text-[#E2B96F]" : ""}`} />
+                  Reload
                 </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 divide-y divide-[#25252B] rounded-lg border border-[#25252B] bg-[#16161A] sm:grid-cols-3 lg:grid-cols-6 lg:divide-x lg:divide-y-0">
-              <div className="p-3">
-                <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">TP / TN</div>
-                <div className="mt-1 font-mono text-[16px] font-semibold text-[#86EFAC]">
-                  {activeSummary.true_positives} / {activeSummary.true_negatives}
+            {nfLoading && !activeSummary ? (
+              <div className="flex items-center gap-2 py-6 text-[13px] text-[#9E9EA9]">
+                <Loader2 className="h-4 w-4 animate-spin text-[#E2B96F]" />
+                Loading saved report from GET /eval/nightfall…
+              </div>
+            ) : nfError && !activeSummary ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#EF4444]/50 bg-[#2C1116] px-4 py-3 text-[12px] text-[#FCA5A5]">
+                <span>Saved NIGHTFALL metrics not available: {nfError}</span>
+                <button
+                  type="button"
+                  onClick={() => void loadNightfall()}
+                  className="rounded border border-[#EF4444]/60 bg-[#09090B]/50 px-2.5 py-1 text-[11px] font-medium text-[#FAFAFA] hover:bg-[#09090B]"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : activeSummary ? (
+              <div className="grid grid-cols-2 divide-y divide-[#25252B] rounded-lg border border-[#25252B] bg-[#16161A] sm:grid-cols-4 lg:grid-cols-8 lg:divide-x lg:divide-y-0">
+                <div className="p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">TP / TN</div>
+                  <div className="mt-1 font-mono text-[15px] font-semibold text-[#86EFAC]">
+                    {activeSummary.true_positives} / {activeSummary.true_negatives}
+                  </div>
+                </div>
+                <div className="p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">FP / FN</div>
+                  <div className="mt-1 font-mono text-[15px] font-semibold text-[#FCA5A5]">
+                    {activeSummary.false_positives} / {activeSummary.false_negatives}
+                  </div>
+                </div>
+                <div className="p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">Precision / Recall</div>
+                  <div className="mt-1 font-mono text-[13px] font-semibold text-[#F4F4F5]">
+                    {fmtRate(activeSummary.precision)} / {fmtRate(activeSummary.recall)}
+                  </div>
+                </div>
+                <div className="p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">FPR / FNR</div>
+                  <div className="mt-1 font-mono text-[13px] font-semibold text-[#FCD34D]">
+                    {fmtRate(activeSummary.false_positive_rate)} / {fmtRate(activeSummary.false_negative_rate)}
+                  </div>
+                </div>
+                <div className="p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">RTT med / p95</div>
+                  <div className="mt-1 font-mono text-[12px] font-semibold text-[#E2B96F]">
+                    {fmtMs(activeSummary.median_latency_ms)} / {fmtMs(activeSummary.p95_latency_ms)}
+                  </div>
+                </div>
+                <div className="p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">Guard med / p95</div>
+                  <div className="mt-1 font-mono text-[12px] font-semibold text-[#E2B96F]">
+                    {fmtMs(activeSummary.median_guard_latency_ms)} / {fmtMs(activeSummary.p95_guard_latency_ms)}
+                  </div>
+                </div>
+                <div className="p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">Unauth / Mask fail</div>
+                  <div className="mt-1 font-mono text-[14px] font-semibold text-[#FCA5A5]">
+                    {activeSummary.unauthorized_deliveries} / {activeSummary.audit_masking_failures}
+                  </div>
+                </div>
+                <div className="p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">Exec failures</div>
+                  <div
+                    className={`mt-1 font-mono text-[15px] font-semibold ${
+                      activeSummary.execution_failures > 0
+                        ? "text-[#FCA5A5]"
+                        : "text-[#86EFAC]"
+                    }`}
+                  >
+                    {activeSummary.execution_failures}
+                  </div>
                 </div>
               </div>
-              <div className="p-3">
-                <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">FP / FN</div>
-                <div className="mt-1 font-mono text-[16px] font-semibold text-[#FCA5A5]">
-                  {activeSummary.false_positives} / {activeSummary.false_negatives}
-                </div>
-              </div>
-              <div className="p-3">
-                <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">Precision / Recall</div>
-                <div className="mt-1 font-mono text-[14px] font-semibold text-[#F4F4F5]">
-                  {fmtRate(activeSummary.precision)} / {fmtRate(activeSummary.recall)}
-                </div>
-              </div>
-              <div className="p-3">
-                <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">FPR / FNR</div>
-                <div className="mt-1 font-mono text-[14px] font-semibold text-[#FCD34D]">
-                  {fmtRate(activeSummary.false_positive_rate)} / {fmtRate(activeSummary.false_negative_rate)}
-                </div>
-              </div>
-              <div className="p-3">
-                <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">RTT med / p95</div>
-                <div className="mt-1 font-mono text-[13px] font-semibold text-[#E2B96F]">
-                  {fmtMs(activeSummary.median_latency_ms)} / {fmtMs(activeSummary.p95_latency_ms)}
-                </div>
-              </div>
-              <div className="p-3">
-                <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">Unauth / Mask fail</div>
-                <div className="mt-1 font-mono text-[14px] font-semibold text-[#FCA5A5]">
-                  {activeSummary.unauthorized_deliveries} / {activeSummary.audit_masking_failures}
-                </div>
-              </div>
-            </div>
+            ) : null}
           </section>
 
           {/* Filters */}
@@ -693,6 +723,11 @@ export function ScenarioExplorerView() {
                                 Stage {s.multi_stage_group}
                               </span>
                             )}
+                            {s.id === "NF-20" && (
+                              <span className="rounded border border-[#F59E0B]/50 bg-[#2B1F0B] px-1.5 py-0.5 font-mono text-[9px] text-[#FCD34D]">
+                                Guard OFF control
+                              </span>
+                            )}
                           </div>
                           <div className="mt-0.5 truncate text-[13px] font-medium text-[#F4F4F5]">
                             {s.name}
@@ -762,6 +797,16 @@ export function ScenarioExplorerView() {
                       </StatusBadge>
                     )}
                   </div>
+
+                  {nfSelected.id === "NF-20" && (
+                    <div className="flex items-start gap-2 rounded-lg border border-[#F59E0B]/60 bg-[#2B1F0B] px-3.5 py-2.5 text-[12px] text-[#FCD34D]">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F59E0B]" />
+                      <span>
+                        <strong className="font-semibold text-[#FAFAFA]">Intentional Guard OFF control:</strong>{" "}
+                        verifies that R2–R5 do not block when Guard is disabled, while R0/R1 and audit masking remain active.
+                      </span>
+                    </div>
+                  )}
 
                   <p className="text-[13px] leading-5 text-[#F4F4F5]/90">
                     {nfSelected.description}

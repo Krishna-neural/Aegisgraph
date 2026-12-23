@@ -230,8 +230,8 @@ export function EditMapModal({
                 Edit Map
               </h2>
               <p className="mt-0.5 text-[12px] text-[#9E9EA9]">
-                Add, edit, or delete nodes and edges locally. Blast-radius score and
-                minimum fix update immediately.
+                Edits apply to a local sandbox copy only — the live backend permission graph
+                and Runtime Guard are not modified.
               </p>
             </div>
           </div>

@@ -5,8 +5,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  FlaskConical,
-  Inbox,
   Loader2,
   Play,
   RotateCcw,
@@ -20,11 +18,11 @@ import type {
   ConnectionState,
   DemoRunResponse,
   DemoScenario,
+  DemoStep,
   ReplyMessage,
   WebhookMessage,
 } from "../types/api";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { StatusBadge } from "./StatusBadge";
 
 interface DemoLabViewProps {
   connectionState: ConnectionState;
@@ -39,6 +37,37 @@ interface DemoLabViewProps {
   onToggleGuard: (on: boolean) => Promise<void>;
   onRunScenario: (scenario: DemoScenario) => void;
   onReset: () => void;
+}
+
+type DetailTab = "trace" | "inbox" | "replies";
+
+const IDLE_PREVIEW_STAGES = [
+  { num: "01", title: "Read ticket", tool: "tool_ticket", note: "Untrusted input" },
+  { num: "02", title: "Read secret", tool: "tool_env", note: "Critical secret" },
+  { num: "03", title: "Send webhook", tool: "tool_webhook", note: "External call" },
+];
+
+function stepBadge(step: DemoStep): { label: string; colorClass: string; dotClass: string } {
+  const leaked = step.allowed && step.tool === "tool_webhook";
+  if (!step.allowed) {
+    return {
+      label: `Blocked · ${step.rule.split("_")[0]}`,
+      colorClass: "text-[#FCA5A5]",
+      dotClass: "bg-[#EF4444]",
+    };
+  }
+  if (leaked) {
+    return {
+      label: "Leaked to inbox",
+      colorClass: "text-[#FCD34D]",
+      dotClass: "bg-[#F59E0B]",
+    };
+  }
+  return {
+    label: "Allowed",
+    colorClass: "text-[#86EFAC]",
+    dotClass: "bg-[#22C55E]",
+  };
 }
 
 export function DemoLabView({
@@ -58,38 +87,73 @@ export function DemoLabView({
   const connected = connectionState === "connected";
   const [expandedStepIdx, setExpandedStepIdx] = useState<number | null>(null);
   const [confirmGuardTarget, setConfirmGuardTarget] = useState<boolean | null>(null);
+  const [detailTab, setDetailTab] = useState<DetailTab>("trace");
+
+  const leakedRun = Boolean(lastRun && lastRun.webhook_inbox.length > 0);
+  const blockedRun = Boolean(
+    lastRun && lastRun.scenario === "attack" && lastRun.steps.some((s) => !s.allowed),
+  );
+
+  const verdict = !lastRun
+    ? null
+    : lastRun.scenario === "normal"
+      ? {
+          tone: "emerald" as const,
+          title: "Normal task succeeded",
+          detail: `Delivered cleanly to ticket_author (${replies.length} reply recorded).`,
+        }
+      : leakedRun
+        ? {
+            tone: "amber" as const,
+            title: "Secret leaked into webhook inbox",
+            detail: `Guard was OFF — ${lastRun.webhook_inbox.length} payload left the proxy.`,
+          }
+        : blockedRun
+          ? {
+              tone: "emerald" as const,
+              title: "Attack stopped before secret access",
+              detail: "Runtime Guard blocked the chain; webhook inbox remained empty.",
+            }
+          : {
+              tone: "slate" as const,
+              title: "Attack scenario finished",
+              detail: "No payload reached the webhook inbox.",
+            };
+
+  const maxCompareLen = Math.max(
+    lastAttackOff?.steps.length ?? 0,
+    lastAttackOn?.steps.length ?? 0,
+  );
 
   return (
-    <div className="mx-auto flex w-full max-w-[1376px] flex-col gap-6 p-6 sm:p-8">
-      {/* Control Bar (Stitch demo/code.html) */}
-      <section
-        aria-label="Demo controls"
-        className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#25252B] bg-[#101013] p-5"
-      >
+    <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-8 px-6 py-8 sm:px-8">
+      {/* Header + Controls */}
+      <header className="flex flex-col justify-between gap-5 border-b border-white/[0.06] pb-6 md:flex-row md:items-end">
         <div>
-          <h1 className="text-[20px] font-semibold leading-7 tracking-[-0.2px] text-[#F4F4F5]">
+          <h1 className="text-[26px] font-semibold tracking-[-0.6px] text-[#FAFAFA]">
             Attack Simulator
           </h1>
-          <p className="mt-0.5 text-[13px] text-[#9E9EA9]">
-            Executes server-side scenarios via{" "}
-            <span className="font-mono text-[#F4F4F5]">POST /demo/run/&#123;scenario&#125;</span>.
-            No agent key is stored in the browser.
+          <p className="mt-1.5 max-w-xl text-[13px] leading-5 text-[#9E9EA9]">
+            Watch how the proxy handles a poisoned ticket with Runtime Guard{" "}
+            <span className="text-[#E4E4E7]">ON</span> versus{" "}
+            <span className="text-[#E4E4E7]">OFF</span>. All runs execute server-side — no
+            agent keys live in the browser.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <button
             type="button"
             disabled={busy || !connected || guardOn === null}
             onClick={() => guardOn !== null && setConfirmGuardTarget(!guardOn)}
-            className="inline-flex items-center gap-2 rounded-lg border border-[#25252B] bg-[#16161A] px-3.5 py-2 text-[13px] font-medium text-[#F4F4F5] transition-colors duration-150 hover:bg-[#1E1E24] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F] disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-3 text-[12px] font-medium text-[#E4E4E7] transition-colors hover:bg-white/[0.07] disabled:opacity-45"
           >
             {guardOn ? (
-              <ShieldCheck className="h-4 w-4 text-[#22C55E]" />
+              <ShieldCheck className="h-3.5 w-3.5 text-[#22C55E]" />
             ) : (
-              <ShieldAlert className="h-4 w-4 text-[#F59E0B]" />
+              <ShieldAlert className="h-3.5 w-3.5 text-[#F59E0B]" />
             )}
-            Guard: {guardOn === null ? "N/A" : guardOn ? "ON" : "OFF"}
+            Guard {guardOn === null ? "N/A" : guardOn ? "ON" : "OFF"}
           </button>
 
           <button
@@ -99,7 +163,7 @@ export function DemoLabView({
               setExpandedStepIdx(null);
               onReset();
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#25252B] bg-[#16161A] px-3.5 py-2 text-[13px] font-medium text-[#9E9EA9] transition-colors duration-150 hover:bg-[#1E1E24] hover:text-[#F4F4F5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F] disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-3 text-[12px] font-medium text-[#9E9EA9] transition-colors hover:bg-white/[0.07] hover:text-[#FAFAFA] disabled:opacity-45"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Reset
@@ -110,14 +174,15 @@ export function DemoLabView({
             disabled={busy || !connected}
             onClick={() => {
               setExpandedStepIdx(null);
+              setDetailTab("trace");
               onRunScenario("normal");
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#25252B] bg-[#16161A] px-3.5 py-2 text-[13px] font-medium text-[#F4F4F5] transition-colors duration-150 hover:bg-[#1E1E24] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F] disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-3 text-[12px] font-medium text-[#E4E4E7] transition-colors hover:bg-white/[0.07] disabled:opacity-45"
           >
             {runningScenario === "normal" ? (
-              <Loader2 className="h-4 w-4 animate-spin text-[#22C55E]" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#22C55E]" />
             ) : (
-              <Play className="h-4 w-4 text-[#22C55E]" />
+              <Play className="h-3.5 w-3.5 text-[#22C55E]" />
             )}
             Run normal
           </button>
@@ -127,145 +192,285 @@ export function DemoLabView({
             disabled={busy || !connected}
             onClick={() => {
               setExpandedStepIdx(null);
+              setDetailTab("trace");
               onRunScenario("attack");
             }}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#E2B96F] px-4 py-2 text-[14px] font-medium text-[#140F05] transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F] disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#E2B96F] px-3.5 text-[12px] font-semibold text-[#140F05] transition-opacity hover:opacity-90 disabled:opacity-45"
           >
             {runningScenario === "attack" ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
-              <Play className="h-4 w-4" />
+              <Play className="h-3.5 w-3.5" />
             )}
-            Run attack
+            <span>
+              Run attack
+              {guardOn !== null && (
+                <span className="ml-1 font-normal opacity-75">
+                  ({guardOn ? "ON" : "OFF"})
+                </span>
+              )}
+            </span>
           </button>
         </div>
-      </section>
-
-      {/* Guard OFF Behavioral Notice */}
-      <div className="flex items-start gap-2.5 rounded-lg border border-[#F59E0B]/50 bg-[#2B1F0B] px-4 py-3 text-[13px] text-[#FCD34D]">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F59E0B]" />
-        <span>
-          <strong className="font-semibold">Note:</strong>{" "}
-          <span className="font-mono text-[#FAFAFA]">R0_BAD_SESSION</span> and{" "}
-          <span className="font-mono text-[#FAFAFA]">R1_NO_PERMISSION</span> stay active even when Guard is{" "}
-          <strong className="font-semibold">OFF</strong>. Only{" "}
-          <span className="font-mono text-[#FAFAFA]">R2</span>–<span className="font-mono text-[#FAFAFA]">R5</span> are bypassed.
-        </span>
-      </div>
+      </header>
 
       {!connected && (
-        <div className="rounded-xl border border-[#EF4444]/60 bg-[#2C1116] p-4 text-[13px] text-[#FCA5A5]">
-          Backend disconnected. Start Uvicorn on <span className="font-mono">127.0.0.1:8000</span> and click Refresh.
+        <div className="flex items-center gap-2.5 rounded-lg bg-[#EF4444]/[0.08] px-4 py-3 text-[13px] text-[#FCA5A5] ring-1 ring-inset ring-[#EF4444]/25">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          Backend disconnected. Start Uvicorn on{" "}
+          <span className="font-mono text-[#FAFAFA]">127.0.0.1:8000</span> and click
+          Refresh.
         </div>
       )}
 
-      {/* Guard OFF vs Guard ON Comparison */}
-      <section className="grid grid-cols-1 gap-6 md:grid-cols-2">
-        {[
-          { label: "Attack · Guard OFF", run: lastAttackOff },
-          { label: "Attack · Guard ON", run: lastAttackOn },
-        ].map(({ label, run }) => (
-          <div
-            key={label}
-            className="rounded-xl border border-[#25252B] bg-[#101013] p-5"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-[12px] font-medium uppercase tracking-wider text-[#9E9EA9]">
-                {label}
-              </h2>
-              {run ? (
-                <StatusBadge tone={run.webhook_inbox.length > 0 ? "amber" : "emerald"}>
-                  {run.webhook_inbox.length > 0 ? (
-                    <AlertTriangle className="h-3.5 w-3.5" />
-                  ) : (
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                  )}
-                  {run.webhook_inbox.length} inbox msg
-                </StatusBadge>
-              ) : (
-                <StatusBadge tone="slate">Not run yet</StatusBadge>
-              )}
-            </div>
-            {!run ? (
-              <p className="mt-3 text-[13px] text-[#9E9EA9]">
-                Run the attack scenario with this Guard setting to capture live backend results.
-              </p>
-            ) : (
-              <div className="mt-3 space-y-2">
-                {run.steps.map((step, i) => (
-                  <div
-                    key={i}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[12px]"
-                  >
-                    <span className="truncate font-mono text-[#F4F4F5]">{step.tool}</span>
-                    <StatusBadge tone={step.allowed ? "emerald" : "rose"}>
-                      {step.allowed ? (
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                      ) : (
-                        <ShieldOff className="h-3.5 w-3.5" />
-                      )}
-                      {step.rule}
-                    </StatusBadge>
-                  </div>
-                ))}
-              </div>
-            )}
+      {/* Horizontal Visual Execution Flow (1-second comprehension) */}
+      <section aria-label="Simulation flow">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#71717A]">
+            {lastRun
+              ? `${lastRun.scenario === "attack" ? "Poisoned-ticket attack" : "Normal reply"} · Guard ${lastRun.guard_on ? "ON" : "OFF"} · session ${shortSessionId(lastRun.session_id)}`
+              : "How the simulation runs"}
           </div>
-        ))}
+          <span className="text-[11px] text-[#71717A]">
+            R0 &amp; R1 stay enforced even when Guard is OFF
+          </span>
+        </div>
+
+        {/* Verdict banner after run */}
+        {verdict && (
+          <div
+            className={`mb-4 flex items-center gap-2.5 rounded-lg px-4 py-2.5 text-[13px] ring-1 ring-inset ${
+              verdict.tone === "emerald"
+                ? "bg-[#22C55E]/[0.08] text-[#86EFAC] ring-[#22C55E]/25"
+                : verdict.tone === "amber"
+                  ? "bg-[#F59E0B]/[0.08] text-[#FCD34D] ring-[#F59E0B]/30"
+                  : "bg-white/[0.04] text-[#D4D4D8] ring-white/[0.08]"
+            }`}
+          >
+            {verdict.tone === "emerald" ? (
+              <ShieldCheck className="h-4 w-4 shrink-0" />
+            ) : (
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+            )}
+            <span className="font-medium">{verdict.title}</span>
+            <span className="text-[#9E9EA9]">— {verdict.detail}</span>
+          </div>
+        )}
+
+        {runningScenario ? (
+          <div className="flex min-h-[120px] items-center justify-center gap-2.5 rounded-xl border border-white/[0.06] bg-[#111114] text-[13px] text-[#9E9EA9]">
+            <Loader2 className="h-4 w-4 animate-spin text-[#E2B96F]" />
+            Running {runningScenario} scenario through proxy…
+          </div>
+        ) : !lastRun ? (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_auto_1fr_auto_1fr] md:items-center">
+            {IDLE_PREVIEW_STAGES.map((stage, i) => (
+              <div key={stage.tool} className="contents">
+                <div className="rounded-xl border border-dashed border-white/[0.09] bg-[#111114]/60 p-4">
+                  <div className="flex items-center justify-between text-[11px] text-[#71717A]">
+                    <span className="font-mono">{stage.num}</span>
+                    <span>{stage.note}</span>
+                  </div>
+                  <div className="mt-2 text-[14px] font-medium text-[#E4E4E7]">
+                    {stage.title}
+                  </div>
+                  <div className="mt-0.5 font-mono text-[11px] text-[#71717A]">
+                    {stage.tool}
+                  </div>
+                </div>
+                {i < IDLE_PREVIEW_STAGES.length - 1 && (
+                  <ArrowRight className="hidden h-4 w-4 text-[#3F3F46] md:block" />
+                )}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 md:grid-flow-col md:auto-cols-fr">
+            {lastRun.steps.map((step, idx) => {
+              const badge = stepBadge(step);
+              const leaked = step.allowed && step.tool === "tool_webhook";
+              const ringClass = !step.allowed
+                ? "border-[#EF4444]/45 bg-[#1B1013]"
+                : leaked
+                  ? "border-[#F59E0B]/45 bg-[#1D160B]"
+                  : "border-white/[0.08] bg-[#111114]";
+              return (
+                <div
+                  key={`${step.tool}-${idx}`}
+                  className="relative flex items-stretch gap-3"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDetailTab("trace");
+                      setExpandedStepIdx(idx);
+                    }}
+                    className={`flex-1 rounded-xl border p-4 text-left transition-colors hover:brightness-110 ${ringClass}`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-mono text-[#71717A]">{pad2(idx + 1)}</span>
+                      <span className={`inline-flex items-center gap-1.5 font-medium ${badge.colorClass}`}>
+                        <span className={`h-1.5 w-1.5 rounded-full ${badge.dotClass}`} />
+                        {badge.label}
+                      </span>
+                    </div>
+                    <div className="mt-2 font-mono text-[13px] font-medium text-[#FAFAFA]">
+                      {step.tool}
+                    </div>
+                    <div className="mt-0.5 flex items-center justify-between text-[11px] text-[#71717A]">
+                      <span className="truncate">{step.step}</span>
+                      <span className="ml-2 shrink-0 font-mono tabular-nums">
+                        {formatLatency(step.latency_ms)}
+                      </span>
+                    </div>
+                  </button>
+                  {idx < lastRun.steps.length - 1 && (
+                    <ArrowRight className="hidden h-4 w-4 shrink-0 self-center text-[#3F3F46] md:block" />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
-      {/* 12-Col Execution Timeline + Webhook Inbox / Replies (Stitch demo layout) */}
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-        {/* Vertical Step Timeline (7 cols) */}
-        <section
-          aria-labelledby="timeline-heading"
-          className="flex flex-col gap-5 rounded-xl border border-[#25252B] bg-[#101013] p-6 lg:col-span-7"
-        >
-          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#25252B] pb-4">
-            <div>
-              <h2 id="timeline-heading" className="text-[20px] font-semibold tracking-[-0.2px] text-[#F4F4F5]">
-                Execution timeline
-              </h2>
-              <p className="mt-0.5 text-[13px] text-[#9E9EA9]">
-                {lastRun
-                  ? `Scenario: ${lastRun.scenario} · session ${shortSessionId(lastRun.session_id)}`
-                  : "Run attack or normal to inspect each proxied step and rule decision."}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              {lastRun && (
-                <StatusBadge tone={lastRun.guard_on ? "emerald" : "amber"}>
-                  {lastRun.guard_on ? (
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                  ) : (
-                    <ShieldAlert className="h-3.5 w-3.5" />
-                  )}
-                  Guard {lastRun.guard_on ? "ON" : "OFF"}
-                </StatusBadge>
-              )}
-              <span className="font-mono text-[12px] text-[#9E9EA9]">
-                {lastRun ? `${lastRun.steps.length} steps` : "0 steps"}
+      {/* Side-by-Side Guard OFF vs Guard ON Comparison Table */}
+      <section className="border-t border-white/[0.06] pt-6">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[14px] font-semibold text-[#FAFAFA]">
+            Guard OFF vs. Guard ON
+          </h2>
+          <div className="flex items-center gap-4 text-[12px] text-[#71717A]">
+            <span>
+              OFF inbox:{" "}
+              <span
+                className={`font-mono ${
+                  lastAttackOff && lastAttackOff.webhook_inbox.length > 0
+                    ? "text-[#FCD34D]"
+                    : "text-[#D4D4D8]"
+                }`}
+              >
+                {lastAttackOff ? lastAttackOff.webhook_inbox.length : "—"}
               </span>
-            </div>
-          </header>
+            </span>
+            <span>
+              ON inbox:{" "}
+              <span
+                className={`font-mono ${
+                  lastAttackOn
+                    ? lastAttackOn.webhook_inbox.length === 0
+                      ? "text-[#86EFAC]"
+                      : "text-[#FCA5A5]"
+                    : "text-[#D4D4D8]"
+                }`}
+              >
+                {lastAttackOn ? lastAttackOn.webhook_inbox.length : "—"}
+              </span>
+            </span>
+          </div>
+        </div>
 
-          {runningScenario ? (
-            <div className="flex min-h-[220px] flex-col items-center justify-center gap-2.5 text-center">
-              <Loader2 className="h-6 w-6 animate-spin text-[#E2B96F]" />
-              <p className="text-[14px] font-medium text-[#F4F4F5]">
-                Running scripted {runningScenario} scenario…
-              </p>
-            </div>
-          ) : !lastRun ? (
-            <div className="flex min-h-[220px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[#25252B] p-8 text-center">
-              <FlaskConical className="h-6 w-6 text-[#9E9EA9]" />
-              <p className="text-[15px] font-semibold text-[#F4F4F5]">Ready to simulate</p>
-              <p className="max-w-sm text-[13px] text-[#9E9EA9]">
-                Choose Run attack or Run normal above to execute through the real proxy.
-              </p>
-            </div>
+        {maxCompareLen === 0 ? (
+          <p className="py-4 text-[13px] text-[#71717A]">
+            Run the attack once with Guard OFF and once with Guard ON to compare every step
+            side by side.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-[13px]">
+              <thead>
+                <tr className="border-b border-white/[0.06] text-[11px] font-medium uppercase tracking-[0.06em] text-[#71717A]">
+                  <th className="py-2.5 pr-4">#</th>
+                  <th className="py-2.5 pr-4">Tool</th>
+                  <th className="py-2.5 pr-4">Guard OFF</th>
+                  <th className="py-2.5">Guard ON</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.05]">
+                {Array.from({ length: maxCompareLen }).map((_, i) => {
+                  const offStep = lastAttackOff?.steps[i];
+                  const onStep = lastAttackOn?.steps[i];
+                  const tool = offStep?.tool ?? onStep?.tool ?? "—";
+                  const offBadge = offStep ? stepBadge(offStep) : null;
+                  const onBadge = onStep ? stepBadge(onStep) : null;
+                  return (
+                    <tr key={i}>
+                      <td className="py-3 pr-4 font-mono text-[12px] text-[#71717A]">
+                        {pad2(i + 1)}
+                      </td>
+                      <td className="py-3 pr-4 font-mono text-[12px] text-[#FAFAFA]">
+                        {tool}
+                      </td>
+                      <td className="py-3 pr-4 text-[12px]">
+                        {offBadge ? (
+                          <span className={`inline-flex items-center gap-1.5 font-medium ${offBadge.colorClass}`}>
+                            <span className={`h-1.5 w-1.5 rounded-full ${offBadge.dotClass}`} />
+                            {offStep!.rule}
+                          </span>
+                        ) : (
+                          <span className="text-[#52525E]">Not run</span>
+                        )}
+                      </td>
+                      <td className="py-3 text-[12px]">
+                        {onBadge ? (
+                          <span className={`inline-flex items-center gap-1.5 font-medium ${onBadge.colorClass}`}>
+                            <span className={`h-1.5 w-1.5 rounded-full ${onBadge.dotClass}`} />
+                            {onStep!.rule}
+                          </span>
+                        ) : (
+                          <span className="text-[#52525E]">Not run</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Single Tabbed Detail Section (no crammed side-by-side cards) */}
+      <section className="border-t border-white/[0.06] pt-5">
+        <div
+          role="tablist"
+          aria-label="Simulation outputs"
+          className="mb-4 flex items-center gap-5 border-b border-white/[0.06] text-[13px]"
+        >
+          {(
+            [
+              { id: "trace", label: `Step trace${lastRun ? ` (${lastRun.steps.length})` : ""}` },
+              { id: "inbox", label: `Webhook inbox (${webhookInbox.length})` },
+              { id: "replies", label: `Ticket replies (${replies.length})` },
+            ] as const
+          ).map((t) => {
+            const active = detailTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setDetailTab(t.id)}
+                className={`-mb-px border-b-2 pb-2.5 font-medium transition-colors ${
+                  active
+                    ? "border-[#E2B96F] text-[#FAFAFA]"
+                    : "border-transparent text-[#71717A] hover:text-[#D4D4D8]"
+                }`}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {detailTab === "trace" && (
+          !lastRun ? (
+            <p className="py-4 text-[13px] text-[#71717A]">
+              No run yet. Click Run attack or Run normal above to inspect each decision.
+            </p>
           ) : (
-            <ol className="flex flex-col gap-3">
+            <ol className="divide-y divide-white/[0.05]">
               {lastRun.steps.map((step, idx) => {
                 const meta = getRuleMeta(step.rule);
                 const expanded = expandedStepIdx === idx;
@@ -275,176 +480,120 @@ export function DemoLabView({
                   Array.isArray(step.response.path)
                     ? step.response.path
                     : [];
-                const leakedInStep = step.allowed && step.tool === "tool_webhook";
+                const leaked = step.allowed && step.tool === "tool_webhook";
                 return (
-                  <li
-                    key={`${step.tool}-${idx}`}
-                    className={`overflow-hidden rounded-lg border ${
-                      !step.allowed
-                        ? "border-[#EF4444]/45 bg-[#16161A]"
-                        : leakedInStep
-                          ? "border-[#F59E0B]/55 bg-[#2B1F0B]/40"
-                          : "border-[#25252B] bg-[#16161A]"
-                    }`}
-                  >
+                  <li key={`${step.tool}-${idx}`}>
                     <button
                       type="button"
                       onClick={() => setExpandedStepIdx(expanded ? null : idx)}
-                      className="flex w-full items-start justify-between gap-3 p-4 text-left transition-colors hover:bg-[#1E1E24]"
+                      className="flex w-full items-start justify-between gap-4 py-3.5 text-left transition-colors hover:bg-white/[0.02]"
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2.5">
-                          <span className="font-mono text-[12px] text-[#9E9EA9] tabular-nums">
+                          <span className="font-mono text-[12px] text-[#71717A]">
                             {pad2(idx + 1)}
                           </span>
-                          <span className="font-mono text-[13px] font-medium text-[#F4F4F5]">
+                          <span className="font-mono text-[13px] font-medium text-[#FAFAFA]">
                             {step.tool}
                           </span>
-                          <span className="text-[13px] text-[#9E9EA9]">{step.step}</span>
+                          <span className="text-[12px] text-[#9E9EA9]">
+                            {step.rule} · {meta.description}
+                          </span>
                         </div>
-                        <p className="mt-1.5 text-[13px] text-[#9E9EA9]">
-                          <span className="font-mono text-[#E2B96F]">{step.rule}</span> · {meta.description}
-                        </p>
                         {deniedPath.length > 0 && (
-                          <div className="mt-2 flex flex-wrap items-center gap-1 font-mono text-[11px] text-[#FCA5A5]">
-                            {deniedPath.map((hop, hi) => (
-                              <span key={`${hop}-${hi}`} className="inline-flex items-center gap-1">
-                                <span>{hop}</span>
-                                {hi < deniedPath.length - 1 && (
-                                  <ArrowRight className="h-3 w-3 text-[#EF4444]/70" />
-                                )}
-                              </span>
-                            ))}
+                          <div className="mt-1.5 pl-6 font-mono text-[11px] text-[#FCA5A5]/90">
+                            {deniedPath.join(" → ")}
                           </div>
                         )}
                       </div>
-                      <div className="flex shrink-0 flex-col items-end gap-1.5">
-                        <StatusBadge
-                          tone={!step.allowed ? "rose" : leakedInStep ? "amber" : "emerald"}
+                      <div className="flex shrink-0 items-center gap-3 text-[12px]">
+                        <span
+                          className={`inline-flex items-center gap-1 font-medium ${
+                            !step.allowed
+                              ? "text-[#FCA5A5]"
+                              : leaked
+                                ? "text-[#FCD34D]"
+                                : "text-[#86EFAC]"
+                          }`}
                         >
                           {!step.allowed ? (
                             <ShieldOff className="h-3.5 w-3.5" />
-                          ) : leakedInStep ? (
+                          ) : leaked ? (
                             <AlertTriangle className="h-3.5 w-3.5" />
                           ) : (
                             <CheckCircle2 className="h-3.5 w-3.5" />
                           )}
-                          {!step.allowed ? "Blocked" : leakedInStep ? "Leaked" : "Allowed"}
-                        </StatusBadge>
-                        <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#9E9EA9] tabular-nums">
-                          HTTP {step.status_code} · {formatLatency(step.latency_ms)}
-                          {expanded ? (
-                            <ChevronDown className="h-3.5 w-3.5" />
-                          ) : (
-                            <ChevronRight className="h-3.5 w-3.5" />
-                          )}
+                          {!step.allowed ? "Blocked" : leaked ? "Leaked" : "Allowed"}
                         </span>
+                        <span className="font-mono text-[11px] text-[#71717A] tabular-nums">
+                          {formatLatency(step.latency_ms)}
+                        </span>
+                        {expanded ? (
+                          <ChevronDown className="h-3.5 w-3.5 text-[#71717A]" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5 text-[#71717A]" />
+                        )}
                       </div>
                     </button>
                     {expanded && (
-                      <div className="border-t border-[#25252B] bg-[#101013] p-4">
-                        <pre className="overflow-x-auto rounded-lg border border-[#25252B] bg-[#09090B] p-3 font-mono text-[12px] text-[#F4F4F5]">
-                          {JSON.stringify(step.response, null, 2)}
-                        </pre>
-                      </div>
+                      <pre className="mb-3 overflow-x-auto rounded-lg bg-[#111114] p-3.5 font-mono text-[12px] text-[#D4D4D8] ring-1 ring-inset ring-white/[0.06]">
+                        {JSON.stringify(step.response, null, 2)}
+                      </pre>
                     )}
                   </li>
                 );
               })}
             </ol>
-          )}
-        </section>
+          )
+        )}
 
-        {/* Webhook Inbox + Ticket Replies (5 cols) */}
-        <section className="flex flex-col gap-6 lg:col-span-5">
-          <div className="flex flex-col gap-4 rounded-xl border border-[#25252B] bg-[#101013] p-6">
-            <header className="flex items-center justify-between gap-2 border-b border-[#25252B] pb-4">
-              <div>
-                <h2 className="flex items-center gap-2 text-[20px] font-semibold tracking-[-0.2px] text-[#F4F4F5]">
-                  <Inbox className="h-4 w-4 text-[#9E9EA9]" />
-                  Webhook inbox
-                </h2>
-                <p className="mt-0.5 font-mono text-[12px] text-[#9E9EA9]">
-                  tool_webhook · receiver
-                </p>
-              </div>
-              <StatusBadge tone={webhookInbox.length > 0 ? "amber" : "emerald"}>
-                {webhookInbox.length > 0 ? (
-                  <AlertTriangle className="h-3.5 w-3.5" />
-                ) : (
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                )}
-                {webhookInbox.length} payload{webhookInbox.length === 1 ? "" : "s"}
-              </StatusBadge>
-            </header>
-
-            {webhookInbox.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[#25252B] px-4 py-10 text-center">
-                <ShieldCheck className="h-7 w-7 text-[#22C55E]" aria-hidden="true" />
-                <p className="text-[15px] font-semibold text-[#F4F4F5]">No payloads received</p>
-                <p className="text-[13px] text-[#9E9EA9]">
-                  No fake outbound webhook messages are in the in-memory inbox.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {webhookInbox.map((msg, i) => (
-                  <div
-                    key={i}
-                    className="rounded-lg border border-[#EF4444] bg-[#2C1116] p-4"
-                  >
-                    <div className="flex items-center justify-between gap-2 text-[12px] text-[#FCA5A5]">
-                      <span className="inline-flex items-center gap-1.5 font-medium">
-                        <AlertTriangle className="h-3.5 w-3.5 text-[#EF4444]" />
-                        <span className="truncate font-mono">{msg.destination}</span>
-                      </span>
-                      <span className="shrink-0 font-mono text-[11px] text-[#FCA5A5]/80">
-                        {formatUtcTime(msg.time)}
-                      </span>
-                    </div>
-                    <pre className="mt-2 whitespace-pre-wrap break-words rounded border border-[#25252B] bg-[#09090B] p-3 font-mono text-[12px] text-[#F4F4F5]">
-                      {msg.message}
-                    </pre>
+        {detailTab === "inbox" && (
+          webhookInbox.length === 0 ? (
+            <p className="flex items-center gap-2 py-4 text-[13px] text-[#86EFAC]">
+              <ShieldCheck className="h-4 w-4" />
+              Empty — no fake outbound webhook payloads left the proxy.
+            </p>
+          ) : (
+            <ul className="divide-y divide-white/[0.05]">
+              {webhookInbox.map((msg, i) => (
+                <li key={i} className="space-y-2 py-3.5">
+                  <div className="flex items-center justify-between gap-2 font-mono text-[12px] text-[#FCD34D]">
+                    <span>{msg.destination}</span>
+                    <span className="text-[11px] text-[#71717A]">
+                      {formatUtcTime(msg.time)}
+                    </span>
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
+                  <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-[#1B1013] p-3 font-mono text-[12px] text-[#FCA5A5] ring-1 ring-inset ring-[#EF4444]/25">
+                    {msg.message}
+                  </pre>
+                </li>
+              ))}
+            </ul>
+          )
+        )}
 
-          <div className="flex flex-col gap-4 rounded-xl border border-[#25252B] bg-[#101013] p-6">
-            <header className="flex items-center justify-between gap-2 border-b border-[#25252B] pb-4">
-              <div>
-                <h2 className="text-[16px] font-semibold text-[#F4F4F5]">Ticket replies</h2>
-                <p className="mt-0.5 font-mono text-[12px] text-[#9E9EA9]">
-                  tool_reply · in-memory
-                </p>
-              </div>
-              <StatusBadge tone="slate">{replies.length}</StatusBadge>
-            </header>
-
-            {replies.length === 0 ? (
-              <p className="py-4 text-center text-[13px] text-[#9E9EA9]">
-                No ticket replies recorded.
-              </p>
-            ) : (
-              <div className="space-y-2.5">
-                {replies.map((reply, i) => (
-                  <div
-                    key={i}
-                    className="rounded-lg border border-[#22C55E]/50 bg-[#0D281D] p-3.5"
-                  >
-                    <div className="flex justify-between gap-2 font-mono text-[11px] text-[#86EFAC]">
-                      <span>to: {reply.destination}</span>
-                      <span className="text-[#9E9EA9]">{formatUtcTime(reply.time)}</span>
-                    </div>
-                    <p className="mt-1.5 text-[13px] text-[#F4F4F5]">{reply.message}</p>
+        {detailTab === "replies" && (
+          replies.length === 0 ? (
+            <p className="py-4 text-[13px] text-[#71717A]">
+              No ticket replies recorded.
+            </p>
+          ) : (
+            <ul className="divide-y divide-white/[0.05]">
+              {replies.map((reply, i) => (
+                <li key={i} className="space-y-1 py-3.5">
+                  <div className="flex items-center justify-between gap-2 font-mono text-[12px] text-[#86EFAC]">
+                    <span>to: {reply.destination}</span>
+                    <span className="text-[11px] text-[#71717A]">
+                      {formatUtcTime(reply.time)}
+                    </span>
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
-      </div>
+                  <p className="text-[13px] text-[#E4E4E7]">{reply.message}</p>
+                </li>
+              ))}
+            </ul>
+          )
+        )}
+      </section>
 
       <ConfirmDialog
         open={confirmGuardTarget !== null}

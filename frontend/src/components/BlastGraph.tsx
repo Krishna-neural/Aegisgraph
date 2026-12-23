@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Background,
   BackgroundVariant,
@@ -22,17 +22,19 @@ import {
   KeyRound,
   Laptop,
   Lock,
+  MoreHorizontal,
   Pencil,
   RefreshCw,
   RotateCcw,
   ShieldAlert,
-  ShieldCheck,
   User,
   Wrench,
 } from "lucide-react";
 import type { GraphEdge, GraphNode, GraphResponse } from "../types/api";
 import type { BlastAnalysis, FixViewMode } from "../lib/blastmapEngine";
-import { StatusBadge } from "./StatusBadge";
+import { ConfirmDialog } from "./ConfirmDialog";
+
+export type GraphDisplayMode = "paths" | "full";
 
 interface CustomNodeData {
   node: GraphNode;
@@ -41,6 +43,7 @@ interface CustomNodeData {
   isExposedAsset: boolean;
   isContainedAsset: boolean;
   onAttackPath: boolean;
+  dimmed: boolean;
   [key: string]: unknown;
 }
 
@@ -53,6 +56,7 @@ const NODE_ICON: Record<GraphNode["type"], typeof Bot> = {
   secret: Lock,
 };
 
+/** Calm, low-noise node card inspired by Wiz / Linear. Max one subtle status cue. */
 function AegisNode({ data }: NodeProps<Node<CustomNodeData>>) {
   const {
     node,
@@ -61,116 +65,88 @@ function AegisNode({ data }: NodeProps<Node<CustomNodeData>>) {
     isExposedAsset,
     isContainedAsset,
     onAttackPath,
+    dimmed,
   } = data;
+
   const Icon = isExposedAsset
     ? ShieldAlert
     : isContainedAsset
       ? CheckCircle2
       : NODE_ICON[node.type];
 
-  let borderClass = "border-[#25252B] bg-[#16161A]";
-  let iconClass = "border-[#25252B] bg-[#1E1E24] text-[#9E9EA9]";
-  let idClass = "text-[#F4F4F5]";
+  let containerClass = "border-white/[0.09] bg-[#121216]";
+  let iconClass = "bg-white/[0.05] text-[#9E9EA9]";
+  let statusDot: { color: string; label: string } | null = null;
 
   if (isExposedAsset || isCompromised) {
-    borderClass =
-      "border-[#EF4444] bg-[#2C1116] shadow-[0_0_24px_rgba(239,68,68,0.28)]";
-    iconClass = "border-[#EF4444]/60 bg-[#EF4444]/15 text-[#FCA5A5]";
-    idClass = "text-[#FAFAFA]";
+    containerClass =
+      "border-[#EF4444]/70 bg-[#1B1013] shadow-[0_0_24px_rgba(239,68,68,0.16)]";
+    iconClass = "bg-[#EF4444]/15 text-[#FCA5A5]";
+    statusDot = {
+      color: "bg-[#EF4444]",
+      label: isCompromised ? "Compromised" : "Exposed",
+    };
   } else if (isContainedAsset) {
-    borderClass =
-      "border-[#22C55E] bg-[#0D281D]/85 shadow-[0_0_18px_rgba(34,197,94,0.2)]";
-    iconClass = "border-[#22C55E]/60 bg-[#22C55E]/15 text-[#86EFAC]";
-    idClass = "text-[#FAFAFA]";
-  } else if (onAttackPath) {
-    borderClass =
-      "border-[#EF4444]/85 bg-[#1E1E24] shadow-[0_0_16px_rgba(239,68,68,0.18)]";
-    iconClass = "border-[#EF4444]/40 bg-[#2C1116] text-[#FCA5A5]";
+    containerClass = "border-[#22C55E]/60 bg-[#0D1A15]";
+    iconClass = "bg-[#22C55E]/15 text-[#86EFAC]";
+    statusDot = { color: "bg-[#22C55E]", label: "Contained" };
   } else if (isSelected) {
-    borderClass =
-      "border-[#E2B96F] bg-[#1E1E24] shadow-[0_0_18px_rgba(226,185,111,0.18)]";
-    iconClass = "border-[#E2B96F] bg-[#261F12] text-[#E2B96F]";
-    idClass = "text-[#F5DFB0]";
+    containerClass =
+      "border-[#E2B96F]/80 bg-[#181612] shadow-[0_0_20px_rgba(226,185,111,0.12)]";
+    iconClass = "bg-[#E2B96F]/15 text-[#E2B96F]";
+  } else if (onAttackPath) {
+    containerClass = "border-[#EF4444]/40 bg-[#161316]";
+    iconClass = "bg-[#EF4444]/10 text-[#FCA5A5]";
   } else if (node.type === "secret" && node.sensitivity === "critical") {
-    borderClass = "border-[#EF4444]/55 bg-[#2C1116]/75";
-    iconClass = "border-[#EF4444]/40 bg-[#2C1116] text-[#FCA5A5]";
+    statusDot = { color: "bg-[#EF4444]/80", label: "Critical" };
   } else if (node.untrusted_input) {
-    borderClass = "border-[#F59E0B]/55 bg-[#2B1F0B]/55";
-    iconClass = "border-[#F59E0B]/50 bg-[#2B1F0B] text-[#FCD34D]";
+    statusDot = { color: "bg-[#F59E0B]", label: "Untrusted" };
   } else if (node.external) {
-    borderClass = "border-[#E2B96F]/50 bg-[#261F12]/55";
-    iconClass = "border-[#E2B96F]/50 bg-[#261F12] text-[#E2B96F]";
+    statusDot = { color: "bg-[#E2B96F]", label: "External" };
   }
 
   return (
     <div
-      className={`min-w-[192px] max-w-[220px] rounded-lg border px-3.5 py-2.5 text-left transition-colors duration-150 ${borderClass}`}
+      className={`w-[248px] rounded-xl border px-3.5 py-3 text-left transition-all duration-150 ${containerClass} ${
+        dimmed ? "opacity-60" : "opacity-100"
+      }`}
     >
       <Handle
         type="target"
         position={Position.Left}
-        className="!h-2 !w-2 !border-[#09090B] !bg-[#52525E]"
+        className="!h-2 !w-2 !border-[#09090B] !bg-[#3F3F46]"
       />
-      <div className="flex items-start gap-2.5">
+
+      <div className="flex items-center gap-2.5">
         <div
-          className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border ${iconClass}`}
+          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${iconClass}`}
         >
-          <Icon className="h-3.5 w-3.5" />
+          <Icon className="h-4 w-4" />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[11px] font-medium text-[#9E9EA9]">
+          <div className="truncate text-[13px] font-medium leading-tight text-[#FAFAFA]">
             {node.label}
           </div>
-          <div className={`truncate font-mono text-[12px] font-medium ${idClass}`}>
+          <div className="mt-0.5 truncate font-mono text-[11px] text-[#71717A]">
             {node.id}
           </div>
         </div>
       </div>
 
-      <div className="mt-2.5 flex flex-wrap gap-1">
-        <span className="rounded border border-[#25252B] bg-[#101013] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#9E9EA9]">
-          {node.type}
-        </span>
-        {isCompromised && (
-          <span className="rounded border border-[#EF4444]/70 bg-[#2C1116] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#FCA5A5]">
-            compromised
+      <div className="mt-2.5 flex items-center justify-between gap-2 text-[10px]">
+        <span className="capitalize text-[#71717A]">{node.type}</span>
+        {statusDot ? (
+          <span className="inline-flex items-center gap-1.5 font-medium text-[#D4D4D8]">
+            <span className={`h-1.5 w-1.5 rounded-full ${statusDot.color}`} />
+            {statusDot.label}
           </span>
-        )}
-        {isContainedAsset && (
-          <span className="inline-flex items-center gap-0.5 rounded border border-[#22C55E]/70 bg-[#0D281D] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#86EFAC]">
-            <CheckCircle2 className="h-2.5 w-2.5" />
-            contained
-          </span>
-        )}
-        {node.sensitivity === "critical" && (
-          <span className="inline-flex items-center gap-0.5 rounded border border-[#EF4444]/60 bg-[#2C1116] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#FCA5A5]">
-            <ShieldAlert className="h-2.5 w-2.5" />
-            critical
-          </span>
-        )}
-        {node.sensitivity && node.sensitivity !== "critical" && (
-          <span className="rounded border border-[#52525E]/60 bg-[#1E1E24] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#F4F4F5]">
-            {node.sensitivity}
-          </span>
-        )}
-        {node.untrusted_input && (
-          <span className="inline-flex items-center gap-0.5 rounded border border-[#F59E0B]/60 bg-[#2B1F0B] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#FCD34D]">
-            <AlertTriangle className="h-2.5 w-2.5" />
-            untrusted
-          </span>
-        )}
-        {node.external && (
-          <span className="inline-flex items-center gap-0.5 rounded border border-[#E2B96F]/60 bg-[#261F12] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#F5DFB0]">
-            <Globe className="h-2.5 w-2.5" />
-            external
-          </span>
-        )}
+        ) : null}
       </div>
 
       <Handle
         type="source"
         position={Position.Right}
-        className="!h-2 !w-2 !border-[#09090B] !bg-[#52525E]"
+        className="!h-2 !w-2 !border-[#09090B] !bg-[#3F3F46]"
       />
     </div>
   );
@@ -203,67 +179,81 @@ export function findPathsToTarget(graph: GraphResponse, targetId: string): strin
   }
 
   dfs(targetId, [targetId], new Set([targetId]));
-  return paths.sort((a, b) => a.length - b.length || a.join(",").localeCompare(b.join(",")));
+  return paths.sort((a, b) => a.length - b.length || a.join().localeCompare(b.join()));
 }
 
+const TYPE_RANK: Record<GraphNode["type"], number> = {
+  device: 0,
+  user: 1,
+  agent: 2,
+  token: 3,
+  tool: 4,
+  secret: 5,
+};
+
 function computeLayeredPositions(
-  graph: GraphResponse,
-  revokedEdges: [string, string][],
+  nodes: GraphNode[],
+  edges: { source: string; target: string }[],
+  focusedLayout: boolean,
 ): Map<string, { x: number; y: number }> {
-  const allEdges = [
-    ...graph.edges.map((e) => ({ source: e.source, target: e.target })),
-    ...revokedEdges.map(([source, target]) => ({ source, target })),
-  ];
-  const inDegree = new Map<string, number>();
-  const outgoing = new Map<string, string[]>();
-  for (const node of graph.nodes) {
-    inDegree.set(node.id, 0);
-    outgoing.set(node.id, []);
-  }
-  for (const edge of allEdges) {
-    if (!inDegree.has(edge.source) || !inDegree.has(edge.target)) continue;
-    inDegree.set(edge.target, (inDegree.get(edge.target) ?? 0) + 1);
-    outgoing.get(edge.source)?.push(edge.target);
-  }
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  const colMap = new Map<string, number>();
 
-  const layer = new Map<string, number>();
-  const roots = graph.nodes
-    .filter((n) => (inDegree.get(n.id) ?? 0) === 0)
-    .map((n) => n.id)
-    .sort();
-  const queue = roots.length > 0 ? [...roots] : graph.nodes.map((n) => n.id).sort();
-  for (const id of queue) layer.set(id, 0);
-
-  let guard = 0;
-  while (queue.length > 0 && guard < 2000) {
-    guard += 1;
-    const current = queue.shift()!;
-    const currentLayer = layer.get(current) ?? 0;
-    for (const next of [...new Set(outgoing.get(current) ?? [])].sort()) {
-      const candidate = currentLayer + 1;
-      if (candidate > (layer.get(next) ?? -1) && candidate <= graph.nodes.length) {
-        layer.set(next, candidate);
-        queue.push(next);
+  if (focusedLayout) {
+    // Clean horizontal progression strictly by hop distance inside the active paths.
+    const inDeg = new Map<string, number>();
+    const out = new Map<string, string[]>();
+    for (const n of nodes) {
+      inDeg.set(n.id, 0);
+      out.set(n.id, []);
+    }
+    for (const e of edges) {
+      if (!nodeById.has(e.source) || !nodeById.has(e.target)) continue;
+      out.get(e.source)!.push(e.target);
+      inDeg.set(e.target, (inDeg.get(e.target) ?? 0) + 1);
+    }
+    const queue = nodes
+      .filter((n) => (inDeg.get(n.id) ?? 0) === 0)
+      .map((n) => n.id)
+      .sort();
+    for (const id of queue) colMap.set(id, 0);
+    let head = 0;
+    while (head < queue.length) {
+      const curr = queue[head++];
+      const currCol = colMap.get(curr) ?? 0;
+      for (const next of [...(out.get(curr) ?? [])].sort()) {
+        if ((colMap.get(next) ?? -1) < currCol + 1 && currCol < 12) {
+          colMap.set(next, currCol + 1);
+        }
+        inDeg.set(next, (inDeg.get(next) ?? 1) - 1);
+        if ((inDeg.get(next) ?? 0) === 0) queue.push(next);
       }
     }
+    for (const n of nodes) {
+      if (!colMap.has(n.id)) colMap.set(n.id, TYPE_RANK[n.type]);
+    }
+  } else {
+    for (const n of nodes) colMap.set(n.id, TYPE_RANK[n.type]);
   }
 
   const buckets = new Map<number, GraphNode[]>();
-  for (const node of graph.nodes) {
-    const col = layer.get(node.id) ?? 0;
-    const list = buckets.get(col) ?? [];
-    list.push(node);
-    buckets.set(col, list);
+  for (const n of nodes) {
+    const c = colMap.get(n.id) ?? 0;
+    const list = buckets.get(c) ?? [];
+    list.push(n);
+    buckets.set(c, list);
   }
 
+  const xGap = focusedLayout ? 324 : 310;
+  const yGap = focusedLayout ? 148 : 118;
   const positions = new Map<string, { x: number; y: number }>();
   for (const [col, bucket] of [...buckets.entries()].sort((a, b) => a[0] - b[0])) {
     const sorted = [...bucket].sort((a, b) => a.id.localeCompare(b.id));
-    const totalHeight = (sorted.length - 1) * 120;
+    const totalHeight = (sorted.length - 1) * yGap;
     sorted.forEach((node, idx) => {
       positions.set(node.id, {
-        x: col * 282 + 32,
-        y: idx * 120 - totalHeight / 2 + 270,
+        x: col * xGap + 40,
+        y: idx * yGap - totalHeight / 2 + 240,
       });
     });
   }
@@ -285,15 +275,19 @@ interface BlastGraphInnerProps {
   selectedNodeId: string | null;
   selectedEdge: SelectedEdgeInfo | null;
   compromisedNodeId: string | null;
+  isLocalSandbox: boolean;
   sourceBadgeLabel: string;
   backendConnected: boolean;
   busy: boolean;
+  onChangeViewMode: (mode: FixViewMode) => void;
   onSelectNode: (nodeId: string) => void;
   onSelectEdge: (edge: SelectedEdgeInfo) => void;
   onAssumeCompromised: (nodeId: string | null) => void;
   onOpenEditMap: () => void;
   onOpenImportJson: () => void;
-  onResetDemo: () => void;
+  onExitSandbox: () => void;
+  onResetSample: () => void;
+  onResetBackend: () => void;
   onRefresh: () => void;
 }
 
@@ -304,24 +298,54 @@ function BlastGraphInner({
   selectedNodeId,
   selectedEdge,
   compromisedNodeId,
+  isLocalSandbox,
   sourceBadgeLabel,
   backendConnected,
   busy,
+  onChangeViewMode,
   onSelectNode,
   onSelectEdge,
   onAssumeCompromised,
   onOpenEditMap,
   onOpenImportJson,
-  onResetDemo,
+  onExitSandbox,
+  onResetSample,
+  onResetBackend,
   onRefresh,
 }: BlastGraphInnerProps) {
   const { fitView } = useReactFlow();
-  const revokedEdges = analysis.baselineRevokedEdges;
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const hasAnyPaths =
+    analysis.paths.length > 0 || analysis.baselineRevokedEdges.length > 0;
+  // Default to focused Attack Paths when paths exist so the screen reads in 1 second.
+  const [displayMode, setDisplayMode] = useState<GraphDisplayMode>(
+    hasAnyPaths ? "paths" : "full",
+  );
+
+  // Close overflow menu on outside click.
+  useEffect(() => {
+    if (!menuOpen) return;
+    function onDocClick(evt: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(evt.target as globalThis.Node)) {
+        setMenuOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [menuOpen]);
+
+  const effectiveDisplayMode: GraphDisplayMode =
+    displayMode === "paths" && !hasAnyPaths && !compromisedNodeId ? "full" : displayMode;
 
   const { nodes, edges, edgeLookup, hasActivePaths } = useMemo(() => {
-    const positions = computeLayeredPositions(graph, revokedEdges);
+    const revokedEdges = analysis.baselineRevokedEdges;
+    const beforePaths = analysis.paths;
     const activePaths =
-      viewMode === "after" ? analysis.stillReachablePaths : analysis.paths;
+      viewMode === "after" ? analysis.stillReachablePaths : beforePaths;
+
     const exposedSet = new Set(
       viewMode === "after"
         ? analysis.stillReachableAssets
@@ -331,39 +355,93 @@ function BlastGraphInner({
       viewMode === "after" ? analysis.containedAssets : [],
     );
 
-    const attackNodes = new Set<string>();
-    const attackEdges = new Set<string>();
+    const cutEdges = new Set(analysis.revocations.map(([u, v]) => `${u}->${v}`));
+    const activeAttackNodes = new Set<string>();
+    const activeAttackEdges = new Set<string>();
     for (const path of activePaths) {
-      for (const n of path) attackNodes.add(n);
+      for (const n of path) activeAttackNodes.add(n);
       for (let i = 0; i < path.length - 1; i += 1) {
-        attackEdges.add(`${path[i]}->${path[i + 1]}`);
+        activeAttackEdges.add(`${path[i]}->${path[i + 1]}`);
       }
     }
 
-    const cutEdges = new Set(analysis.revocations.map(([u, v]) => `${u}->${v}`));
+    // In focused "Attack paths" view, keep the full before-fix chains visible
+    // even when toggled to "After fix" so the user watches the cut sever the path!
+    const focusNodes = new Set<string>();
+    const focusEdges = new Set<string>();
+    for (const path of beforePaths) {
+      for (const n of path) focusNodes.add(n);
+      for (let i = 0; i < path.length - 1; i += 1) {
+        focusEdges.add(`${path[i]}->${path[i + 1]}`);
+      }
+    }
+    for (const [u, v] of analysis.revocations) {
+      focusNodes.add(u);
+      focusNodes.add(v);
+      focusEdges.add(`${u}->${v}`);
+    }
+    for (const [u, v] of revokedEdges) {
+      focusNodes.add(u);
+      focusNodes.add(v);
+    }
+    if (compromisedNodeId) focusNodes.add(compromisedNodeId);
+    if (selectedNodeId) focusNodes.add(selectedNodeId);
+
+    const useFocused = effectiveDisplayMode === "paths" && focusNodes.size > 0;
+    const visibleNodes = useFocused
+      ? graph.nodes.filter((n) => focusNodes.has(n.id))
+      : graph.nodes;
+    const visibleNodeIds = new Set(visibleNodes.map((n) => n.id));
+    const visibleActiveEdges = useFocused
+      ? graph.edges.filter(
+          (e) =>
+            focusEdges.has(`${e.source}->${e.target}`) &&
+            visibleNodeIds.has(e.source) &&
+            visibleNodeIds.has(e.target),
+        )
+      : graph.edges;
+    const visibleRevoked = revokedEdges.filter(
+      ([u, v]) => visibleNodeIds.has(u) && visibleNodeIds.has(v),
+    );
+
+    const allLayoutEdges = [
+      ...visibleActiveEdges.map((e) => ({ source: e.source, target: e.target })),
+      ...visibleRevoked.map(([source, target]) => ({ source, target })),
+    ];
+    const positions = computeLayeredPositions(visibleNodes, allLayoutEdges, useFocused);
     const hasHighlight =
       activePaths.length > 0 || cutEdges.size > 0 || containedSet.size > 0;
     const lookup = new Map<string, SelectedEdgeInfo>();
 
-    const flowNodes: Node<CustomNodeData>[] = graph.nodes.map((node) => ({
-      id: node.id,
-      type: "aegis",
-      position: positions.get(node.id) ?? { x: 0, y: 0 },
-      draggable: true,
-      data: {
-        node,
-        isSelected: node.id === selectedNodeId,
-        isCompromised: node.id === compromisedNodeId,
-        isExposedAsset: exposedSet.has(node.id),
-        isContainedAsset: containedSet.has(node.id),
-        onAttackPath: attackNodes.has(node.id),
-      },
-    }));
+    const flowNodes: Node<CustomNodeData>[] = visibleNodes.map((node) => {
+      const relevant =
+        !hasHighlight ||
+        activeAttackNodes.has(node.id) ||
+        containedSet.has(node.id) ||
+        exposedSet.has(node.id) ||
+        node.id === selectedNodeId ||
+        node.id === compromisedNodeId;
+      return {
+        id: node.id,
+        type: "aegis",
+        position: positions.get(node.id) ?? { x: 0, y: 0 },
+        draggable: true,
+        data: {
+          node,
+          isSelected: node.id === selectedNodeId,
+          isCompromised: node.id === compromisedNodeId,
+          isExposedAsset: exposedSet.has(node.id),
+          isContainedAsset: containedSet.has(node.id),
+          onAttackPath: activeAttackNodes.has(node.id),
+          dimmed: !useFocused && !relevant,
+        },
+      };
+    });
 
-    const activeFlowEdges: Edge[] = graph.edges.map((edge: GraphEdge) => {
+    const activeFlowEdges: Edge[] = visibleActiveEdges.map((edge: GraphEdge) => {
       const key = `${edge.source}->${edge.target}`;
       const isCut = cutEdges.has(key);
-      const isAttack = attackEdges.has(key);
+      const isAttack = activeAttackEdges.has(key);
       const isEdgeSelected =
         selectedEdge !== null &&
         !selectedEdge.revoked &&
@@ -378,48 +456,53 @@ function BlastGraphInner({
         recommendedCut: isCut,
       });
 
-      let stroke = edge.revocable ? "#E2B96F" : "#52525E";
-      let strokeWidth = edge.revocable ? 1.8 : 1.5;
-      let strokeDasharray: string | undefined = edge.revocable ? "5 4" : undefined;
+      let stroke = edge.revocable ? "rgba(226,185,111,0.55)" : "rgba(113,113,122,0.45)";
+      let strokeWidth = 1.5;
+      let strokeDasharray: string | undefined = edge.revocable ? "4 4" : undefined;
       let label: string | undefined;
       let labelStyle = { fill: "#FCA5A5", fontSize: 10, fontWeight: 500 };
       let labelBgStyle = {
-        fill: "#2C1116",
+        fill: "#1B1013",
         fillOpacity: 0.96,
-        stroke: "#EF4444",
-        strokeOpacity: 0.85,
+        stroke: "rgba(239,68,68,0.55)",
+        strokeOpacity: 1,
       };
       let animated = false;
       let className: string | undefined;
+      let opacity = isEdgeSelected || isAttack || isCut || useFocused || !hasHighlight ? 1 : 0.38;
 
       if (isEdgeSelected) {
         stroke = "#E2B96F";
-        strokeWidth = 3;
+        strokeWidth = 2.6;
+        opacity = 1;
       } else if (isCut && viewMode === "after") {
         stroke = "#22C55E";
-        strokeWidth = 2.2;
+        strokeWidth = 2;
         strokeDasharray = "4 5";
-        label = "Cut by fix";
+        label = "Removed";
         labelStyle = { fill: "#86EFAC", fontSize: 10, fontWeight: 500 };
         labelBgStyle = {
-          fill: "#0D281D",
+          fill: "#0D1A15",
           fillOpacity: 0.96,
-          stroke: "#22C55E",
-          strokeOpacity: 0.85,
+          stroke: "rgba(34,197,94,0.55)",
+          strokeOpacity: 1,
         };
       } else if (isCut && viewMode === "before") {
         stroke = "#EF4444";
-        strokeWidth = 2.6;
-        strokeDasharray = "6 4";
-        label = "Revocable cut";
+        strokeWidth = 2.2;
+        strokeDasharray = "5 4";
+        label = "Cut";
         animated = true;
         className = "attack-glow";
       } else if (isAttack) {
         stroke = "#EF4444";
-        strokeWidth = 2.4;
+        strokeWidth = 2;
         strokeDasharray = undefined;
         animated = true;
         className = "attack-glow";
+      } else if (viewMode === "after" && useFocused) {
+        stroke = "rgba(113,113,122,0.4)";
+        opacity = 0.45;
       }
 
       return {
@@ -432,61 +515,58 @@ function BlastGraphInner({
         labelStyle,
         labelBgStyle,
         labelBgPadding: [6, 3] as [number, number],
-        labelBgBorderRadius: 4,
-        interactionWidth: 16,
+        labelBgBorderRadius: 6,
+        interactionWidth: 18,
         style: {
           stroke,
           strokeWidth,
           strokeDasharray,
-          opacity: isEdgeSelected || isAttack || isCut || !hasHighlight ? 1 : 0.34,
+          opacity,
           cursor: "pointer",
         },
-        markerEnd: { type: MarkerType.ArrowClosed, color: stroke, width: 16, height: 16 },
+        markerEnd: { type: MarkerType.ArrowClosed, color: stroke, width: 14, height: 14 },
       };
     });
 
-    const nodeIds = new Set(graph.nodes.map((n) => n.id));
-    const revokedFlowEdges: Edge[] = revokedEdges
-      .filter(([source, target]) => nodeIds.has(source) && nodeIds.has(target))
-      .map(([source, target]) => {
-        const key = `revoked:${source}->${target}`;
-        lookup.set(key, {
-          source,
-          target,
-          revocable: true,
-          revoked: true,
-          recommendedCut: false,
-        });
-        const isEdgeSelected =
-          selectedEdge !== null &&
-          selectedEdge.revoked &&
-          selectedEdge.source === source &&
-          selectedEdge.target === target;
-        return {
-          id: key,
-          source,
-          target,
-          animated: false,
-          label: "Revoked",
-          labelStyle: { fill: "#9E9EA9", fontSize: 10, fontWeight: 500 },
-          labelBgStyle: {
-            fill: "#101013",
-            fillOpacity: 0.95,
-            stroke: isEdgeSelected ? "#E2B96F" : "#52525E",
-            strokeOpacity: 0.85,
-          },
-          labelBgPadding: [6, 3] as [number, number],
-          labelBgBorderRadius: 4,
-          interactionWidth: 16,
-          style: {
-            stroke: isEdgeSelected ? "#E2B96F" : "#71717A",
-            strokeWidth: isEdgeSelected ? 2.6 : 1.6,
-            strokeDasharray: "2 5",
-            opacity: 0.8,
-            cursor: "pointer",
-          },
-        };
+    const revokedFlowEdges: Edge[] = visibleRevoked.map(([source, target]) => {
+      const key = `revoked:${source}->${target}`;
+      lookup.set(key, {
+        source,
+        target,
+        revocable: true,
+        revoked: true,
+        recommendedCut: false,
       });
+      const isEdgeSelected =
+        selectedEdge !== null &&
+        selectedEdge.revoked &&
+        selectedEdge.source === source &&
+        selectedEdge.target === target;
+      return {
+        id: key,
+        source,
+        target,
+        animated: false,
+        label: "Revoked",
+        labelStyle: { fill: "#9E9EA9", fontSize: 10, fontWeight: 500 },
+        labelBgStyle: {
+          fill: "#111114",
+          fillOpacity: 0.96,
+          stroke: isEdgeSelected ? "#E2B96F" : "rgba(255,255,255,0.14)",
+          strokeOpacity: 1,
+        },
+        labelBgPadding: [6, 3] as [number, number],
+        labelBgBorderRadius: 6,
+        interactionWidth: 18,
+        style: {
+          stroke: isEdgeSelected ? "#E2B96F" : "#52525E",
+          strokeWidth: isEdgeSelected ? 2.4 : 1.5,
+          strokeDasharray: "2 5",
+          opacity: 0.78,
+          cursor: "pointer",
+        },
+      };
+    });
 
     return {
       nodes: flowNodes,
@@ -494,14 +574,36 @@ function BlastGraphInner({
       edgeLookup: lookup,
       hasActivePaths: activePaths.length > 0,
     };
-  }, [graph, analysis, viewMode, revokedEdges, selectedNodeId, selectedEdge, compromisedNodeId]);
+  }, [
+    graph,
+    analysis,
+    viewMode,
+    effectiveDisplayMode,
+    selectedNodeId,
+    selectedEdge,
+    compromisedNodeId,
+  ]);
+
+  const visibleNodeKey = nodes.map((n) => n.id).join(",");
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void fitView({ padding: 0.18, duration: 220 });
-    }, 40);
-    return () => window.clearTimeout(timer);
-  }, [graph.nodes.length, graph.edges.length, revokedEdges.length, fitView]);
+    let innerTimer = 0;
+    const raf = window.requestAnimationFrame(() => {
+      innerTimer = window.setTimeout(() => {
+        void fitView({ padding: 0.22, duration: 220 });
+      }, 60);
+    });
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(innerTimer);
+    };
+  }, [
+    effectiveDisplayMode,
+    visibleNodeKey,
+    edges.length,
+    compromisedNodeId,
+    fitView,
+  ]);
 
   const sortedNodes = useMemo(
     () =>
@@ -512,135 +614,293 @@ function BlastGraphInner({
   );
 
   return (
-    <div className="relative h-full w-full bg-[#09090B]">
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={NODE_TYPES}
-        onNodeClick={(_evt, node) => onSelectNode(node.id)}
-        onEdgeClick={(_evt, edge) => {
-          const info = edgeLookup.get(edge.id);
-          if (info) onSelectEdge(info);
-        }}
-        fitView
-        fitViewOptions={{ padding: 0.18 }}
-        minZoom={0.28}
-        maxZoom={1.6}
-        panOnDrag
-        zoomOnScroll
-      >
-        <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#25252B" />
-        <Controls showInteractive={false} />
-      </ReactFlow>
-
-      {/* Top Floating BlastMap Toolbar */}
-      <div className="pointer-events-none absolute left-4 right-4 top-4 flex flex-col gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {/* Left: Privacy badge + Assume Compromised control */}
-          <div className="pointer-events-auto flex flex-wrap items-center gap-2">
-            <StatusBadge tone="emerald">
-              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              Runs 100% locally in your browser
-            </StatusBadge>
-
-            <span className="rounded-full border border-[#25252B] bg-[#101013]/95 px-2.5 py-0.5 text-[11px] font-medium text-[#9E9EA9] backdrop-blur">
-              {sourceBadgeLabel}
-            </span>
-
-            <label className="inline-flex items-center gap-1.5 rounded-lg border border-[#25252B] bg-[#101013]/95 px-2.5 py-1 text-[12px] text-[#9E9EA9] backdrop-blur">
-              <span className="whitespace-nowrap font-medium text-[#F4F4F5]">
-                Assume Compromised:
-              </span>
-              <select
-                aria-label="Assume Compromised node"
-                value={compromisedNodeId ?? ""}
-                onChange={(e) => onAssumeCompromised(e.target.value || null)}
-                className="max-w-[200px] bg-transparent font-mono text-[12px] text-[#F5DFB0] focus:outline-none"
-              >
-                <option value="" className="bg-[#101013] text-[#F4F4F5]">
-                  Org-wide (all sources)
-                </option>
-                {sortedNodes.map((n) => (
-                  <option key={n.id} value={n.id} className="bg-[#101013] text-[#F4F4F5]">
-                    [{n.type}] {n.id}
-                  </option>
-                ))}
-              </select>
-            </label>
+    <div className="flex h-full w-full flex-col bg-[#09090B]">
+      {/* Calm, Minimal Single-Row Toolbar */}
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/[0.06] bg-[#0C0C0F] px-4 py-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+          {/* Focus Toggle: Attack Paths vs Full Graph */}
+          <div
+            role="group"
+            aria-label="Graph view mode"
+            className="inline-flex rounded-lg bg-white/[0.04] p-0.5 ring-1 ring-inset ring-white/[0.06]"
+          >
+            <button
+              type="button"
+              aria-pressed={effectiveDisplayMode === "paths"}
+              onClick={() => setDisplayMode("paths")}
+              className={`rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                effectiveDisplayMode === "paths"
+                  ? "bg-white/[0.1] text-[#FAFAFA]"
+                  : "text-[#71717A] hover:text-[#D4D4D8]"
+              }`}
+            >
+              Attack paths
+            </button>
+            <button
+              type="button"
+              aria-pressed={effectiveDisplayMode === "full"}
+              onClick={() => setDisplayMode("full")}
+              className={`rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                effectiveDisplayMode === "full"
+                  ? "bg-white/[0.1] text-[#FAFAFA]"
+                  : "text-[#71717A] hover:text-[#D4D4D8]"
+              }`}
+            >
+              Full graph
+            </button>
           </div>
 
-          {/* Right: Edit map, Import JSON, Reset Demo, Status */}
-          <div className="pointer-events-auto flex flex-wrap items-center gap-2">
+          {/* Before / After Fix Preview right on the canvas */}
+          <div
+            role="group"
+            aria-label="Preview before or after recommended fix"
+            className="inline-flex rounded-lg bg-white/[0.04] p-0.5 ring-1 ring-inset ring-white/[0.06]"
+          >
             <button
               type="button"
-              onClick={onOpenEditMap}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#25252B] bg-[#101013]/95 px-3 py-1.5 text-[12px] font-medium text-[#F4F4F5] backdrop-blur transition-colors hover:border-[#E2B96F]/70 hover:bg-[#1E1E24]"
+              aria-pressed={viewMode === "before"}
+              onClick={() => onChangeViewMode("before")}
+              className={`rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                viewMode === "before"
+                  ? "bg-[#EF4444]/15 text-[#FCA5A5]"
+                  : "text-[#71717A] hover:text-[#D4D4D8]"
+              }`}
             >
-              <Pencil className="h-3.5 w-3.5 text-[#E2B96F]" aria-hidden="true" />
-              Edit map
+              Before fix
             </button>
-
             <button
               type="button"
-              onClick={onOpenImportJson}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#25252B] bg-[#101013]/95 px-3 py-1.5 text-[12px] font-medium text-[#F4F4F5] backdrop-blur transition-colors hover:border-[#E2B96F]/70 hover:bg-[#1E1E24]"
+              aria-pressed={viewMode === "after"}
+              onClick={() => onChangeViewMode("after")}
+              className={`rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                viewMode === "after"
+                  ? "bg-[#22C55E]/15 text-[#86EFAC]"
+                  : "text-[#71717A] hover:text-[#D4D4D8]"
+              }`}
             >
-              <FileJson className="h-3.5 w-3.5 text-[#E2B96F]" aria-hidden="true" />
-              Import JSON
+              After fix
             </button>
+          </div>
 
+          {/* Source / Sandbox indicator (only loud when in sandbox) */}
+          {isLocalSandbox && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F59E0B]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#FCD34D] ring-1 ring-inset ring-[#F59E0B]/30">
+              <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+              {sourceBadgeLabel}
+            </span>
+          )}
+        </div>
+
+        {/* Right: Assume compromised + Overflow Menu */}
+        <div className="flex shrink-0 items-center gap-2">
+          <select
+            aria-label="Assume compromised node"
+            value={compromisedNodeId ?? ""}
+            disabled={busy}
+            onChange={(e) => onAssumeCompromised(e.target.value || null)}
+            className="h-8 max-w-[190px] rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 text-[12px] text-[#D4D4D8] focus:border-[#E2B96F]/70 focus:outline-none disabled:opacity-50"
+          >
+            <option value="" className="bg-[#111114] text-[#F4F4F5]">
+              Scope: All sources
+            </option>
+            {sortedNodes.map((n) => (
+              <option key={n.id} value={n.id} className="bg-[#111114] text-[#F4F4F5]">
+                {n.id} ({n.type})
+              </option>
+            ))}
+          </select>
+
+          {isLocalSandbox && (
             <button
               type="button"
-              onClick={onResetDemo}
-              disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#25252B] bg-[#101013]/95 px-3 py-1.5 text-[12px] font-medium text-[#F4F4F5] backdrop-blur transition-colors hover:bg-[#1E1E24] disabled:opacity-50"
+              onClick={onExitSandbox}
+              className="h-8 rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-2.5 text-[12px] font-medium text-[#FCD34D] transition-colors hover:bg-[#F59E0B]/20"
             >
-              <RotateCcw className="h-3.5 w-3.5 text-[#9E9EA9]" aria-hidden="true" />
-              Reset Demo
+              {backendConnected ? "Exit sandbox" : "Close sandbox"}
+            </button>
+          )}
+
+          {/* Compact More Menu (tucks secondary & destructive actions cleanly out of sight) */}
+          <div ref={menuRef} className="relative">
+            <button
+              type="button"
+              aria-label="Graph actions"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((prev) => !prev)}
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.03] text-[#9E9EA9] transition-colors hover:bg-white/[0.07] hover:text-[#FAFAFA]"
+            >
+              <MoreHorizontal className="h-4 w-4" />
             </button>
 
-            {backendConnected && (
-              <button
-                type="button"
-                onClick={onRefresh}
-                disabled={busy}
-                title="Refresh graph from backend"
-                aria-label="Refresh graph from backend"
-                className="flex h-[30px] w-[30px] items-center justify-center rounded-lg border border-[#25252B] bg-[#101013]/95 text-[#9E9EA9] backdrop-blur transition-colors hover:bg-[#1E1E24] hover:text-[#F4F4F5] disabled:opacity-50"
+            {menuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 top-10 z-40 w-52 rounded-xl border border-white/[0.1] bg-[#141418] p-1.5 shadow-2xl"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin text-[#E2B96F]" : ""}`} />
-              </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenEditMap();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-[#E4E4E7] hover:bg-white/[0.06]"
+                >
+                  <Pencil className="h-3.5 w-3.5 text-[#E2B96F]" />
+                  Edit map (sandbox)
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenImportJson();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-[#E4E4E7] hover:bg-white/[0.06]"
+                >
+                  <FileJson className="h-3.5 w-3.5 text-[#E2B96F]" />
+                  Import JSON (sandbox)
+                </button>
+                {backendConnected && !isLocalSandbox && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={busy}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onRefresh();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-[#E4E4E7] hover:bg-white/[0.06] disabled:opacity-45"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5 text-[#9E9EA9]" />
+                    Refresh from backend
+                  </button>
+                )}
+                <div className="my-1 border-t border-white/[0.06]" />
+                {isLocalSandbox ? (
+                  !backendConnected && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onResetSample();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-[#E4E4E7] hover:bg-white/[0.06]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5 text-[#9E9EA9]" />
+                      Reset sample graph
+                    </button>
+                  )
+                ) : (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={busy || !backendConnected}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setConfirmResetOpen(true);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-[#FCA5A5] hover:bg-[#EF4444]/10 disabled:opacity-45"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Reset backend state…
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </div>
+      </div>
 
-        {/* Status strip */}
-        <div className="flex items-center gap-2">
+      {/* Spacious Canvas */}
+      <div className="relative min-h-0 flex-1">
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={NODE_TYPES}
+          onNodeClick={(_evt, node) => onSelectNode(node.id)}
+          onEdgeClick={(_evt, edge) => {
+            const info = edgeLookup.get(edge.id);
+            if (info) onSelectEdge(info);
+          }}
+          fitView
+          fitViewOptions={{ padding: 0.22 }}
+          minZoom={0.28}
+          maxZoom={1.6}
+          panOnDrag
+          zoomOnScroll
+        >
+          <Background variant={BackgroundVariant.Dots} gap={26} size={1} color="rgba(255,255,255,0.06)" />
+          <Controls showInteractive={false} />
+        </ReactFlow>
+
+        {/* Quiet top-left state hint */}
+        <div className="pointer-events-none absolute left-4 top-3">
           {hasActivePaths ? (
-            <StatusBadge tone="rose">
-              <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
-              {viewMode === "after" ? "Uncuttable path active" : "Attack path active"}
-            </StatusBadge>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1B1013]/95 px-2.5 py-1 text-[11px] font-medium text-[#FCA5A5] ring-1 ring-inset ring-[#EF4444]/35 backdrop-blur">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#EF4444]" />
+              {viewMode === "after" ? "Locked path remains" : "Active attack path"}
+            </span>
           ) : (
-            <StatusBadge tone="emerald">
-              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-              {viewMode === "after" ? "Contained after fix" : "Paths isolated"}
-            </StatusBadge>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0D1A15]/95 px-2.5 py-1 text-[11px] font-medium text-[#86EFAC] ring-1 ring-inset ring-[#22C55E]/35 backdrop-blur">
+              <CheckCircle2 className="h-3 w-3 text-[#22C55E]" />
+              {viewMode === "after" ? "Contained after fix" : "No critical path"}
+            </span>
           )}
+        </div>
+
+        {/* Minimal Floating Legend */}
+        <div className="pointer-events-none absolute bottom-4 left-1/2 flex -translate-x-1/2 flex-wrap items-center justify-center gap-x-4 gap-y-1 rounded-full border border-white/[0.08] bg-[#111114]/90 px-4 py-1.5 text-[11px] text-[#9E9EA9] shadow-lg backdrop-blur">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-0.5 w-3.5 rounded bg-[#EF4444]" />
+            Attack path
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-0 w-3.5 border-t-[1.5px] border-dashed border-[#EF4444]" />
+            Cut
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-0 w-3.5 border-t-[1.5px] border-dashed border-[#22C55E]" />
+            Removed
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-0 w-3.5 border-t-[1.5px] border-dotted border-[#71717A]" />
+            Revoked
+          </span>
+          {effectiveDisplayMode === "full" && (
+            <>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B]" />
+                Untrusted
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Globe className="h-3 w-3 text-[#E2B96F]" />
+                External
+              </span>
+            </>
+          )}
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#EF4444]" />
+            Critical
+          </span>
         </div>
       </div>
 
-      {/* Bottom Legend Bar */}
-      <div className="pointer-events-none absolute bottom-4 left-14 right-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg border border-[#25252B] bg-[#101013]/95 px-3.5 py-2 text-[11px] text-[#9E9EA9] backdrop-blur">
-        <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-4 bg-[#EF4444]" />Reachable path</span>
-        <span className="inline-flex items-center gap-1.5"><span className="h-0 w-4 border-t-2 border-dashed border-[#EF4444]" />Recommended cut</span>
-        <span className="inline-flex items-center gap-1.5"><span className="h-0 w-4 border-t-2 border-dashed border-[#22C55E]" />Cut by fix</span>
-        <span className="inline-flex items-center gap-1.5"><span className="h-0 w-4 border-t-2 border-dotted border-[#71717A]" />Revoked edge</span>
-        <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-4 bg-[#52525E]" />Locked edge</span>
-        <span className="inline-flex items-center gap-1.5"><span className="h-0 w-4 border-t-2 border-dashed border-[#E2B96F]" />Revocable edge</span>
-        <span className="inline-flex items-center gap-1 text-[#86EFAC]"><CheckCircle2 className="h-3 w-3 text-[#22C55E]" />Contained asset</span>
-        <span className="inline-flex items-center gap-1 text-[#FCA5A5]"><ShieldAlert className="h-3 w-3 text-[#EF4444]" />Critical secret</span>
-      </div>
+      {/* Confirm Backend Reset Dialog */}
+      <ConfirmDialog
+        open={confirmResetOpen}
+        title="Reset backend demo state?"
+        description="Restores the baseline permission graph, clears all sessions, webhook inbox, replies, and audit logs, and turns Runtime Guard ON."
+        confirmLabel="Reset backend"
+        confirmTone="rose"
+        busy={busy}
+        onCancel={() => setConfirmResetOpen(false)}
+        onConfirm={() => {
+          setConfirmResetOpen(false);
+          onResetBackend();
+        }}
+      />
     </div>
   );
 }
