@@ -180,6 +180,28 @@ class MockTools:
         self.webhook_inbox.append(entry)
         return {"status": "queued_in_memory", **entry}
 
+    def execute_stub(
+        self,
+        tool_id: str,
+        *,
+        external: bool,
+        resource: str | None,
+        destination: str | None,
+        payload: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        """Stand-in for a tool that exists only in an imported map (no I/O)."""
+        if resource:
+            return {"resource": resource, "value": f"FAKE_SECRET_{resource.upper()}"}
+        if external:
+            self.webhook_inbox.append(
+                {
+                    "destination": destination or "",
+                    "message": str((payload or {}).get("message", "")),
+                    "time": datetime.now(timezone.utc).isoformat(),
+                }
+            )
+        return {"status": "simulated", "tool": tool_id}
+
     def execute(
         self,
         tool_id: str,

@@ -180,6 +180,13 @@ export function RevocationAnalysisView({
                 </div>
               )}
 
+              {activeData && "also_affected" in activeData && activeData.also_affected && (
+                <p className="mt-3 text-[13px] text-[#FCD34D]">
+                  This cut also removes access for{" "}
+                  {activeData.also_affected.map((a) => `${a.node} (${a.loses.join(", ")})`).join("; ")}.
+                </p>
+              )}
+
               {activeData && activeData.paths.length > 0 && (
                 <div className="mt-5 space-y-2 border-t border-[#25252B] pt-4">
                   <div className="text-[11px] font-medium uppercase tracking-wider text-[#9E9EA9]">
