@@ -135,3 +135,98 @@ def test_validate_foreign_origin_rejected(tmp_path: Path) -> None:
             headers={"Origin": "http://evil.example"},
         )
         assert resp.status_code == 403
+
+
+def test_validate_rejects_payload_over_5mb(tmp_path: Path) -> None:
+    oversized = b'{"nodes":[],"edges":[],"pad":"' + (b"a" * (5 * 1024 * 1024)) + b'"}'
+    with make(tmp_path) as c:
+        one_call(c)
+        graph_before = c.get("/graph").json()
+        audit_before = c.get("/audit").json()
+        resp = c.post(
+            "/graph/validate",
+            content=oversized,
+            headers={"Content-Type": "application/json"},
+        )
+        assert resp.status_code == 413
+        assert "5 MB" in resp.json()["detail"]
+        assert c.get("/graph").json() == graph_before
+        assert c.get("/audit").json() == audit_before
+        assert c.get("/graph/source").json()["mode"] == "default"
+
+
+def test_import_rejects_payload_over_5mb_preserves_state(tmp_path: Path) -> None:
+    oversized = b'{"nodes":[],"edges":[],"pad":"' + (b"a" * (5 * 1024 * 1024)) + b'"}'
+    with make(tmp_path) as c:
+        sid = c.post("/sessions", headers=KEY).json()["session_id"]
+        c.post(
+            "/proxy/execute",
+            headers=KEY,
+            json={
+                "session_id": sid,
+                "tool": "tool_ticket",
+                "payload": {"ticket_id": "normal"},
+            },
+        )
+        graph_before = c.get("/graph").json()
+        audit_before = c.get("/audit").json()
+
+        resp = c.post(
+            "/graph/import",
+            content=oversized,
+            headers={"Content-Type": "application/json"},
+        )
+        assert resp.status_code == 413
+        assert "5 MB" in resp.json()["detail"]
+        assert c.get("/graph").json() == graph_before
+        assert c.get("/audit").json() == audit_before
+        assert c.get("/graph/source").json()["mode"] == "default"
+
+        # Existing session must still be valid after rejected import.
+        still_ok = c.post(
+            "/proxy/execute",
+            headers=KEY,
+            json={
+                "session_id": sid,
+                "tool": "tool_ticket",
+                "payload": {"ticket_id": "normal"},
+            },
+        )
+        assert still_ok.status_code == 200
+        assert still_ok.json()["rule"] == "ALLOW"
+
+
+def test_validate_and_import_reject_malformed_and_non_object_json(
+    tmp_path: Path,
+) -> None:
+    with make(tmp_path) as c:
+        one_call(c)
+        graph_before = c.get("/graph").json()
+        audit_before = c.get("/audit").json()
+
+        v_bad = c.post(
+            "/graph/validate",
+            content=b"{bad json",
+            headers={"Content-Type": "application/json"},
+        )
+        assert v_bad.status_code == 200
+        assert v_bad.json()["valid"] is False
+        assert "Invalid JSON body" in v_bad.json()["error"]
+
+        v_list = c.post("/graph/validate", json=[])
+        assert v_list.status_code == 200
+        assert v_list.json()["valid"] is False
+
+        i_bad = c.post(
+            "/graph/import",
+            content=b"{bad json",
+            headers={"Content-Type": "application/json"},
+        )
+        assert i_bad.status_code == 400
+        assert "Invalid JSON body" in i_bad.json()["detail"]
+
+        i_list = c.post("/graph/import", json=[])
+        assert i_list.status_code == 400
+
+        assert c.get("/graph").json() == graph_before
+        assert c.get("/audit").json() == audit_before

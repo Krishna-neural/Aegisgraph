@@ -26,6 +26,10 @@ The following state-changing routes reject any request that includes an `Origin`
 - `POST /reset`
 - `POST /guard`
 - `POST /demo/run/{scenario}`
+- `POST /graph/import`
+- `POST /graph/validate`
+- `POST /graph/sample`
+- `POST /demo/drill/{agent_id}`
 
 Requests **without** an `Origin` header (such as local CLI scripts) are allowed. A disallowed `Origin` (including `"null"` or `""`) returns:
 
@@ -996,7 +1000,7 @@ Returns the saved JSON object containing:
 
 ## Scenario File Format (`tests/attacks.json` & `tests/benign.json`)
 
-Used by `metrics.py` to evaluate attack and benign scenarios against the live local API. `metrics.py` resets state (`POST /reset`) before every scenario and keeps Guard **ON**.
+Used by `metrics.py` to evaluate attack and benign scenarios against the live local API. `metrics.py` resets state (`POST /reset`) before every scenario and applies `initial_state.guard_on` (defaults to `true`; calls `POST /guard` with `{"on": false}` when `false`).
 
 ### Required Core Schema
 ```json
@@ -1039,10 +1043,10 @@ Additional metadata fields (such as `name`, `category`, `description`, `initial_
 ## Uploaded maps and drills (local-only, `Origin`-checked)
 
 - `GET /graph/source`: returns `{"mode": "default" | "uploaded", "label": "<filename>"}` (read-only).
-- `POST /graph/validate`: validates a strict-schema graph JSON body (`{"nodes": [...], "edges": [...]}`) using `GraphEngine.from_raw` without activating it (`Origin`-checked, `403` on foreign origin; `400` if `nodes > 500` or `edges > 5000`).
+- `POST /graph/validate`: validates a strict-schema graph JSON body (`{"nodes": [...], "edges": [...]}`) using `GraphEngine.from_raw` without activating it (`Origin`-checked, `403` on foreign origin; `413` if request body exceeds `5 MB`; `400` if `nodes > 500` or `edges > 5000`).
   - Valid response (`200`): `{"valid": true, "nodes": 18, "edges": 18, "critical_secrets": ["res_cloud_key", "res_prod_db"]}`.
   - Invalid response (`200`): `{"valid": false, "error": "Duplicate node id: 'a'"}`.
-- `POST /graph/import`: body is the graph JSON (accepts optional `source_label` string). It replaces the map used by **both** the simulator and the guard (max `500` nodes / `5000` edges), clears sessions, the webhook inbox and replies, **keeps the audit log**, and turns the guard on. `400` on an invalid map (the old one is kept). Held in memory only. `POST /reset` still clears everything, including the audit log.
+- `POST /graph/import`: body is the graph JSON (accepts optional `source_label` string). It replaces the map used by **both** the simulator and the guard (`413` if request body exceeds `5 MB`; max `500` nodes / `5000` edges), clears sessions, the webhook inbox and replies, **keeps the audit log**, and turns the guard on. `400` on invalid JSON or an invalid map (the old graph, sessions, and audit log are kept). Held in memory only. `POST /reset` still clears everything, including the audit log.
 - `POST /graph/sample`: restores the startup map, clears sessions, the webhook inbox and replies, **keeps the audit log**, and turns the guard on.
 - `POST /demo/drill/{agent_id}`: the agent reads an `untrusted_input` tool, then tries each reachable secret and external tool through the real proxy. Tools that exist only in an uploaded map are simulated.
 - `POST /simulate/compromise/{node_id}` may include `also_affected`: others who lose critical access if the cut is applied.

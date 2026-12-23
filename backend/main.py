@@ -38,10 +38,50 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_GRAPH_PATH = REPO_ROOT / "demo_sandbox" / "sample_org.json"
 DEFAULT_DB_PATH = REPO_ROOT / "audit.db"
 DEFAULT_NIGHTFALL_REPORT_PATH = REPO_ROOT / "reports" / "nightfall_metrics.json"
+MAX_GRAPH_UPLOAD_BYTES = 5 * 1024 * 1024
 CORS_ORIGINS = ["http://localhost:5173"]
 ALLOWED_ADMIN_ORIGINS: frozenset[str] = frozenset(
     {"http://localhost:5173", "http://127.0.0.1:8000"}
 )
+
+
+async def _read_bounded_json_object(
+    request: Request,
+    max_bytes: int = MAX_GRAPH_UPLOAD_BYTES,
+) -> dict[str, Any]:
+    """Read a JSON object body capped at max_bytes before parsing."""
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            declared = int(content_length)
+        except ValueError:
+            declared = -1
+        if declared > max_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail="Map exceeds 5 MB upload limit",
+            )
+
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail="Map exceeds 5 MB upload limit",
+            )
+        chunks.append(chunk)
+
+    raw_bytes = b"".join(chunks)
+    try:
+        parsed = json.loads(raw_bytes)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Invalid JSON body: {exc}") from exc
+
+    if not isinstance(parsed, dict):
+        raise ValueError("Graph JSON must be an object with 'nodes' and 'edges' lists")
+    return parsed
 
 
 class ExecuteRequest(BaseModel):
@@ -441,8 +481,12 @@ def create_app(
             return dict(app_state.graph_source)
 
     @application.post("/graph/import", dependencies=[Depends(verify_local_origin)])
-    def import_graph(body: dict[str, Any], request: Request) -> dict[str, Any]:
+    async def import_graph(request: Request) -> dict[str, Any]:
         """Make an uploaded map the one BOTH the simulator and the guard use."""
+        try:
+            body = await _read_bounded_json_object(request)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         nodes_val = body.get("nodes")
         edges_val = body.get("edges")
         if (isinstance(nodes_val, list) and len(nodes_val) > 500) or (
@@ -470,8 +514,12 @@ def create_app(
             return engine.serialize()
 
     @application.post("/graph/validate", dependencies=[Depends(verify_local_origin)])
-    def validate_graph(body: dict[str, Any]) -> dict[str, Any]:
+    async def validate_graph(request: Request) -> dict[str, Any]:
         """Check an uploaded map without activating it."""
+        try:
+            body = await _read_bounded_json_object(request)
+        except ValueError as exc:
+            return {"valid": False, "error": str(exc)}
         nodes_val, edges_val = body.get("nodes"), body.get("edges")
         if (isinstance(nodes_val, list) and len(nodes_val) > 500) or (
             isinstance(edges_val, list) and len(edges_val) > 5000
