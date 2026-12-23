@@ -410,8 +410,12 @@ def test_simulator_endpoint_exact_keys_and_404(tmp_path: Path) -> None:
         resp = client.post("/simulate/compromise/agent_support")
         assert resp.status_code == 200
         data = resp.json()
-        assert set(data.keys()) == {"critical", "paths", "revocations", "message"}
+        assert set(data.keys()) - {"also_affected"} == {"critical", "paths", "revocations", "message"}
         assert data == {
+        "also_affected": [
+            {"node": n, "loses": ["res_prod_db"]}
+            for n in ("dev_intern_laptop", "user_intern", "user_maintainer")
+        ],
             "critical": ["res_prod_db"],
             "paths": [["agent_support", "tok_dev", "tool_env", "res_prod_db"]],
             "revocations": [["tok_dev", "tool_env"]],

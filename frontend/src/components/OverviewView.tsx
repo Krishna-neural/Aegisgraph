@@ -179,7 +179,7 @@ export function OverviewView({
                 Across <span className="font-mono text-[#E2B96F]">{overview?.sources.length ?? 0}</span>{" "}
                 starting nodes, paths still reach{" "}
                 <span className="font-mono text-[#FCA5A5]">
-                  {overview?.critical.join(" & ")}
+                  {overview?.critical.map((id) => graph?.nodes.find((n) => n.id === id)?.label ?? id).join(" and ")}
                 </span>
                 .
               </h1>

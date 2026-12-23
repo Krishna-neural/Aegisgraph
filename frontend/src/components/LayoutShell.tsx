@@ -151,10 +151,10 @@ export function LayoutShell({
             >
               AegisGraph
             </button>
-            <span className="text-[#52525E]" aria-hidden="true">
+            <span className="hidden text-[#52525E] sm:inline" aria-hidden="true">
               /
             </span>
-            <span className="truncate text-[14px] text-[#9E9EA9]">
+            <span className="hidden truncate text-[14px] sm:inline text-[#9E9EA9]">
               {activeMeta.label}
             </span>
           </div>

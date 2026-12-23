@@ -540,7 +540,7 @@ function BlastGraphInner({
           <div className="pointer-events-auto flex flex-wrap items-center gap-2">
             <StatusBadge tone="emerald">
               <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              Runs 100% locally in your browser
+              {backendConnected ? "Map analysis runs in your browser" : "Offline: analysis only, no guard"}
             </StatusBadge>
 
             <span className="rounded-full border border-[#25252B] bg-[#101013]/95 px-2.5 py-0.5 text-[11px] font-medium text-[#9E9EA9] backdrop-blur">

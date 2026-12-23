@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, X } from "lucide-react";
 import { AuditPanel } from "./components/AuditPanel";
 import { BlastGraph, type SelectedEdgeInfo } from "./components/BlastGraph";
+import { DrillPanel } from "./components/DrillPanel";
+import { toBackendGraphPayload } from "./lib/blastmapAdapter";
 import { DemoLabView } from "./components/DemoLabView";
 import { EditMapModal, type EditMapInitialTab } from "./components/EditMapModal";
 import { GuardRulesView } from "./components/GuardRulesView";
@@ -293,8 +295,41 @@ export default function App() {
     [localGraph, blastBaselineGraph, localSourceLabel],
   );
 
+  // Send a map to the backend so the runtime guard enforces the same one the simulator shows.
+  const enforceMap = useCallback(
+    async (next: GraphResponse) => {
+      setBusy(true);
+      setToastError(null);
+      try {
+        await api.importGraph(toBackendGraphPayload(next));
+        setLocalGraph(null);
+        setLocalBaselineGraph(null);
+        setLocalSourceLabel(null);
+        setSimulation(null);
+        setCompromisedNodeId(null);
+        setLastDemoRun(null);
+        setLastAttackOff(null);
+        setLastAttackOn(null);
+        await loadAll();
+      } catch (err) {
+        setToastError(errorMessage(err));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [loadAll],
+  );
+
   const handleBlastImportJson = useCallback(
     (importedGraph: GraphResponse, sourceLabel: string) => {
+      if (connectionState === "connected") {
+        setBlastCompromisedNodeId(null);
+        setBlastViewMode("before");
+        setSelectedNodeId(null);
+        setSelectedEdge(null);
+        void enforceMap(importedGraph);
+        return;
+      }
       setLocalGraph(importedGraph);
       setLocalBaselineGraph(importedGraph);
       setLocalSourceLabel(`Imported: ${sourceLabel}`);
@@ -304,7 +339,7 @@ export default function App() {
       setSelectedEdge(null);
       setToastError(null);
     },
-    [],
+    [connectionState, enforceMap],
   );
 
   const handleBlastApplyRevocation = useCallback(
@@ -443,7 +478,13 @@ export default function App() {
         />
       )}
 
-      {activeTab === "simulator" && (
+      {activeTab === "simulator" && connectionState === "connected" && graph && (
+        <DrillPanel graph={graph} onDone={() => void loadAll()} />
+      )}
+
+      {/* The scripted scenarios only make sense on the sample map. */}
+      {activeTab === "simulator" &&
+        (!graph || ["agent_support", "res_prod_db"].every((id) => graph.nodes.some((n) => n.id === id))) && (
         <DemoLabView
           connectionState={connectionState}
           guardOn={guardOn}
@@ -462,7 +503,16 @@ export default function App() {
 
       {activeTab === "graph" && (
         <div className="flex h-full min-h-0 overflow-hidden">
-          <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col">
+            {localGraph && connectionState === "connected" && (
+              <div className="flex flex-wrap items-center gap-3 border-b border-[#F59E0B]/50 bg-[#2B1F0B] px-4 py-2 text-[13px] text-[#FCD34D]">
+                <span>These edits are only in your browser. The guard is still using the old map.</span>
+                <button type="button" disabled={busy} onClick={() => void enforceMap(localGraph)} className="rounded-lg bg-[#E2B96F] px-3 py-1 font-medium text-[#140F05] disabled:opacity-50">
+                  Enforce this map
+                </button>
+              </div>
+            )}
+            <div className="min-h-0 flex-1">
             <BlastGraph
               graph={activeBlastGraph}
               analysis={blastAnalysis}
@@ -488,6 +538,7 @@ export default function App() {
               onResetDemo={handleBlastResetDemo}
               onRefresh={() => void loadAll()}
             />
+            </div>
           </div>
           <RevokePanel
             graph={activeBlastGraph}

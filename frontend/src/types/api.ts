@@ -26,6 +26,13 @@ export interface SimulateResponse {
   paths: string[][];
   revocations: [string, string][];
   message: string | null;
+  also_affected?: { node: string; loses: string[] }[];
+}
+
+export interface DrillResponse {
+  agent: string;
+  guard_on: boolean;
+  steps: { step: string; tool: string; allowed: boolean; rule: string }[];
 }
 
 export interface OverviewResponse {

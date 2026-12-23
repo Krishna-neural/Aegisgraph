@@ -11,7 +11,7 @@ from typing import Any
 import networkx as nx
 
 from backend.audit_log import contains_secret
-from backend.graph_engine import tool_reaches_secret
+from backend.graph_engine import tool_grants_resource, tool_reaches_secret
 
 DEFAULT_DEMO_AGENT_KEY = "FAKE_DEMO_AGENT_KEY_LOCAL_ONLY"
 DEFAULT_DEMO_AGENT_ID = "agent_support"
@@ -88,7 +88,7 @@ def decide(
     if tool_reaches_secret(graph, tool) and not resource:
         return False, "R1_NO_PERMISSION"
     if resource is not None and (
-        not resource or resource not in graph or not graph.has_edge(tool, resource)
+        not resource or not tool_grants_resource(graph, tool, resource)
     ):
         return False, "R1_NO_PERMISSION"
 

@@ -163,12 +163,23 @@ def serialize_graph(graph: nx.DiGraph) -> dict[str, list[dict[str, Any]]]:
 
 
 def tool_reaches_secret(graph: nx.DiGraph, tool: str) -> bool:
-    """Return True if the tool has any outgoing edge to a secret node."""
+    """Return True if a secret is reachable from the tool at any depth."""
     if tool not in graph:
         return False
     return any(
-        graph.nodes[neighbor].get("type") == "secret"
-        for neighbor in graph.successors(tool)
+        graph.nodes[node].get("type") == "secret"
+        for node in nx.descendants(graph, tool)
+    )
+
+
+def tool_grants_resource(graph: nx.DiGraph, tool: str, resource: str) -> bool:
+    """Direct edge, or a secret the tool reaches through intermediate nodes."""
+    if resource not in graph or resource == tool:
+        return False
+    if graph.has_edge(tool, resource):
+        return True
+    return graph.nodes[resource].get("type") == "secret" and nx.has_path(
+        graph, tool, resource
     )
 
 
@@ -236,8 +247,8 @@ def compute_path(
     path = shortest_path(graph, agent, tool)
     if path is None:
         return []
-    if resource and graph.has_edge(tool, resource):
-        path.append(resource)
+    if resource and tool_grants_resource(graph, tool, resource):
+        path.extend(shortest_path(graph, tool, resource)[1:])
     return path
 
 
@@ -385,7 +396,10 @@ def min_revocations(
         flow_graph.add_edge(target, sink)  # uncapacitated virtual super-sink edge
 
     try:
-        _, (part_a, part_b) = nx.minimum_cut(flow_graph, source, sink)
+        # Cut the reversed graph so that, among equally small cuts, we get the one
+        # closest to the compromised node: other people keep their access.
+        _, (_, part_a) = nx.minimum_cut(flow_graph.reverse(copy=True), sink, source)
+        part_b = set(flow_graph) - part_a
     except nx.NetworkXUnbounded:
         all_targets = uncuttable + cuttable
         message = f"No revocable cut exists for: {', '.join(sorted(all_targets))}."
@@ -432,6 +446,7 @@ class GraphEngine:
     """Stateful permission graph engine shared by the simulator and runtime guard."""
 
     def __init__(self, graph: nx.DiGraph) -> None:
+        self.imported = False
         self._baseline: nx.DiGraph = copy.deepcopy(graph)
         self.graph: nx.DiGraph = copy.deepcopy(graph)
 
@@ -479,9 +494,23 @@ class GraphEngine:
             if path is not None:
                 paths.append(path)
         revocations, message = self.min_revocations(node_id, critical)
+        # Who else loses critical access if these cuts are applied?
+        after = self.graph.copy()
+        after.remove_edges_from(revocations)
+        also_affected = []
+        for other, data in sorted(self.graph.nodes(data=True)):
+            if other == node_id or data.get("type") not in EXPOSURE_SOURCE_TYPES:
+                continue
+            lost = sorted(
+                set(reachable_critical(self.graph, other))
+                - set(reachable_critical(after, other))
+            )
+            if lost:
+                also_affected.append({"node": other, "loses": lost})
         return {
             "critical": critical,
             "paths": paths,
+            **({"also_affected": also_affected} if also_affected else {}),
             "revocations": [[u, v] for u, v in revocations],
             "message": message,
         }

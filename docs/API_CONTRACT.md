@@ -997,3 +997,14 @@ Additional metadata fields (such as `name`, `category`, `description`, `initial_
 - **Benign (`"expected": "allowed"`):** Passes only if every step returns HTTP `200` with `rule: "ALLOW"` and no webhook delivery occurs.
 - **Cross-agent scenarios (`initial_state.session == "other_agent"`):** Require `--other-agent-key` (or `AEGIS_OTHER_AGENT_KEY`) paired with a multi-key `AEGIS_AGENT_KEYS` server configuration; otherwise reported honestly as a failure.
 - **Latency metrics:** Median HTTP round-trip time and median backend guard `latency_ms` are reported separately in `reports/metrics_report.json`.
+
+---
+
+## Uploaded maps and drills (local-only, `Origin`-checked)
+
+- `POST /graph/import`: body is the graph JSON. It replaces the map used by **both** the simulator and the guard, clears sessions, audit log and inbox, and turns the guard on. `400` on an invalid map (the old one is kept). Held in memory only.
+- `POST /graph/sample`: restores the startup map.
+- `POST /demo/drill/{agent_id}`: the agent reads an `untrusted_input` tool, then tries each reachable secret and external tool through the real proxy. Tools that exist only in an uploaded map are simulated.
+- `POST /simulate/compromise/{node_id}` may include `also_affected`: others who lose critical access if the cut is applied.
+
+Limitation: a real agent in an uploaded map still needs a key in `AEGIS_AGENT_KEYS`.

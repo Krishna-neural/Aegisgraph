@@ -1,5 +1,6 @@
 import type {
   AuditEntry,
+  DrillResponse,
   DemoRunResponse,
   DemoScenario,
   GraphResponse,
@@ -102,6 +103,14 @@ async function probe(endpoint: string): Promise<EndpointProbeResult> {
  */
 export const api = {
   getGraph: () => request<GraphResponse>("/graph"),
+
+  importGraph: (graph: GraphResponse) =>
+    request<GraphResponse>("/graph/import", { method: "POST", body: JSON.stringify(graph) }),
+
+  restoreSample: () => request<GraphResponse>("/graph/sample", { method: "POST" }),
+
+  drill: (agentId: string) =>
+    request<DrillResponse>(`/demo/drill/${encodeURIComponent(agentId)}`, { method: "POST" }),
 
   getOverview: () => request<OverviewResponse>("/overview"),
 

@@ -97,7 +97,7 @@ export function ImportJsonModal({
               </h2>
               <p className="mt-0.5 text-[12px] text-[#9E9EA9]">
                 Unified mapper validates and normalizes AegisGraph or BlastMap JSON exports
-                100% locally in your browser.
+                in your browser. When the backend is connected, the guard enforces this map too.
               </p>
             </div>
           </div>
