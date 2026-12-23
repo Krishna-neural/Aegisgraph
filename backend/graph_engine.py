@@ -235,6 +235,49 @@ def shortest_path(graph: nx.DiGraph, source: str, target: str) -> list[str] | No
     return None
 
 
+def paths_to_node(
+    graph: nx.DiGraph,
+    node_id: str,
+    limit: int = 10,
+) -> dict[str, Any]:
+    """Return upstream origin nodes and shortest directed paths reaching node_id."""
+    if node_id not in graph:
+        raise KeyError(f"Unknown node: '{node_id}'")
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1 or limit > 50:
+        raise ValueError("limit must be an integer between 1 and 50")
+
+    origins = sorted(
+        node
+        for node in nx.ancestors(graph, node_id)
+        if graph.nodes[node].get("type") in EXPOSURE_SOURCE_TYPES
+    )
+    all_paths: list[list[str]] = []
+    for origin in origins:
+        path = shortest_path(graph, origin, node_id)
+        if path is not None:
+            all_paths.append(path)
+    all_paths.sort(key=lambda p: (len(p), p))
+
+    bounded = all_paths[:limit]
+    return {
+        "target": node_id,
+        "limit": limit,
+        "total_origins": len(all_paths),
+        "truncated": len(all_paths) > limit,
+        "direct_predecessors": sorted(graph.predecessors(node_id)),
+        "paths": [
+            {
+                "origin": path[0],
+                "origin_type": graph.nodes[path[0]].get("type"),
+                "hops": len(path) - 1,
+                "direct": len(path) == 2,
+                "path": path,
+            }
+            for path in bounded
+        ],
+    }
+
+
 def compute_path(
     graph: nx.DiGraph,
     agent: str,
@@ -476,6 +519,10 @@ class GraphEngine:
     def shortest_path(self, source: str, target: str) -> list[str] | None:
         """Return the deterministic shortest directed path from source to target."""
         return shortest_path(self.graph, source, target)
+
+    def reverse_paths_to(self, node_id: str, limit: int = 10) -> dict[str, Any]:
+        """Return upstream origin nodes and shortest paths reaching node_id."""
+        return paths_to_node(self.graph, node_id, limit=limit)
 
     def min_revocations(
         self,

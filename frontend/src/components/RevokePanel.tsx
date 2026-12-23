@@ -7,7 +7,12 @@ import {
   Scissors,
   ShieldAlert,
 } from "lucide-react";
-import type { GraphNode, GraphResponse } from "../types/api";
+import type {
+  GraphNode,
+  GraphResponse,
+  ReversePathsResponse,
+  SimulateResponse,
+} from "../types/api";
 import type {
   BackendGraphAnalysis,
   FixViewMode,
@@ -18,6 +23,10 @@ import { ConfirmDialog } from "./ConfirmDialog";
 interface RevokePanelProps {
   graph: GraphResponse;
   analysis: BackendGraphAnalysis;
+  reversePaths: ReversePathsResponse | null;
+  reversePathsLoading: boolean;
+  reversePathsError: string | null;
+  agentDownstream: SimulateResponse | null;
   viewMode: FixViewMode;
   selectedNode: GraphNode | null;
   selectedEdge: SelectedEdgeInfo | null;
@@ -36,6 +45,10 @@ interface RevokePanelProps {
 export function RevokePanel({
   graph,
   analysis,
+  reversePaths,
+  reversePathsLoading,
+  reversePathsError,
+  agentDownstream,
   viewMode,
   selectedNode,
   selectedEdge,
@@ -403,6 +416,135 @@ export function RevokePanel({
                       </div>
                     )}
                   </dl>
+
+                  {selectedNode.type === "secret" &&
+                    selectedNode.sensitivity === "critical" && (
+                      <div className="space-y-3 rounded-lg border border-white/[0.08] bg-white/[0.02] p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#E4E4E7]">
+                            Upstream access (reverse paths)
+                          </span>
+                          {reversePaths && (
+                            <span className="font-mono text-[10px] text-[#9E9EA9]">
+                              {reversePaths.paths.length}/{reversePaths.total_origins} (limit {reversePaths.limit})
+                              {reversePaths.truncated ? " · truncated" : ""}
+                            </span>
+                          )}
+                        </div>
+
+                        {reversePathsLoading ? (
+                          <p className="text-[12px] text-[#9E9EA9]">
+                            Loading upstream paths…
+                          </p>
+                        ) : reversePathsError ? (
+                          <p className="text-[12px] text-[#FCA5A5]">
+                            {reversePathsError}
+                          </p>
+                        ) : reversePaths ? (
+                          <div className="space-y-3 text-[11px]">
+                            <div>
+                              <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-[#71717A]">
+                                Direct neighbours ({reversePaths.direct_predecessors.length})
+                              </div>
+                              {reversePaths.direct_predecessors.length === 0 ? (
+                                <p className="text-[#52525E]">None</p>
+                              ) : (
+                                <ul className="space-y-1 font-mono text-[#D4D4D8]">
+                                  {reversePaths.direct_predecessors.map((id) => {
+                                    const directOrigin = reversePaths.paths.some(
+                                      (p) => p.direct && p.origin === id,
+                                    );
+                                    return (
+                                      <li key={id}>
+                                        <button
+                                          type="button"
+                                          onClick={() => onSelectNode(id)}
+                                          className="flex w-full items-center justify-between gap-2 rounded px-1.5 py-1 text-left hover:bg-white/[0.05] hover:text-[#FAFAFA]"
+                                        >
+                                          <span className="truncate">{id}</span>
+                                          <span
+                                            className={
+                                              directOrigin
+                                                ? "text-[#FCA5A5]"
+                                                : "text-[#71717A]"
+                                            }
+                                          >
+                                            {directOrigin ? "direct origin" : "intermediate"}
+                                          </span>
+                                        </button>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              )}
+                            </div>
+
+                            <div>
+                              <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-[#71717A]">
+                                Multi-hop origin paths (
+                                {reversePaths.paths.filter((p) => !p.direct).length})
+                              </div>
+                              {reversePaths.paths.filter((p) => !p.direct).length === 0 ? (
+                                <p className="text-[#52525E]">
+                                  {reversePaths.total_origins === 0
+                                    ? "No origins can reach this secret."
+                                    : "No multi-hop origin paths."}
+                                </p>
+                              ) : (
+                                <ul className="space-y-1.5">
+                                  {reversePaths.paths
+                                    .filter((p) => !p.direct)
+                                    .map((entry, idx) => (
+                                      <li
+                                        key={`${entry.origin}-${idx}`}
+                                        className="rounded border border-white/[0.06] bg-[#09090B]/70 px-2 py-1.5"
+                                      >
+                                        <button
+                                          type="button"
+                                          onClick={() => onSelectNode(entry.origin)}
+                                          className="flex w-full items-center justify-between font-mono text-[10px] text-[#E2B96F] hover:underline"
+                                        >
+                                          <span>{entry.origin}</span>
+                                          <span className="text-[#71717A]">
+                                            {entry.origin_type} · {entry.hops} hops
+                                          </span>
+                                        </button>
+                                        <div className="mt-1 break-words font-mono text-[10px] text-[#D4D4D8]">
+                                          {entry.path.join(" → ")}
+                                        </div>
+                                      </li>
+                                    ))}
+                                </ul>
+                              )}
+                            </div>
+                          </div>
+                        ) : null}
+                      </div>
+                    )}
+
+                  {selectedNode.type === "agent" && agentDownstream && (
+                    <div className="space-y-2 rounded-lg border border-white/[0.08] bg-white/[0.02] p-3">
+                      <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#E4E4E7]">
+                        Downstream critical secrets ({agentDownstream.critical.length})
+                      </div>
+                      {agentDownstream.critical.length === 0 ? (
+                        <p className="text-[12px] text-[#86EFAC]">
+                          None reachable from this agent.
+                        </p>
+                      ) : (
+                        <ul className="space-y-1.5 font-mono text-[10px]">
+                          {agentDownstream.paths.map((p, idx) => (
+                            <li
+                              key={idx}
+                              className="rounded border border-white/[0.06] bg-[#09090B]/70 px-2 py-1.5 text-[#FCA5A5]"
+                            >
+                              {p.join(" → ")}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
 
                   <div>
                     <div className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.06em] text-[#71717A]">

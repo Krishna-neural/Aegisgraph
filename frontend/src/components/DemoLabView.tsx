@@ -19,6 +19,7 @@ import type {
   DemoRunResponse,
   DemoScenario,
   DemoStep,
+  GraphSourceResponse,
   ReplyMessage,
   WebhookMessage,
 } from "../types/api";
@@ -26,6 +27,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 
 interface DemoLabViewProps {
   connectionState: ConnectionState;
+  graphSource: GraphSourceResponse | null;
   guardOn: boolean | null;
   busy: boolean;
   runningScenario: DemoScenario | null;
@@ -37,6 +39,8 @@ interface DemoLabViewProps {
   onToggleGuard: (on: boolean) => Promise<void>;
   onRunScenario: (scenario: DemoScenario) => void;
   onReset: () => void;
+  onRestoreSample: () => void;
+  onJumpToDrill: () => void;
 }
 
 type DetailTab = "trace" | "inbox" | "replies";
@@ -72,6 +76,7 @@ function stepBadge(step: DemoStep): { label: string; colorClass: string; dotClas
 
 export function DemoLabView({
   connectionState,
+  graphSource,
   guardOn,
   busy,
   runningScenario,
@@ -83,8 +88,12 @@ export function DemoLabView({
   onToggleGuard,
   onRunScenario,
   onReset,
+  onRestoreSample,
+  onJumpToDrill,
 }: DemoLabViewProps) {
   const connected = connectionState === "connected";
+  const isCustomGraph = connected && graphSource?.mode === "uploaded";
+  const sampleDemoEnabled = connected && graphSource?.mode === "default";
   const [expandedStepIdx, setExpandedStepIdx] = useState<number | null>(null);
   const [confirmGuardTarget, setConfirmGuardTarget] = useState<boolean | null>(null);
   const [detailTab, setDetailTab] = useState<DetailTab>("trace");
@@ -130,14 +139,30 @@ export function DemoLabView({
       {/* Header + Controls */}
       <header className="flex flex-col justify-between gap-5 border-b border-white/[0.06] pb-6 md:flex-row md:items-end">
         <div>
-          <h1 className="text-[26px] font-semibold tracking-[-0.6px] text-[#FAFAFA]">
-            Attack Simulator
-          </h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-[26px] font-semibold tracking-[-0.6px] text-[#FAFAFA]">
+              Attack Simulator
+            </h1>
+            <span className="inline-flex items-center rounded-full bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-medium text-[#9E9EA9] ring-1 ring-inset ring-white/[0.08]">
+              Sample organisation demo
+            </span>
+          </div>
           <p className="mt-1.5 max-w-xl text-[13px] leading-5 text-[#9E9EA9]">
-            Watch how the proxy handles a poisoned ticket with Runtime Guard{" "}
-            <span className="text-[#E4E4E7]">ON</span> versus{" "}
-            <span className="text-[#E4E4E7]">OFF</span>. All runs execute server-side — no
-            agent keys live in the browser.
+            {isCustomGraph ? (
+              <>
+                The fixed sample scenarios target <span className="font-mono text-[#E4E4E7]">sample_org.json</span>{" "}
+                identifiers and are disabled while{" "}
+                <span className="font-mono text-[#F5DFB0]">{graphSource.label}</span> is active.
+                Use the custom-map agent drill below for this organisation.
+              </>
+            ) : (
+              <>
+                Watch how the proxy handles a poisoned ticket with Runtime Guard{" "}
+                <span className="text-[#E4E4E7]">ON</span> versus{" "}
+                <span className="text-[#E4E4E7]">OFF</span>. All runs execute server-side — no
+                agent keys live in the browser.
+              </>
+            )}
           </p>
         </div>
 
@@ -171,7 +196,7 @@ export function DemoLabView({
 
           <button
             type="button"
-            disabled={busy || !connected}
+            disabled={busy || !sampleDemoEnabled}
             onClick={() => {
               setExpandedStepIdx(null);
               setDetailTab("trace");
@@ -189,7 +214,7 @@ export function DemoLabView({
 
           <button
             type="button"
-            disabled={busy || !connected}
+            disabled={busy || !sampleDemoEnabled}
             onClick={() => {
               setExpandedStepIdx(null);
               setDetailTab("trace");
@@ -220,6 +245,47 @@ export function DemoLabView({
           Backend disconnected. Start Uvicorn on{" "}
           <span className="font-mono text-[#FAFAFA]">127.0.0.1:8000</span> and click
           Refresh.
+        </div>
+      )}
+
+      {isCustomGraph && (
+        <div
+          role="status"
+          className="flex flex-col justify-between gap-3 rounded-lg bg-[#F59E0B]/[0.08] px-4 py-3 text-[13px] text-[#FCD34D] ring-1 ring-inset ring-[#F59E0B]/30 sm:flex-row sm:items-center"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F59E0B]" />
+            <span>
+              <strong className="font-semibold text-[#FAFAFA]">
+                Sample organisation demo unavailable.
+              </strong>{" "}
+              Those controls send sample-graph identifiers (
+              <span className="font-mono">tool_ticket</span>,{" "}
+              <span className="font-mono">tool_env</span>,{" "}
+              <span className="font-mono">tool_reply</span>,{" "}
+              <span className="font-mono">tool_webhook</span>) that belong to{" "}
+              <span className="font-mono">sample_org.json</span>, not{" "}
+              <span className="font-mono text-[#FAFAFA]">{graphSource.label}</span>.
+              Use the custom-map agent drill below instead.
+            </span>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onJumpToDrill}
+              className="rounded-lg bg-[#E2B96F] px-3 py-1.5 text-[12px] font-semibold text-[#140F05] hover:opacity-90"
+            >
+              Go to custom drill
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onRestoreSample}
+              className="rounded-lg border border-white/[0.15] bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-[#FAFAFA] hover:bg-white/[0.08] disabled:opacity-45"
+            >
+              Restore sample map
+            </button>
+          </div>
         </div>
       )}
 
@@ -263,27 +329,42 @@ export function DemoLabView({
             Running {runningScenario} scenario through proxy…
           </div>
         ) : !lastRun ? (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_auto_1fr_auto_1fr] md:items-center">
-            {IDLE_PREVIEW_STAGES.map((stage, i) => (
-              <div key={stage.tool} className="contents">
-                <div className="rounded-xl border border-dashed border-white/[0.09] bg-[#111114]/60 p-4">
-                  <div className="flex items-center justify-between text-[11px] text-[#71717A]">
-                    <span className="font-mono">{stage.num}</span>
-                    <span>{stage.note}</span>
+          isCustomGraph ? (
+            <div className="rounded-xl border border-dashed border-white/[0.09] bg-[#111114]/60 px-4 py-5 text-[13px] text-[#9E9EA9]">
+              Fixed sample-graph steps are hidden while an uploaded graph is active. Scroll to{" "}
+              <button
+                type="button"
+                onClick={onJumpToDrill}
+                className="font-medium text-[#E2B96F] hover:underline"
+              >
+                Custom-map agent drill
+              </button>{" "}
+              below to run benign, R2, and independent R4 drills against{" "}
+              <span className="font-mono text-[#FAFAFA]">{graphSource.label}</span>.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_auto_1fr_auto_1fr] md:items-center">
+              {IDLE_PREVIEW_STAGES.map((stage, i) => (
+                <div key={stage.tool} className="contents">
+                  <div className="rounded-xl border border-dashed border-white/[0.09] bg-[#111114]/60 p-4">
+                    <div className="flex items-center justify-between text-[11px] text-[#71717A]">
+                      <span className="font-mono">{stage.num}</span>
+                      <span>{stage.note}</span>
+                    </div>
+                    <div className="mt-2 text-[14px] font-medium text-[#E4E4E7]">
+                      {stage.title}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[11px] text-[#71717A]">
+                      {stage.tool}
+                    </div>
                   </div>
-                  <div className="mt-2 text-[14px] font-medium text-[#E4E4E7]">
-                    {stage.title}
-                  </div>
-                  <div className="mt-0.5 font-mono text-[11px] text-[#71717A]">
-                    {stage.tool}
-                  </div>
+                  {i < IDLE_PREVIEW_STAGES.length - 1 && (
+                    <ArrowRight className="hidden h-4 w-4 text-[#3F3F46] md:block" />
+                  )}
                 </div>
-                {i < IDLE_PREVIEW_STAGES.length - 1 && (
-                  <ArrowRight className="hidden h-4 w-4 text-[#3F3F46] md:block" />
-                )}
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )
         ) : (
           <div className="grid grid-cols-1 gap-3 md:grid-flow-col md:auto-cols-fr">
             {lastRun.steps.map((step, idx) => {

@@ -29,6 +29,7 @@ import type {
   NavTab,
   OverviewResponse,
   ReplyMessage,
+  ReversePathsResponse,
   SimulateResponse,
   WebhookMessage,
 } from "./types/api";
@@ -59,6 +60,10 @@ export default function App() {
   const [selectedEdge, setSelectedEdge] = useState<SelectedEdgeInfo | null>(null);
   const [compromisedNodeId, setCompromisedNodeId] = useState<string | null>(null);
   const [simulation, setSimulation] = useState<SimulateResponse | null>(null);
+  const [reversePaths, setReversePaths] = useState<ReversePathsResponse | null>(null);
+  const [reversePathsLoading, setReversePathsLoading] = useState(false);
+  const [reversePathsError, setReversePathsError] = useState<string | null>(null);
+  const [agentDownstream, setAgentDownstream] = useState<SimulateResponse | null>(null);
   const [blastViewMode, setBlastViewMode] = useState<FixViewMode>("before");
   const [importJsonOpen, setImportJsonOpen] = useState(false);
 
@@ -120,6 +125,10 @@ export default function App() {
       setSelectedEdge(null);
       setCompromisedNodeId(null);
       setSimulation(null);
+      setReversePaths(null);
+      setReversePathsError(null);
+      setReversePathsLoading(false);
+      setAgentDownstream(null);
       setLastDemoRun(null);
       setLastAttackOff(null);
       setLastAttackOn(null);
@@ -347,6 +356,65 @@ export default function App() {
   const selectedNode: GraphNode | null =
     graph?.nodes.find((node) => node.id === selectedNodeId) ?? null;
 
+  // Fetch backend-authoritative reverse paths when a critical secret is selected,
+  // and downstream critical secrets when an agent is selected. Re-runs on graph changes.
+  useEffect(() => {
+    if (connectionState !== "connected" || !selectedNode) {
+      setReversePaths(null);
+      setReversePathsError(null);
+      setReversePathsLoading(false);
+      setAgentDownstream(null);
+      return;
+    }
+
+    let cancelled = false;
+    if (selectedNode.type === "secret" && selectedNode.sensitivity === "critical") {
+      setAgentDownstream(null);
+      setReversePathsLoading(true);
+      setReversePathsError(null);
+      void api
+        .getPathsTo(selectedNode.id, 10)
+        .then((res) => {
+          if (!cancelled) setReversePaths(res);
+        })
+        .catch((err) => {
+          if (!cancelled) {
+            setReversePaths(null);
+            setReversePathsError(errorMessage(err));
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setReversePathsLoading(false);
+        });
+    } else if (selectedNode.type === "agent") {
+      setReversePaths(null);
+      setReversePathsError(null);
+      setReversePathsLoading(false);
+      void api
+        .simulateCompromise(selectedNode.id)
+        .then((res) => {
+          if (!cancelled) setAgentDownstream(res);
+        })
+        .catch(() => {
+          if (!cancelled) setAgentDownstream(null);
+        });
+    } else {
+      setReversePaths(null);
+      setReversePathsError(null);
+      setReversePathsLoading(false);
+      setAgentDownstream(null);
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [connectionState, selectedNode, graph]);
+
+  const handleJumpToDrill = useCallback(() => {
+    const el = document.getElementById("custom-drill-panel");
+    el?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, []);
+
   return (
     <LayoutShell
       activeTab={activeTab}
@@ -397,6 +465,7 @@ export default function App() {
         <>
           <DemoLabView
             connectionState={connectionState}
+            graphSource={graphSource}
             guardOn={guardOn}
             busy={busy}
             runningScenario={runningScenario}
@@ -408,6 +477,8 @@ export default function App() {
             onToggleGuard={handleToggleGuard}
             onRunScenario={(scenario) => void handleRunScenario(scenario)}
             onReset={() => void handleReset()}
+            onRestoreSample={() => void handleRestoreDefaultGraph()}
+            onJumpToDrill={handleJumpToDrill}
           />
           {connectionState === "connected" && graph && (
             <DrillPanel graph={graph} onDone={() => void loadAll()} />
@@ -424,6 +495,7 @@ export default function App() {
                   graph={graph}
                   graphSource={graphSource}
                   analysis={graphAnalysis}
+                  reversePaths={reversePaths}
                   viewMode={blastViewMode}
                   selectedNodeId={selectedNodeId}
                   selectedEdge={selectedEdge}
@@ -445,6 +517,10 @@ export default function App() {
               <RevokePanel
                 graph={graph}
                 analysis={graphAnalysis}
+                reversePaths={reversePaths}
+                reversePathsLoading={reversePathsLoading}
+                reversePathsError={reversePathsError}
+                agentDownstream={agentDownstream}
                 viewMode={blastViewMode}
                 selectedNode={selectedNode}
                 selectedEdge={selectedEdge}

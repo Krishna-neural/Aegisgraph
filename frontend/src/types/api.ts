@@ -46,10 +46,52 @@ export interface SimulateResponse {
   also_affected?: { node: string; loses: string[] }[];
 }
 
+export type DrillStatus = "ALLOW" | "DENY" | "NOT_APPLICABLE";
+
+export interface DrillResult {
+  drill: "benign" | "critical_secret" | "r4_destination";
+  status: DrillStatus;
+  expected_rule: string;
+  actual_rule: string | null;
+  http_status: number | null;
+  agent: string;
+  tool: string | null;
+  resource: string | null;
+  destination: string | null;
+  taint_tool: string | null;
+  session_id: string | null;
+  missing_prerequisite: string | null;
+  explanation: string;
+}
+
 export interface DrillResponse {
   agent: string;
   guard_on: boolean;
-  steps: { step: string; tool: string; allowed: boolean; rule: string }[];
+  drills: DrillResult[];
+  steps: {
+    step: string;
+    tool: string;
+    status_code?: number;
+    allowed: boolean;
+    rule: string;
+  }[];
+}
+
+export interface ReversePathEntry {
+  origin: string;
+  origin_type: NodeType;
+  hops: number;
+  direct: boolean;
+  path: string[];
+}
+
+export interface ReversePathsResponse {
+  target: string;
+  limit: number;
+  total_origins: number;
+  truncated: boolean;
+  direct_predecessors: string[];
+  paths: ReversePathEntry[];
 }
 
 export interface OverviewResponse {

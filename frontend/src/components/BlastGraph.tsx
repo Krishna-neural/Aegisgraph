@@ -34,6 +34,7 @@ import type {
   GraphNode,
   GraphResponse,
   GraphSourceResponse,
+  ReversePathsResponse,
 } from "../types/api";
 import { ConfirmDialog } from "./ConfirmDialog";
 
@@ -261,6 +262,7 @@ interface BlastGraphInnerProps {
   graph: GraphResponse;
   graphSource: GraphSourceResponse | null;
   analysis: BackendGraphAnalysis;
+  reversePaths?: ReversePathsResponse | null;
   viewMode: FixViewMode;
   selectedNodeId: string | null;
   selectedEdge: SelectedEdgeInfo | null;
@@ -281,6 +283,7 @@ function BlastGraphInner({
   graph,
   graphSource,
   analysis,
+  reversePaths,
   viewMode,
   selectedNodeId,
   selectedEdge,
@@ -334,9 +337,11 @@ function BlastGraphInner({
       return false;
     };
     const activePaths =
-      viewMode === "after"
-        ? beforePaths.filter((p) => !pathBrokenByCut(p))
-        : beforePaths;
+      reversePaths && reversePaths.paths.length > 0 && !compromisedNodeId
+        ? reversePaths.paths.map((p) => p.path)
+        : viewMode === "after"
+          ? beforePaths.filter((p) => !pathBrokenByCut(p))
+          : beforePaths;
 
     const exposedSet = new Set(
       viewMode === "after"
@@ -366,6 +371,14 @@ function BlastGraphInner({
       for (const n of path) focusNodes.add(n);
       for (let i = 0; i < path.length - 1; i += 1) {
         focusEdges.add(`${path[i]}->${path[i + 1]}`);
+      }
+    }
+    if (reversePaths && !compromisedNodeId) {
+      for (const entry of reversePaths.paths) {
+        for (const n of entry.path) focusNodes.add(n);
+        for (let i = 0; i < entry.path.length - 1; i += 1) {
+          focusEdges.add(`${entry.path[i]}->${entry.path[i + 1]}`);
+        }
       }
     }
     for (const [u, v] of analysis.revocations) {
@@ -570,6 +583,7 @@ function BlastGraphInner({
   }, [
     graph,
     analysis,
+    reversePaths,
     viewMode,
     effectiveDisplayMode,
     selectedNodeId,

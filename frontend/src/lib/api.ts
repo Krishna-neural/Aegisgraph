@@ -10,6 +10,7 @@ import type {
   GuardResponse,
   OverviewResponse,
   ReplyMessage,
+  ReversePathsResponse,
   SimulateResponse,
   WebhookMessage,
 } from "../types/api";
@@ -155,6 +156,11 @@ export const api = {
     request<DrillResponse>(`/demo/drill/${encodeURIComponent(agentId)}`, { method: "POST" }),
 
   getOverview: () => request<OverviewResponse>("/overview"),
+
+  getPathsTo: (nodeId: string, limit: number = 10) =>
+    request<ReversePathsResponse>(
+      `/graph/paths/to/${encodeURIComponent(nodeId)}?limit=${encodeURIComponent(String(limit))}`,
+    ),
 
   getGuard: () => request<GuardResponse>("/guard"),
 
