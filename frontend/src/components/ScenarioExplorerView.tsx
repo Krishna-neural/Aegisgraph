@@ -94,10 +94,10 @@ export function ScenarioExplorerView() {
   }, []);
 
   useEffect(() => {
-    if (suiteTab === "extended" && !nfReport && !nfLoading) {
+    if (suiteTab === "extended" && !nfReport && !nfLoading && !nfError) {
       void loadExtended();
     }
-  }, [suiteTab, nfReport, nfLoading, loadExtended]);
+  }, [suiteTab, nfReport, nfLoading, nfError, loadExtended]);
 
   // Bundled 40 state
   const [kind, setKind] = useState<"all" | "blocked" | "allowed">("all");

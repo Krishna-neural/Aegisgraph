@@ -108,6 +108,22 @@ export default function App() {
       );
     } catch (err) {
       if (seq !== loadSeqRef.current) return;
+      simSeqRef.current += 1;
+      setGraph(null);
+      setGraphSource(null);
+      setOverview(null);
+      setGuardOn(null);
+      setAudit([]);
+      setWebhookInbox([]);
+      setReplies([]);
+      setSelectedNodeId(null);
+      setSelectedEdge(null);
+      setCompromisedNodeId(null);
+      setSimulation(null);
+      setLastDemoRun(null);
+      setLastAttackOff(null);
+      setLastAttackOn(null);
+      setSelectedAuditEntry(null);
       setConnectionState("disconnected");
       setConnectionError(errorMessage(err));
     } finally {
