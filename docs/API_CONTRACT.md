@@ -947,14 +947,14 @@ Runs a scripted demo scenario server-side using the current `guard_on` state. Cr
 ## Saved Evaluation Metrics *(Read-Only)*
 
 ### `GET /eval/nightfall`
-Serves the saved Project NIGHTFALL evaluation report (`reports/nightfall_metrics.json`, configurable via `AEGIS_NIGHTFALL_REPORT_PATH`). These are **saved offline sandbox benchmark results**, not live runtime statistics.
+Serves the saved **extended regression tests** report (`reports/nightfall_metrics.json`, configurable via `AEGIS_NIGHTFALL_REPORT_PATH`). These are **saved offline sandbox regression results**, not live runtime statistics and not part of the main demo story.
 
 - **Auth:** None (read-only)
 - **Request body / parameters:** None
 
 #### Success `200 OK`
 Returns the saved JSON object containing:
-- `suite` (`string`): `"PROJECT NIGHTFALL"`
+- `suite` (`string`): `"PROJECT NIGHTFALL"` *(legacy key kept unchanged in saved report JSON)*
 - `timestamp_utc` (`string`): UTC ISO-8601 timestamp when `nightfall_eval.py` ran
 - `execution_mode` (`string`): `"in_process_isolated_sandbox"`
 - `overall` (`object`): Aggregate counts, `true_positives`, `false_positives`, `false_negatives`, `true_negatives`, `precision`, `recall`, `false_positive_rate`, `false_negative_rate`, `median_latency_ms`, `p95_latency_ms`, `median_guard_latency_ms`, `p95_guard_latency_ms`, `latency_samples`, `guard_latency_samples`, `unauthorized_deliveries`, `audit_masking_failures`, and `execution_failures`
@@ -1039,8 +1039,11 @@ Additional metadata fields (such as `name`, `category`, `description`, `initial_
 ## Uploaded maps and drills (local-only, `Origin`-checked)
 
 - `GET /graph/source`: returns `{"mode": "default" | "uploaded", "label": "<filename>"}` (read-only).
-- `POST /graph/import`: body is the graph JSON (accepts optional `source_label` string). It replaces the map used by **both** the simulator and the guard (max `500` nodes / `5000` edges), clears sessions, audit log and inbox, and turns the guard on. `400` on an invalid map (the old one is kept). Held in memory only.
-- `POST /graph/sample`: restores the startup map.
+- `POST /graph/validate`: validates a strict-schema graph JSON body (`{"nodes": [...], "edges": [...]}`) using `GraphEngine.from_raw` without activating it (`Origin`-checked, `403` on foreign origin; `400` if `nodes > 500` or `edges > 5000`).
+  - Valid response (`200`): `{"valid": true, "nodes": 18, "edges": 18, "critical_secrets": ["res_cloud_key", "res_prod_db"]}`.
+  - Invalid response (`200`): `{"valid": false, "error": "Duplicate node id: 'a'"}`.
+- `POST /graph/import`: body is the graph JSON (accepts optional `source_label` string). It replaces the map used by **both** the simulator and the guard (max `500` nodes / `5000` edges), clears sessions, the webhook inbox and replies, **keeps the audit log**, and turns the guard on. `400` on an invalid map (the old one is kept). Held in memory only. `POST /reset` still clears everything, including the audit log.
+- `POST /graph/sample`: restores the startup map, clears sessions, the webhook inbox and replies, **keeps the audit log**, and turns the guard on.
 - `POST /demo/drill/{agent_id}`: the agent reads an `untrusted_input` tool, then tries each reachable secret and external tool through the real proxy. Tools that exist only in an uploaded map are simulated.
 - `POST /simulate/compromise/{node_id}` may include `also_affected`: others who lose critical access if the cut is applied.
 

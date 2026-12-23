@@ -14,7 +14,6 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import {
-  AlertTriangle,
   Bot,
   CheckCircle2,
   FileJson,
@@ -23,7 +22,6 @@ import {
   Laptop,
   Lock,
   MoreHorizontal,
-  Pencil,
   RefreshCw,
   RotateCcw,
   ShieldAlert,
@@ -37,8 +35,21 @@ import type {
   GraphResponse,
   GraphSourceResponse,
 } from "../types/api";
-import type { BlastAnalysis, FixViewMode } from "../lib/blastmapEngine";
 import { ConfirmDialog } from "./ConfirmDialog";
+
+export type FixViewMode = "before" | "after";
+
+export interface BackendGraphAnalysis {
+  scope: "org" | "node";
+  compromisedNodeId: string | null;
+  sources: string[];
+  critical: string[];
+  paths: string[][];
+  revocations: [string, string][];
+  revokedEdges: [string, string][];
+  alsoAffected: { node: string; loses: string[] }[];
+  message: string | null;
+}
 
 export type GraphDisplayMode = "paths" | "full";
 
@@ -159,34 +170,6 @@ function AegisNode({ data }: NodeProps<Node<CustomNodeData>>) {
 }
 
 const NODE_TYPES = { aegis: AegisNode };
-const SOURCE_TYPES = new Set<GraphNode["type"]>(["agent", "user", "device"]);
-
-export function findPathsToTarget(graph: GraphResponse, targetId: string): string[][] {
-  const incoming = new Map<string, string[]>();
-  for (const node of graph.nodes) incoming.set(node.id, []);
-  for (const edge of graph.edges) incoming.get(edge.target)?.push(edge.source);
-  const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
-  const paths: string[][] = [];
-
-  function dfs(current: string, reversedPath: string[], visited: Set<string>) {
-    if (paths.length >= 24) return;
-    const node = nodeById.get(current);
-    if (current !== targetId && node && SOURCE_TYPES.has(node.type)) {
-      paths.push([...reversedPath].reverse());
-    }
-    for (const pred of [...(incoming.get(current) ?? [])].sort()) {
-      if (visited.has(pred)) continue;
-      visited.add(pred);
-      reversedPath.push(pred);
-      dfs(pred, reversedPath, visited);
-      reversedPath.pop();
-      visited.delete(pred);
-    }
-  }
-
-  dfs(targetId, [targetId], new Set([targetId]));
-  return paths.sort((a, b) => a.length - b.length || a.join().localeCompare(b.join()));
-}
 
 const TYPE_RANK: Record<GraphNode["type"], number> = {
   device: 0,
@@ -277,23 +260,18 @@ export interface SelectedEdgeInfo {
 interface BlastGraphInnerProps {
   graph: GraphResponse;
   graphSource: GraphSourceResponse | null;
-  analysis: BlastAnalysis;
+  analysis: BackendGraphAnalysis;
   viewMode: FixViewMode;
   selectedNodeId: string | null;
   selectedEdge: SelectedEdgeInfo | null;
   compromisedNodeId: string | null;
-  isLocalSandbox: boolean;
-  sourceBadgeLabel: string;
   backendConnected: boolean;
   busy: boolean;
   onChangeViewMode: (mode: FixViewMode) => void;
   onSelectNode: (nodeId: string) => void;
   onSelectEdge: (edge: SelectedEdgeInfo) => void;
   onAssumeCompromised: (nodeId: string | null) => void;
-  onOpenEditMap: () => void;
   onOpenImportJson: () => void;
-  onExitSandbox: () => void;
-  onResetSample: () => void;
   onResetBackend: () => void;
   onRestoreDefaultGraph: () => void;
   onRefresh: () => void;
@@ -307,18 +285,13 @@ function BlastGraphInner({
   selectedNodeId,
   selectedEdge,
   compromisedNodeId,
-  isLocalSandbox,
-  sourceBadgeLabel,
   backendConnected,
   busy,
   onChangeViewMode,
   onSelectNode,
   onSelectEdge,
   onAssumeCompromised,
-  onOpenEditMap,
   onOpenImportJson,
-  onExitSandbox,
-  onResetSample,
   onResetBackend,
   onRestoreDefaultGraph,
   onRefresh,
@@ -329,7 +302,7 @@ function BlastGraphInner({
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const hasAnyPaths =
-    analysis.paths.length > 0 || analysis.baselineRevokedEdges.length > 0;
+    analysis.paths.length > 0 || analysis.revokedEdges.length > 0;
   // Default to focused Attack Paths when paths exist so the screen reads in 1 second.
   const [displayMode, setDisplayMode] = useState<GraphDisplayMode>(
     hasAnyPaths ? "paths" : "full",
@@ -351,21 +324,31 @@ function BlastGraphInner({
     displayMode === "paths" && !hasAnyPaths && !compromisedNodeId ? "full" : displayMode;
 
   const { nodes, edges, edgeLookup, hasActivePaths } = useMemo(() => {
-    const revokedEdges = analysis.baselineRevokedEdges;
+    const revokedEdges = analysis.revokedEdges;
     const beforePaths = analysis.paths;
+    const cutEdges = new Set(analysis.revocations.map(([u, v]) => `${u}->${v}`));
+    const pathBrokenByCut = (path: string[]) => {
+      for (let i = 0; i < path.length - 1; i += 1) {
+        if (cutEdges.has(`${path[i]}->${path[i + 1]}`)) return true;
+      }
+      return false;
+    };
     const activePaths =
-      viewMode === "after" ? analysis.stillReachablePaths : beforePaths;
+      viewMode === "after"
+        ? beforePaths.filter((p) => !pathBrokenByCut(p))
+        : beforePaths;
 
     const exposedSet = new Set(
       viewMode === "after"
-        ? analysis.stillReachableAssets
-        : analysis.reachableAssets,
+        ? activePaths.map((p) => p[p.length - 1])
+        : analysis.critical,
     );
     const containedSet = new Set(
-      viewMode === "after" ? analysis.containedAssets : [],
+      viewMode === "after"
+        ? analysis.critical.filter((id) => !exposedSet.has(id))
+        : [],
     );
 
-    const cutEdges = new Set(analysis.revocations.map(([u, v]) => `${u}->${v}`));
     const activeAttackNodes = new Set<string>();
     const activeAttackEdges = new Set<string>();
     for (const path of activePaths) {
@@ -692,11 +675,17 @@ function BlastGraphInner({
             </button>
           </div>
 
-          {/* Source / Sandbox indicator (only loud when in sandbox) */}
-          {isLocalSandbox && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F59E0B]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#FCD34D] ring-1 ring-inset ring-[#F59E0B]/30">
-              <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-              {sourceBadgeLabel}
+          {graphSource && (
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ring-inset ${
+                graphSource.mode === "uploaded"
+                  ? "bg-[#E2B96F]/10 text-[#F5DFB0] ring-[#E2B96F]/30"
+                  : "bg-white/[0.04] text-[#9E9EA9] ring-white/[0.08]"
+              }`}
+            >
+              {graphSource.mode === "uploaded"
+                ? `Uploaded: ${graphSource.label}`
+                : `Graph: ${graphSource.label}`}
             </span>
           )}
         </div>
@@ -729,16 +718,6 @@ function BlastGraphInner({
             ))}
           </select>
 
-          {isLocalSandbox && (
-            <button
-              type="button"
-              onClick={onExitSandbox}
-              className="h-8 rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-2.5 text-[12px] font-medium text-[#FCD34D] transition-colors hover:bg-[#F59E0B]/20"
-            >
-              {backendConnected ? "Exit sandbox" : "Close sandbox"}
-            </button>
-          )}
-
           {/* Compact More Menu (tucks secondary & destructive actions cleanly out of sight) */}
           <div ref={menuRef} className="relative">
             <button
@@ -761,26 +740,14 @@ function BlastGraphInner({
                   role="menuitem"
                   onClick={() => {
                     setMenuOpen(false);
-                    onOpenEditMap();
-                  }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-[#E4E4E7] hover:bg-white/[0.06]"
-                >
-                  <Pencil className="h-3.5 w-3.5 text-[#E2B96F]" />
-                  Edit map (sandbox)
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
                     onOpenImportJson();
                   }}
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-[#E4E4E7] hover:bg-white/[0.06]"
                 >
                   <FileJson className="h-3.5 w-3.5 text-[#E2B96F]" />
-                  Upload JSON (live)
+                  Upload graph JSON
                 </button>
-                {backendConnected && !isLocalSandbox && graphSource?.mode === "uploaded" && (
+                {backendConnected && graphSource?.mode === "uploaded" && (
                   <button
                     type="button"
                     role="menuitem"
@@ -795,7 +762,7 @@ function BlastGraphInner({
                     Restore sample_org.json
                   </button>
                 )}
-                {backendConnected && !isLocalSandbox && (
+                {backendConnected && (
                   <button
                     type="button"
                     role="menuitem"
@@ -811,36 +778,19 @@ function BlastGraphInner({
                   </button>
                 )}
                 <div className="my-1 border-t border-white/[0.06]" />
-                {isLocalSandbox ? (
-                  !backendConnected && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onResetSample();
-                      }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-[#E4E4E7] hover:bg-white/[0.06]"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5 text-[#9E9EA9]" />
-                      Reset sample graph
-                    </button>
-                  )
-                ) : (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={busy || !backendConnected}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      setConfirmResetOpen(true);
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-[#FCA5A5] hover:bg-[#EF4444]/10 disabled:opacity-45"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    Reset backend state…
-                  </button>
-                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={busy || !backendConnected}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setConfirmResetOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-[#FCA5A5] hover:bg-[#EF4444]/10 disabled:opacity-45"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Reset backend state…
+                </button>
               </div>
             )}
           </div>

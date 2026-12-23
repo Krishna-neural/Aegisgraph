@@ -26,6 +26,18 @@ export interface GraphSourceResponse {
   label: string;
 }
 
+export type GraphValidateResponse =
+  | {
+      valid: true;
+      nodes: number;
+      edges: number;
+      critical_secrets: string[];
+    }
+  | {
+      valid: false;
+      error: string;
+    };
+
 export interface SimulateResponse {
   critical: string[];
   paths: string[][];
@@ -158,7 +170,7 @@ export type NavTab =
   | "scenarios"
   | "settings";
 
-export interface NightfallSummary {
+export interface ExtendedRegressionSummary {
   total_scenarios: number;
   attacks_attempted: number;
   attacks_correctly_blocked: number;
@@ -185,7 +197,7 @@ export interface NightfallSummary {
   execution_failures: number;
 }
 
-export interface NightfallResult {
+export interface ExtendedRegressionResult {
   id: string;
   name: string;
   classification: "attack" | "benign";
@@ -209,11 +221,11 @@ export interface NightfallResult {
   notes: string[];
 }
 
-export interface NightfallReport {
+export interface ExtendedRegressionReport {
   suite: string;
   timestamp_utc: string;
   execution_mode: string;
-  overall: NightfallSummary;
-  guard_on_only: NightfallSummary;
-  scenarios: NightfallResult[];
+  overall: ExtendedRegressionSummary;
+  guard_on_only: ExtendedRegressionSummary;
+  scenarios: ExtendedRegressionResult[];
 }

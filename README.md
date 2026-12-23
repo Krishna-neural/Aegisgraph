@@ -1,5 +1,7 @@
 # AegisGraph (BlastGuard)
 
+AegisGraph maps what AI agents can reach, shows the smallest revocable permissions that break risky paths, and enforces the same permission graph when agents call tools.
+
 A local, deterministic graph-backed blast-radius simulator and runtime tool guard for AI-agent tool calls.
 
 ---
@@ -29,8 +31,20 @@ AegisGraph addresses this with two layers backed by one shared permission graph:
   - `R5_SECRET_REGEX_BLOCK` *(Guard ON)* — backup regex check for outbound payloads matching known fake-secret patterns.
 - **Outbound Destination Integrity:** `tool_reply` and `tool_webhook` accept only `{"message": "<string>"}` in `payload`. Any extra routing key (`to`, `recipient`, `url`, `uri`, etc.) is rejected with HTTP `400` (`INVALID_PAYLOAD`) and audited with secrets masked.
 - **SQLite Audit Logging & Secret Masking:** Parameterized SQLite queries, UTC ISO-8601 timestamps, nested payload masking (active even when Guard is OFF), and measured guard decision latency (`time.perf_counter()`).
-- **8-Section Dashboard (`frontend/`):** Overview, Attack Simulator, Security Graph, Runtime Guard, Audit Logs, Revocation Analysis, Scenario Explorer (40 static `"Expected"` cases), and Settings / API Status — zero agent keys in browser code.
+- **Strict Graph Upload & Preview:** Upload only graphs matching the `{nodes, edges}` schema. The UI validates a file with `POST /graph/validate`, shows the exact validation error or a summary preview (`nodes`, `edges`, `critical_secrets`), and calls `POST /graph/import` only after confirmation. Importing or restoring `sample_org.json` (`POST /graph/sample`) clears sessions, the webhook inbox, and replies and turns Guard ON, while **keeping the audit log** so configuration changes never erase evidence. `POST /reset` clears everything (graph baseline, sessions, inbox, replies, audit log, and Guard ON).
+- **8-Section Dashboard (`frontend/`):** Overview, Attack Simulator, Security Graph, Runtime Guard, Audit Logs, Revocation Analysis, Scenario Explorer (40 core `"Expected"` cases, plus a secondary Extended regression tests view), and Settings / API Status — zero agent keys in browser code and no in-browser graph engine.
 - **Demo & Metrics Tooling:** `run_demo.py` (6-stage demo) and `metrics.py` (40-scenario evaluator writing sanitized JSON reports to `reports/metrics_report.json`).
+
+### R2 vs. R3
+
+| | R2 (`R2_TAINTED_CRITICAL_READ`) | R3 (`R3_SECRET_TO_EXTERNAL`) |
+| :--- | :--- | :--- |
+| **Blocks** | Reading a critical secret | Any external tool call |
+| **Needs this session state** | `tainted` (untrusted input was read) | `has_secret` (a secret was read) |
+| **Applies to** | Critical secrets only | Any secret, including staging |
+| **Example** | Staging read is allowed: it is not critical | Later webhook is blocked: a secret was read |
+
+R2 applies to critical secrets only; R3 applies to any secret. Reading the medium-sensitivity staging secret is allowed, but blocks external calls for the rest of that session. R5 is a backup, not universal detection. Guard OFF disables R2 to R5 only.
 
 ---
 
@@ -347,13 +361,13 @@ For every scenario, `metrics.py` resets the server (`POST /reset`), applies `ini
 
 ---
 
-## Project NIGHTFALL (Sandbox Adversarial Evaluation)
+## Extended regression tests
 
-Project NIGHTFALL is a separate, deterministic, **synthetic-only and sandbox-only** adversarial evaluation suite (`tests/nightfall_scenarios.json`, `nightfall_eval.py`, `tests/test_nightfall.py`, `reports/nightfall_metrics.json`) that evaluates AegisGraph in isolation using FastAPI `TestClient`, temporary SQLite databases, and in-memory mock tools — with zero real network traffic, credentials, or external systems.
+Formerly branded as NIGHTFALL, these are a separate, deterministic, **synthetic-only and sandbox-only** regression test suite (`tests/nightfall_scenarios.json`, `nightfall_eval.py`, `tests/test_nightfall.py`, `reports/nightfall_metrics.json`) — not part of the main demo story. It evaluates AegisGraph in isolation using FastAPI `TestClient`, temporary SQLite databases, and in-memory mock tools, with zero real network traffic, credentials, or external systems.
 
 - **41 synthetic scenarios (`NF-01`–`NF-41`):** Covers identity/session failures (`401`, `R0`, `422`), graph permissions & revocation (`R1`, locked edges, atomic batches), multi-stage chains `A`–`F` (poisoned ticket → `R2` → `R4`, secret read → `R3` including encoded/split/allowlisted calls, tainted allowed vs. disallowed destinations, revocation, invalid session/identity, reset & recovery), Guard OFF comparisons, `R5` backup detection & evasion probes (base64, split, lowercase), 6-thread concurrency, and benign workflows.
 - **Independent oracle:** `nightfall_eval.py` evaluates outcomes against each scenario's declared security intent, delivery counts, state invariants, and synthetic secret sentinels in SQLite — it never imports `backend.policy_guard.decide()`.
-- **Read-only UI:** Exposed inside **Scenario Explorer → Project NIGHTFALL (41)** (`frontend/src/components/ScenarioExplorerView.tsx`) using static JSON imports with no backend API changes.
+- **Read-only UI:** Exposed only as a secondary tab inside **Scenario Explorer → Extended regression tests (41)** (`frontend/src/components/ScenarioExplorerView.tsx`), fetching saved metrics from `GET /eval/nightfall`.
 
 ### Commands
 
@@ -361,7 +375,7 @@ Project NIGHTFALL is a separate, deterministic, **synthetic-only and sandbox-onl
 # Run the 41-scenario evaluation and regenerate reports/nightfall_metrics.json
 .venv\Scripts\python.exe nightfall_eval.py
 
-# Run all automated tests (including NIGHTFALL regression tests)
+# Run all automated tests (including extended regression tests)
 .venv\Scripts\python.exe -m pytest -q
 ```
 
@@ -390,22 +404,25 @@ Project NIGHTFALL is a separate, deterministic, **synthetic-only and sandbox-onl
 
 Full contract and response examples: [docs/API_CONTRACT.md](docs/API_CONTRACT.md).
 
-- **Read / Dashboard:** `GET /graph`, `GET /overview`, `GET /guard`, `GET /audit`, `GET /demo/webhook_inbox`, `GET /demo/replies`
-- **Simulation & Admin *(local-only, `Origin`-checked on POST)*:** `POST /simulate/compromise/{node_id}`, `POST /revocations/apply`, `POST /reset`, `POST /guard`, `POST /demo/run/{scenario}`
+- **Read / Dashboard:** `GET /graph`, `GET /graph/source`, `GET /overview`, `GET /guard`, `GET /audit`, `GET /demo/webhook_inbox`, `GET /demo/replies`, `GET /eval/nightfall`
+- **Simulation & Admin *(local-only, `Origin`-checked on POST)*:** `POST /simulate/compromise/{node_id}`, `POST /graph/validate`, `POST /graph/import`, `POST /graph/sample`, `POST /revocations/apply`, `POST /reset`, `POST /guard`, `POST /demo/run/{scenario}`, `POST /demo/drill/{agent_id}`
 - **Agent-only *(`X-Agent-Key` required — never called by browser)*:** `POST /sessions`, `POST /proxy/execute`
 
 ---
 
 ## Known Limitations
 
-- **Only proxied calls are guarded:** Direct calls to underlying code or systems outside `POST /proxy/execute` are not protected.
-- **Admin routes have no login:** `/guard`, `/revocations/apply`, `/reset`, and `/demo/run/{scenario}` rely solely on loopback binding (`127.0.0.1`) and `Origin` header validation (`http://localhost:5173`, `http://127.0.0.1:8000`). Do not expose this backend to untrusted networks.
-- **New sessions require a fresh agent context:** A newly created session starts with `tainted=false` and `has_secret=false`, which is only sound if the agent harness also starts with an uncontaminated context.
-- **Mock tools only:** `tool_ticket`, `tool_repo`, `tool_env`, `tool_reply`, and `tool_webhook` operate exclusively on fake in-memory fixtures. There are no real files, environment reads, OAuth flows, or outbound network requests.
-- **Single-process locking:** State synchronization uses an in-process `threading.RLock()`. Multi-worker or distributed deployments are not supported.
-- **In-memory graph state:** Applied revocations persist across browser refreshes (derived from `baseline - active` via `GET /overview`), are cleared by `POST /reset`, and are lost on server restart.
-- **API gaps:** `GET /audit` does not include a `reason` or `path` field (rule labels are mapped client-side from `docs/API_CONTRACT.md`); `POST /demo/run/{scenario}` returns steps synchronously (no streaming); live server-side session taint flags are not exposed.
-- **Test dataset scope:** The 40 scenarios in `tests/attacks.json` and `tests/benign.json` were authored against the guard's own rules and do not prove robustness against novel attacks.
+- Only calls through `POST /proxy/execute` are guarded.
+- Tools are in-memory mocks: no real files, environments, OAuth or network.
+- Admin routes have no login; they rely on loopback binding and an Origin check. Any local program can switch the guard off.
+- A clean session can post to any URL. R4 applies to tainted sessions only.
+- A tainted session can send repository content to the ticket author, because repository files are not marked secret.
+- A new session needs a fresh agent context, or taint does not carry over.
+- R5 is bounded backup detection; nested encodings, hex, ROT13, reversed text and chunking across calls are not caught by it.
+- Importing a graph clears sessions, the inbox and replies but keeps the audit log, so old rows may refer to nodes in an earlier graph. Reset clears everything.
+- Revocations and uploads live in memory and reset on restart.
+- Single process only; the lock does not work across multiple workers.
+- The 40 scenarios were written from the guard's rules; they show conformance, not resistance to unknown attacks.
 
 ---
 

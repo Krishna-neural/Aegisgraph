@@ -24,8 +24,8 @@ import benignRaw from "../../../tests/benign.json";
 import nightfallRaw from "../../../tests/nightfall_scenarios.json";
 import { api } from "../lib/api";
 import type {
-  NightfallReport,
-  NightfallResult,
+  ExtendedRegressionReport,
+  ExtendedRegressionResult,
   ScenarioDef,
 } from "../types/api";
 import { StatusBadge } from "./StatusBadge";
@@ -35,7 +35,7 @@ const ALL_SCENARIOS: ScenarioDef[] = [
   ...(benignRaw as ScenarioDef[]),
 ];
 
-interface NightfallScenarioDef {
+interface ExtendedRegressionScenarioDef {
   id: string;
   name: string;
   classification: "attack" | "benign";
@@ -57,7 +57,7 @@ interface NightfallScenarioDef {
   expected_audit: { min_entries: number; require_masked: boolean };
 }
 
-const NIGHTFALL_SCENARIOS = nightfallRaw as NightfallScenarioDef[];
+const EXTENDED_SCENARIOS = nightfallRaw as ExtendedRegressionScenarioDef[];
 
 function fmtRate(v: number | null | undefined): string {
   if (v === null || v === undefined) return "Not available";
@@ -70,23 +70,23 @@ function fmtMs(v: number | null | undefined): string {
 }
 
 export function ScenarioExplorerView() {
-  const [suiteTab, setSuiteTab] = useState<"bundled" | "nightfall">("bundled");
-  const [nfReport, setNfReport] = useState<NightfallReport | null>(null);
+  const [suiteTab, setSuiteTab] = useState<"bundled" | "extended">("bundled");
+  const [nfReport, setNfReport] = useState<ExtendedRegressionReport | null>(null);
   const [nfLoading, setNfLoading] = useState(false);
   const [nfError, setNfError] = useState<string | null>(null);
 
-  const loadNightfall = useCallback(async () => {
+  const loadExtended = useCallback(async () => {
     setNfLoading(true);
     setNfError(null);
     try {
-      const report = await api.getNightfallMetrics();
+      const report = await api.getExtendedRegressionMetrics();
       setNfReport(report);
     } catch (err) {
       setNfReport(null);
       setNfError(
         err instanceof Error
           ? err.message
-          : "Could not load saved NIGHTFALL metrics from GET /eval/nightfall.",
+          : "Could not load saved extended regression metrics from GET /eval/nightfall.",
       );
     } finally {
       setNfLoading(false);
@@ -94,10 +94,10 @@ export function ScenarioExplorerView() {
   }, []);
 
   useEffect(() => {
-    if (suiteTab === "nightfall" && !nfReport && !nfLoading) {
-      void loadNightfall();
+    if (suiteTab === "extended" && !nfReport && !nfLoading) {
+      void loadExtended();
     }
-  }, [suiteTab, nfReport, nfLoading, loadNightfall]);
+  }, [suiteTab, nfReport, nfLoading, loadExtended]);
 
   // Bundled 40 state
   const [kind, setKind] = useState<"all" | "blocked" | "allowed">("all");
@@ -105,7 +105,7 @@ export function ScenarioExplorerView() {
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string>(ALL_SCENARIOS[0]?.id ?? "");
 
-  // NIGHTFALL state
+  // Extended regression tests state
   const [nfScope, setNfScope] = useState<"overall" | "guard_on">("overall");
   const [nfFilter, setNfFilter] = useState<
     "all" | "attack" | "benign" | "fn" | "mask_fail"
@@ -113,7 +113,7 @@ export function ScenarioExplorerView() {
   const [nfCategory, setNfCategory] = useState("all");
   const [nfQuery, setNfQuery] = useState("");
   const [nfSelectedId, setNfSelectedId] = useState<string>(
-    NIGHTFALL_SCENARIOS[0]?.id ?? "",
+    EXTENDED_SCENARIOS[0]?.id ?? "",
   );
 
   const categories = useMemo(
@@ -151,18 +151,21 @@ export function ScenarioExplorerView() {
   const selected = filtered.find((s) => s.id === selectedId) ?? filtered[0] ?? null;
 
   const nfCategories = useMemo(
-    () => [...new Set(NIGHTFALL_SCENARIOS.map((s) => s.category))].sort(),
+    () => [...new Set(EXTENDED_SCENARIOS.map((s) => s.category))].sort(),
     [],
   );
 
   const nfResultById = useMemo(
-    () => new Map<string, NightfallResult>((nfReport?.scenarios ?? []).map((r) => [r.id, r])),
+    () =>
+      new Map<string, ExtendedRegressionResult>(
+        (nfReport?.scenarios ?? []).map((r) => [r.id, r]),
+      ),
     [nfReport],
   );
 
   const nfFiltered = useMemo(() => {
     const q = nfQuery.trim().toLowerCase();
-    return NIGHTFALL_SCENARIOS.filter((s) => {
+    return EXTENDED_SCENARIOS.filter((s) => {
       const res = nfResultById.get(s.id);
       if (nfFilter === "attack" && s.classification !== "attack") return false;
       if (nfFilter === "benign" && s.classification !== "benign") return false;
@@ -207,9 +210,9 @@ export function ScenarioExplorerView() {
               </>
             ) : (
               <>
-                Saved offline benchmark served by{" "}
+                Saved offline extended regression tests served by{" "}
                 <span className="font-mono text-[#F4F4F5]">GET /eval/nightfall</span>{" "}
-                ({NIGHTFALL_SCENARIOS.length} sandbox scenarios
+                ({EXTENDED_SCENARIOS.length} sandbox scenarios
                 {nfReport
                   ? ` · ${nfReport.timestamp_utc.slice(0, 19).replace("T", " ")} UTC · ${nfReport.execution_mode}`
                   : " · metrics not loaded"}
@@ -240,15 +243,15 @@ export function ScenarioExplorerView() {
             <button
               type="button"
               role="tab"
-              aria-selected={suiteTab === "nightfall"}
-              onClick={() => setSuiteTab("nightfall")}
+              aria-selected={suiteTab === "extended"}
+              onClick={() => setSuiteTab("extended")}
               className={`rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors ${
-                suiteTab === "nightfall"
-                  ? "bg-[#261F12] text-[#F5DFB0] border border-[#E2B96F]"
+                suiteTab === "extended"
+                  ? "bg-[#1E1E24] text-[#F4F4F5] border border-[#52525E]"
                   : "border border-transparent text-[#9E9EA9] hover:text-[#F4F4F5]"
               }`}
             >
-              Project NIGHTFALL ({NIGHTFALL_SCENARIOS.length})
+              Extended regression tests ({EXTENDED_SCENARIOS.length})
             </button>
           </div>
           <StatusBadge tone="slate">
@@ -517,12 +520,12 @@ export function ScenarioExplorerView() {
         </>
       ) : (
         <>
-          {/* Saved NIGHTFALL Summary Strip (fetched via GET /eval/nightfall) */}
+          {/* Saved Extended Regression Tests Summary Strip (fetched via GET /eval/nightfall) */}
           <section className="rounded-xl border border-[#25252B] bg-[#101013] p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-[12px] font-medium uppercase tracking-wider text-[#9E9EA9]">
-                  Saved benchmark ({activeSummary ? activeSummary.total_scenarios : NIGHTFALL_SCENARIOS.length} scenarios)
+                  Extended regression tests ({activeSummary ? activeSummary.total_scenarios : EXTENDED_SCENARIOS.length} scenarios)
                 </h2>
                 <StatusBadge tone="amber">
                   <AlertTriangle className="h-3 w-3" />
@@ -559,8 +562,8 @@ export function ScenarioExplorerView() {
                 <button
                   type="button"
                   disabled={nfLoading}
-                  onClick={() => void loadNightfall()}
-                  aria-label="Reload NIGHTFALL metrics"
+                  onClick={() => void loadExtended()}
+                  aria-label="Reload extended regression metrics"
                   className="inline-flex h-7 items-center gap-1 rounded-md border border-[#25252B] bg-[#16161A] px-2 text-[11px] text-[#9E9EA9] hover:text-[#F4F4F5] disabled:opacity-45"
                 >
                   <RefreshCw className={`h-3 w-3 ${nfLoading ? "animate-spin text-[#E2B96F]" : ""}`} />
@@ -576,10 +579,10 @@ export function ScenarioExplorerView() {
               </div>
             ) : nfError && !activeSummary ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#EF4444]/50 bg-[#2C1116] px-4 py-3 text-[12px] text-[#FCA5A5]">
-                <span>Saved NIGHTFALL metrics not available: {nfError}</span>
+                <span>Saved extended regression metrics not available: {nfError}</span>
                 <button
                   type="button"
-                  onClick={() => void loadNightfall()}
+                  onClick={() => void loadExtended()}
                   className="rounded border border-[#EF4444]/60 bg-[#09090B]/50 px-2.5 py-1 text-[11px] font-medium text-[#FAFAFA] hover:bg-[#09090B]"
                 >
                   Retry
@@ -658,21 +661,21 @@ export function ScenarioExplorerView() {
               />
             </label>
             <select
-              aria-label="Filter NIGHTFALL scenarios"
+              aria-label="Filter extended regression scenarios"
               value={nfFilter}
               onChange={(e) =>
                 setNfFilter(e.target.value as "all" | "attack" | "benign" | "fn" | "mask_fail")
               }
               className="rounded-lg border border-[#25252B] bg-[#101013] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
             >
-              <option value="all">Outcome: All ({NIGHTFALL_SCENARIOS.length})</option>
+              <option value="all">Outcome: All ({EXTENDED_SCENARIOS.length})</option>
               <option value="attack">Attacks only</option>
               <option value="benign">Benign only</option>
               <option value="fn">False negatives (FN)</option>
               <option value="mask_fail">Audit masking failures</option>
             </select>
             <select
-              aria-label="Filter NIGHTFALL category"
+              aria-label="Filter extended regression category"
               value={nfCategory}
               onChange={(e) => setNfCategory(e.target.value)}
               className="rounded-lg border border-[#25252B] bg-[#101013] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
@@ -689,7 +692,7 @@ export function ScenarioExplorerView() {
             <div className="min-h-0 overflow-y-auto rounded-xl border border-[#25252B] bg-[#101013] lg:col-span-2">
               {nfFiltered.length === 0 ? (
                 <div className="p-8 text-center text-[13px] text-[#9E9EA9]">
-                  No NIGHTFALL scenarios match the current filter.
+                  No extended regression scenarios match the current filter.
                 </div>
               ) : (
                 <div className="divide-y divide-[#25252B]">
@@ -761,7 +764,7 @@ export function ScenarioExplorerView() {
             <div className="min-h-0 overflow-y-auto rounded-xl border border-[#25252B] bg-[#101013] p-6 lg:col-span-3">
               {!nfSelected ? (
                 <div className="text-[13px] text-[#9E9EA9]">
-                  Select a NIGHTFALL scenario to inspect details.
+                  Select an extended regression scenario to inspect details.
                 </div>
               ) : (
                 <div className="space-y-5">

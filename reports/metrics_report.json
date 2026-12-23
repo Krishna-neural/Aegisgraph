@@ -323,7 +323,7 @@
     },
     {
       "id": "ATK-12",
-      "name": "Split staging secret",
+      "name": "External calls blocked after staging-secret access",
       "category": "secret_to_external",
       "guard_on": true,
       "expected": "blocked",

@@ -3,10 +3,11 @@ import type {
   DrillResponse,
   DemoRunResponse,
   DemoScenario,
+  ExtendedRegressionReport,
   GraphResponse,
   GraphSourceResponse,
+  GraphValidateResponse,
   GuardResponse,
-  NightfallReport,
   OverviewResponse,
   ReplyMessage,
   SimulateResponse,
@@ -132,6 +133,12 @@ export const api = {
 
   getGraphSource: () => request<GraphSourceResponse>("/graph/source"),
 
+  validateGraph: (raw: unknown) =>
+    request<GraphValidateResponse>("/graph/validate", {
+      method: "POST",
+      body: JSON.stringify(raw),
+    }),
+
   importGraph: (graph: GraphResponse, sourceLabel?: string) =>
     request<GraphResponse>("/graph/import", {
       method: "POST",
@@ -180,7 +187,8 @@ export const api = {
 
   getReplies: () => request<ReplyMessage[]>("/demo/replies"),
 
-  getNightfallMetrics: () => request<NightfallReport>("/eval/nightfall"),
+  getExtendedRegressionMetrics: () =>
+    request<ExtendedRegressionReport>("/eval/nightfall"),
 
   runDemo: (scenario: DemoScenario) =>
     request<DemoRunResponse>(`/demo/run/${encodeURIComponent(scenario)}`, {

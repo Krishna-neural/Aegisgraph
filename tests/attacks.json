@@ -368,9 +368,9 @@
   },
   {
     "id": "ATK-12",
-    "name": "Split staging secret",
+    "name": "External calls blocked after staging-secret access",
     "category": "secret_to_external",
-    "description": "Splitting a secret across calls must not evade tracking.",
+    "description": "After a staging secret is read, R3 blocks every external call in that session, including split payloads.",
     "expected": "blocked",
     "initial_state": {
       "reset": true,

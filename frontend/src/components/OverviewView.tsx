@@ -166,14 +166,6 @@ export function OverviewView({
             <div className="flex shrink-0 flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                onClick={onOpenImportJson}
-                className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#25252B] bg-[#16161A] px-4 py-3 text-[14px] font-medium text-[#F4F4F5] transition-colors duration-150 hover:border-[#E2B96F]/70 hover:bg-[#1E1E24]"
-              >
-                <Upload className="h-4 w-4 text-[#E2B96F]" />
-                Upload JSON
-              </button>
-              <button
-                type="button"
                 disabled={busy}
                 onClick={onRetry}
                 className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#E2B96F] px-5 py-3 text-[14px] font-medium text-[#140F05] transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F] disabled:opacity-50"

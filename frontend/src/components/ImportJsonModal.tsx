@@ -1,63 +1,117 @@
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
   AlertCircle,
-  AlertTriangle,
   CheckCircle2,
   FileJson,
   Loader2,
+  RotateCcw,
   Upload,
   X,
 } from "lucide-react";
-import type { GraphResponse } from "../types/api";
-import {
-  parseAndAdaptGraphJson,
-  toBackendGraphPayload,
-} from "../lib/blastmapAdapter";
-import { SAMPLE_ORG_GRAPH } from "../lib/sampleOrgGraph";
+import { api } from "../lib/api";
+import type { GraphValidateResponse } from "../types/api";
 
 interface ImportJsonModalProps {
   open: boolean;
   backendConnected: boolean;
   busy?: boolean;
   onClose: () => void;
-  onImport: (graph: GraphResponse, sourceLabel: string) => Promise<void>;
+  onActivate: (rawGraph: { nodes: unknown; edges: unknown }, sourceLabel: string) => Promise<void>;
+  onRestoreSample: () => Promise<void>;
 }
 
+/**
+ * Strict JSON upload modal following the final blueprint:
+ * choose file / paste JSON -> parse syntax -> POST /graph/validate -> preview or exact error -> POST /graph/import after confirmation.
+ * No auto-conversion, no guessed types or labels, no local browser graph engine.
+ */
 export function ImportJsonModal({
   open,
   backendConnected,
   busy = false,
   onClose,
-  onImport,
+  onActivate,
+  onRestoreSample,
 }: ImportJsonModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [rawText, setRawText] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [fileReadError, setFileReadError] = useState<string | null>(null);
+  const [syntaxError, setSyntaxError] = useState<string | null>(null);
+  const [validating, setValidating] = useState(false);
+  const [validation, setValidation] = useState<GraphValidateResponse | null>(null);
+  const [parsedPayload, setParsedPayload] = useState<{
+    nodes: unknown;
+    edges: unknown;
+  } | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const result = useMemo(() => {
-    if (!rawText.trim()) return null;
-    return parseAndAdaptGraphJson(rawText);
-  }, [rawText]);
-
-  const criticalCount = useMemo(
-    () =>
-      result?.graph
-        ? result.graph.nodes.filter(
-            (n) => n.type === "secret" && n.sensitivity === "critical",
-          ).length
-        : 0,
-    [result],
-  );
-
   if (!open) return null;
+
+  const resetValidation = () => {
+    setSyntaxError(null);
+    setValidation(null);
+    setParsedPayload(null);
+    setSubmitError(null);
+  };
+
+  const handleClear = () => {
+    setRawText("");
+    setFileName(null);
+    setFileReadError(null);
+    resetValidation();
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const validateText = async (text: string) => {
+    resetValidation();
+    const trimmed = text.trim();
+    if (!trimmed) return;
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch (err) {
+      setSyntaxError(
+        `Invalid JSON syntax: ${err instanceof Error ? err.message : "parse error"}`,
+      );
+      return;
+    }
+
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      setSyntaxError(
+        "Graph JSON must be an object with 'nodes' and 'edges' lists.",
+      );
+      return;
+    }
+
+    if (!backendConnected) {
+      setSubmitError("Backend disconnected. Start Uvicorn on 127.0.0.1:8000 to validate.");
+      return;
+    }
+
+    const obj = parsed as Record<string, unknown>;
+    setValidating(true);
+    try {
+      const res = await api.validateGraph({ nodes: obj.nodes, edges: obj.edges });
+      setValidation(res);
+      if (res.valid) {
+        setParsedPayload({ nodes: obj.nodes, edges: obj.edges });
+      }
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : "Validation request failed.",
+      );
+    } finally {
+      setValidating(false);
+    }
+  };
 
   const handleFile = async (file: File | undefined) => {
     if (!file) return;
     setFileReadError(null);
-    setSubmitError(null);
+    resetValidation();
     if (file.size > 5 * 1024 * 1024) {
       setFileReadError("File exceeds 5 MB limit.");
       return;
@@ -66,37 +120,35 @@ export function ImportJsonModal({
       const text = await file.text();
       setRawText(text);
       setFileName(file.name);
+      await validateText(text);
     } catch {
       setFileReadError(`Could not read '${file.name}'.`);
     }
   };
 
-  const handleLoadSample = () => {
-    setFileReadError(null);
-    setSubmitError(null);
-    setFileName("sample_org.json");
-    setRawText(JSON.stringify(toBackendGraphPayload(SAMPLE_ORG_GRAPH), null, 2));
-  };
-
-  const handleClear = () => {
-    setRawText("");
-    setFileName(null);
-    setFileReadError(null);
-    setSubmitError(null);
-    if (fileInputRef.current) fileInputRef.current.value = "";
-  };
-
-  const handleApplyImport = async () => {
-    const check = parseAndAdaptGraphJson(rawText);
-    if (!check.ok || !check.graph) return;
+  const handleConfirmImport = async () => {
+    if (!validation || !validation.valid || !parsedPayload) return;
     setSubmitError(null);
     try {
-      await onImport(check.graph, fileName || "uploaded.json");
+      await onActivate(parsedPayload, fileName || "uploaded.json");
       handleClear();
       onClose();
     } catch (err) {
       setSubmitError(
-        err instanceof Error ? err.message : "Failed to load uploaded JSON graph.",
+        err instanceof Error ? err.message : "Failed to import graph.",
+      );
+    }
+  };
+
+  const handleRestoreClick = async () => {
+    setSubmitError(null);
+    try {
+      await onRestoreSample();
+      handleClear();
+      onClose();
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : "Failed to restore sample_org.json.",
       );
     }
   };
@@ -120,21 +172,20 @@ export function ImportJsonModal({
                 id="import-json-title"
                 className="text-[17px] font-semibold tracking-[-0.2px] text-[#FAFAFA]"
               >
-                Upload JSON
+                Upload graph JSON
               </h2>
               <p className="mt-0.5 text-[12px] text-[#9E9EA9]">
-                Auto-converts graphs, React Flow exports, IAM/entity lists, edge lists,
-                and scenario files (<span className="font-mono text-[#D4D4D8]">attacks.json</span>,{" "}
-                <span className="font-mono text-[#D4D4D8]">benign.json</span>).
-                {backendConnected
-                  ? " Updates Overview, Graph, Revocations, and Guard live."
-                  : " Backend offline — opens in local sandbox."}
+                Strict schema only (<span className="font-mono text-[#D4D4D8]">nodes</span> and{" "}
+                <span className="font-mono text-[#D4D4D8]">edges</span>). Files are checked with{" "}
+                <span className="font-mono text-[#D4D4D8]">POST /graph/validate</span> before
+                activating via <span className="font-mono text-[#D4D4D8]">POST /graph/import</span>.
+                Never upload real credentials.
               </p>
             </div>
           </div>
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || validating}
             onClick={onClose}
             aria-label="Close upload modal"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#71717A] transition-colors hover:bg-white/[0.06] hover:text-[#FAFAFA] disabled:opacity-45"
@@ -167,10 +218,10 @@ export function ImportJsonModal({
               <Upload className="h-4 w-4 shrink-0 text-[#E2B96F]" aria-hidden="true" />
               <div className="text-[12px]">
                 <div className="font-medium text-[#FAFAFA]">
-                  {fileName ? `Loaded: ${fileName}` : "Drop any .json file here"}
+                  {fileName ? `Selected: ${fileName}` : "Drop a graph .json file here"}
                 </div>
                 <div className="text-[#71717A]">
-                  Nodes/edges, aliases, entities/IAM, edge arrays, or scenario steps
+                  Max 500 nodes / 5,000 edges · valid types: user, device, agent, token, tool, secret
                 </div>
               </div>
             </div>
@@ -185,18 +236,21 @@ export function ImportJsonModal({
               />
               <button
                 type="button"
+                disabled={validating || busy}
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#E2B96F]/[0.14] px-3 py-1.5 text-[12px] font-medium text-[#F5DFB0] ring-1 ring-inset ring-[#E2B96F]/40 transition-colors hover:bg-[#E2B96F]/[0.22]"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#E2B96F]/[0.14] px-3 py-1.5 text-[12px] font-medium text-[#F5DFB0] ring-1 ring-inset ring-[#E2B96F]/40 transition-colors hover:bg-[#E2B96F]/[0.22] disabled:opacity-45"
               >
                 <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                 Choose file
               </button>
               <button
                 type="button"
-                onClick={handleLoadSample}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-[12px] font-medium text-[#D4D4D8] transition-colors hover:bg-white/[0.07]"
+                disabled={!backendConnected || busy || validating}
+                onClick={() => void handleRestoreClick()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-[12px] font-medium text-[#D4D4D8] transition-colors hover:bg-white/[0.07] disabled:opacity-45"
               >
-                Sample org
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                sample_org.json
               </button>
             </div>
           </div>
@@ -205,132 +259,130 @@ export function ImportJsonModal({
           <div>
             <div className="mb-1.5 flex items-center justify-between">
               <label
-                htmlFor="blastmap-json-input"
+                htmlFor="graph-json-input"
                 className="text-[12px] font-medium text-[#9E9EA9]"
               >
-                JSON input (editable)
+                JSON content
               </label>
-              {rawText && (
-                <button
-                  type="button"
-                  onClick={handleClear}
-                  className="text-[11px] font-medium text-[#71717A] hover:text-[#FAFAFA]"
-                >
-                  Clear
-                </button>
-              )}
+              <div className="flex items-center gap-3">
+                {rawText && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={validating || !backendConnected}
+                      onClick={() => void validateText(rawText)}
+                      className="text-[11px] font-medium text-[#E2B96F] hover:underline disabled:opacity-45"
+                    >
+                      Validate
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleClear}
+                      className="text-[11px] font-medium text-[#71717A] hover:text-[#FAFAFA]"
+                    >
+                      Clear
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
             <textarea
-              id="blastmap-json-input"
+              id="graph-json-input"
               value={rawText}
               onChange={(e) => {
                 setRawText(e.target.value);
-                setSubmitError(null);
+                resetValidation();
                 if (!e.target.value.trim()) setFileName(null);
               }}
               spellCheck={false}
-              placeholder='Paste any graph JSON, edge list, IAM export, or scenario JSON…'
+              placeholder='{"nodes": [{"id": "agent_support", "type": "agent"}], "edges": []}'
               className="h-44 w-full rounded-lg border border-white/[0.08] bg-[#09090B] p-3 font-mono text-[12px] leading-5 text-[#F4F4F5] placeholder-[#52525E] focus:border-[#E2B96F]/70 focus:outline-none"
             />
           </div>
 
-          {/* Read or backend submit errors */}
-          {(fileReadError || submitError) && (
+          {validating && (
+            <div className="flex items-center gap-2 rounded-lg bg-white/[0.04] px-3.5 py-2.5 text-[12px] text-[#D4D4D8]">
+              <Loader2 className="h-4 w-4 animate-spin text-[#E2B96F]" />
+              Validating with POST /graph/validate…
+            </div>
+          )}
+
+          {/* Read, syntax, or request errors */}
+          {(fileReadError || syntaxError || submitError) && (
             <div
               role="alert"
               className="flex items-start gap-2 rounded-lg bg-[#EF4444]/[0.1] px-3.5 py-2.5 text-[12px] text-[#FCA5A5] ring-1 ring-inset ring-[#EF4444]/35"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#EF4444]" />
-              <span>{submitError ?? fileReadError}</span>
+              <span className="font-mono">{submitError ?? syntaxError ?? fileReadError}</span>
             </div>
           )}
 
-          {/* Validation errors */}
-          {result && !result.ok && (
+          {/* Exact backend validation error */}
+          {validation && !validation.valid && (
             <div
               role="alert"
-              className="space-y-1.5 rounded-lg bg-[#EF4444]/[0.1] px-4 py-3 text-[12px] text-[#FCA5A5] ring-1 ring-inset ring-[#EF4444]/35"
+              className="flex items-start gap-2 rounded-lg bg-[#EF4444]/[0.1] px-4 py-3 text-[12px] text-[#FCA5A5] ring-1 ring-inset ring-[#EF4444]/35"
             >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#EF4444]" />
+              <div className="space-y-1">
+                <div className="font-semibold text-[#FAFAFA]">Validation failed</div>
+                <div className="font-mono">{validation.error}</div>
+                <div className="text-[11px] text-[#FCA5A5]/80">
+                  The active graph and audit log were not changed.
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Preview after valid POST /graph/validate */}
+          {validation && validation.valid && (
+            <div className="space-y-2 rounded-lg bg-[#22C55E]/[0.08] px-4 py-3 text-[12px] text-[#86EFAC] ring-1 ring-inset ring-[#22C55E]/30">
               <div className="flex items-center gap-2 font-semibold text-[#FAFAFA]">
-                <AlertCircle className="h-4 w-4 shrink-0 text-[#EF4444]" />
-                <span>
-                  Could not convert ({result.errors.length} error
-                  {result.errors.length === 1 ? "" : "s"})
-                </span>
-              </div>
-              <ul className="ml-6 list-disc space-y-1 font-mono text-[11px]">
-                {result.errors.slice(0, 12).map((err, idx) => (
-                  <li key={idx}>{err}</li>
-                ))}
-                {result.errors.length > 12 && (
-                  <li className="text-[#9E9EA9]">
-                    …and {result.errors.length - 12} more error(s)
-                  </li>
-                )}
-              </ul>
-            </div>
-          )}
-
-          {/* Conversion summary */}
-          {result && result.ok && result.graph && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#22C55E]/[0.08] px-4 py-3 text-[12px] text-[#86EFAC] ring-1 ring-inset ring-[#22C55E]/30">
-              <div className="flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-[#22C55E]" />
-                <span>
-                  <strong className="font-semibold text-[#FAFAFA]">
-                    {result.detectedLabel}
-                  </strong>
-                  {" · "}
-                  <span className="font-mono text-[#FAFAFA]">{result.graph.nodes.length}</span> nodes,{" "}
-                  <span className="font-mono text-[#FAFAFA]">{result.graph.edges.length}</span> edges,{" "}
-                  <span className="font-mono text-[#FAFAFA]">{criticalCount}</span> critical
-                </span>
+                Valid graph — ready to activate
               </div>
-              <span className="font-mono text-[10px] uppercase tracking-wider text-[#86EFAC]">
-                {backendConnected ? "Live backend ready" : "Sandbox ready"}
-              </span>
+              <dl className="grid grid-cols-2 gap-3 pt-1 sm:grid-cols-3">
+                <div>
+                  <dt className="text-[10px] uppercase tracking-wider text-[#86EFAC]/80">
+                    Nodes
+                  </dt>
+                  <dd className="font-mono text-[15px] font-semibold text-[#FAFAFA]">
+                    {validation.nodes}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[10px] uppercase tracking-wider text-[#86EFAC]/80">
+                    Edges
+                  </dt>
+                  <dd className="font-mono text-[15px] font-semibold text-[#FAFAFA]">
+                    {validation.edges}
+                  </dd>
+                </div>
+                <div className="col-span-2 sm:col-span-1">
+                  <dt className="text-[10px] uppercase tracking-wider text-[#86EFAC]/80">
+                    Critical secrets
+                  </dt>
+                  <dd className="font-mono text-[12px] text-[#FAFAFA]">
+                    {validation.critical_secrets.length > 0
+                      ? validation.critical_secrets.join(", ")
+                      : "None"}
+                  </dd>
+                </div>
+              </dl>
             </div>
-          )}
-
-          {/* Auto-conversion / inference notices */}
-          {result && result.warnings.length > 0 && (
-            <div className="space-y-1 rounded-lg bg-[#F59E0B]/[0.08] px-4 py-3 text-[12px] text-[#FCD34D] ring-1 ring-inset ring-[#F59E0B]/25">
-              <div className="flex items-center gap-2 font-medium">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#F59E0B]" />
-                <span>Auto-conversion details</span>
-              </div>
-              <ul className="ml-5 list-disc space-y-0.5 text-[11px] text-[#FCD34D]/90">
-                {result.warnings.map((warn, idx) => (
-                  <li key={idx}>{warn}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {/* Converted Canonical Preview */}
-          {result && result.ok && result.graph && result.sourceFormat !== "aegisgraph" && (
-            <details className="rounded-lg border border-white/[0.06] bg-[#09090B]">
-              <summary className="cursor-pointer px-3.5 py-2 text-[11px] font-medium text-[#9E9EA9] hover:text-[#FAFAFA]">
-                Preview converted AegisGraph JSON
-              </summary>
-              <pre className="max-h-40 overflow-auto border-t border-white/[0.06] p-3 font-mono text-[11px] text-[#D4D4D8]">
-                {JSON.stringify(result.graph, null, 2)}
-              </pre>
-            </details>
           )}
         </div>
 
         {/* Footer */}
         <footer className="flex items-center justify-between gap-3 border-t border-white/[0.06] px-6 py-3.5">
           <span className="text-[11px] text-[#71717A]">
-            {backendConnected
-              ? "Replaces in-memory backend graph & clears old sessions/audit (sample_org.json on disk stays untouched)."
-              : "Backend offline — loads into browser sandbox only."}
+            Activating clears sessions, inbox, and replies, keeps the audit log, and turns Guard ON.
           </span>
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || validating}
               onClick={onClose}
               className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-3.5 py-1.5 text-[12px] font-medium text-[#D4D4D8] transition-colors hover:bg-white/[0.07] disabled:opacity-45"
             >
@@ -338,12 +390,12 @@ export function ImportJsonModal({
             </button>
             <button
               type="button"
-              disabled={!result || !result.ok || busy}
-              onClick={() => void handleApplyImport()}
+              disabled={!validation || !validation.valid || !backendConnected || busy || validating}
+              onClick={() => void handleConfirmImport()}
               className="inline-flex items-center gap-1.5 rounded-lg bg-[#E2B96F] px-4 py-1.5 text-[12px] font-semibold text-[#140F05] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {backendConnected ? "Load into AegisGraph" : "Open in local sandbox"}
+              Activate graph
             </button>
           </div>
         </footer>

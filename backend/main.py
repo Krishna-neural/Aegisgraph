@@ -465,10 +465,31 @@ def create_app(
             app_state.graph_engine = engine
             app_state.guard.clear_sessions()
             app_state.tools.clear()
-            app_state.audit_log.clear()
             app_state.guard.set_guard(True)
             app_state.graph_source = {"mode": "uploaded", "label": clean_label}
             return engine.serialize()
+
+    @application.post("/graph/validate", dependencies=[Depends(verify_local_origin)])
+    def validate_graph(body: dict[str, Any]) -> dict[str, Any]:
+        """Check an uploaded map without activating it."""
+        nodes_val, edges_val = body.get("nodes"), body.get("edges")
+        if (isinstance(nodes_val, list) and len(nodes_val) > 500) or (
+            isinstance(edges_val, list) and len(edges_val) > 5000
+        ):
+            raise HTTPException(status_code=400, detail="Map is too large")
+        try:
+            engine = GraphEngine.from_raw({"nodes": nodes_val, "edges": edges_val})
+        except ValueError as exc:
+            return {"valid": False, "error": str(exc)}
+        g = engine.graph
+        return {
+            "valid": True,
+            "nodes": g.number_of_nodes(),
+            "edges": g.number_of_edges(),
+            "critical_secrets": sorted(
+                n for n, d in g.nodes(data=True) if d.get("sensitivity") == "critical"
+            ),
+        }
 
     @application.post("/graph/sample", dependencies=[Depends(verify_local_origin)])
     def restore_sample(request: Request) -> dict[str, Any]:
@@ -478,7 +499,6 @@ def create_app(
             app_state.graph_engine = GraphEngine.from_file(resolved_graph_path)
             app_state.guard.clear_sessions()
             app_state.tools.clear()
-            app_state.audit_log.clear()
             app_state.guard.set_guard(True)
             app_state.graph_source = {
                 "mode": "default",
