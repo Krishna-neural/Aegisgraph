@@ -238,3 +238,19 @@ def test_sample_graph_nodes_revocation_and_reset(tmp_path: Path) -> None:
         assert c.post("/reset").status_code == 200
         assert c.get("/graph/reach/tok_dev").json() == tok
         assert c.get("/graph/reach/res_prod_db").json() == prod
+
+
+def test_sample_graph_core_path_edges_and_depths(tmp_path: Path) -> None:
+    """Explicitly verify agent_support -> tok_dev -> tool_env -> res_prod_db edges and depths."""
+    with _client(tmp_path) as c:
+        sup = c.get("/graph/reach/agent_support").json()
+        _assert_contract_invariants(sup)
+        depths = {n["id"]: n["depth"] for n in sup["downstream"]["nodes"]}
+        assert depths["tok_dev"] == 1
+        assert depths["tool_env"] == 2
+        assert depths["res_prod_db"] == 3
+        edge_pairs = {(e["source"], e["target"]) for e in sup["downstream"]["edges"]}
+        assert ("agent_support", "tok_dev") in edge_pairs
+        assert ("tok_dev", "tool_env") in edge_pairs
+        assert ("tool_env", "res_prod_db") in edge_pairs
+        assert sup["critical_downstream"] == ["res_prod_db"]
