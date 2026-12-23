@@ -167,4 +167,112 @@ export function LayoutShell({
         <div className="px-3 pt-3 lg:border-t lg:border-white/[0.06] lg:px-4">
           <div className="hidden items-center gap-2 text-[11px] text-[#71717A] lg:flex">
             <span
-              className={`h-1.5 w-1.5 shrink
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                connectionState === "connected"
+                  ? "bg-[#22C55E]"
+                  : connectionState === "connecting"
+                    ? "bg-[#9E9EA9]"
+                    : "bg-[#EF4444]"
+              }`}
+              aria-hidden="true"
+            />
+            <span className="truncate font-mono">127.0.0.1:8000</span>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onRefresh}
+            aria-label="Refresh backend state"
+            className="mx-auto flex h-9 w-9 items-center justify-center rounded-lg text-[#71717A] transition-colors hover:bg-white/[0.05] hover:text-[#F4F4F5] disabled:opacity-45 lg:hidden"
+          >
+            <RefreshCw className={`h-4 w-4 ${busy ? "animate-spin text-[#E2B96F]" : ""}`} />
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Column */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        {/* Minimal Hairline Top Header */}
+        <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-white/[0.06] bg-[#0C0C0F] px-5 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2 text-[13px]">
+            <button
+              type="button"
+              onClick={() => onSelectTab("overview")}
+              className="text-[#71717A] transition-colors hover:text-[#F4F4F5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F]"
+            >
+              AegisGraph
+            </button>
+            <span className="text-[#3F3F46]" aria-hidden="true">
+              /
+            </span>
+            <h1 className="truncate font-medium text-[#FAFAFA]">
+              {activeMeta.label}
+            </h1>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-4 text-[12px]">
+            {/* Connection dot + label (never shows Connected before a real request succeeds) */}
+            <span className="inline-flex items-center gap-1.5 text-[#D4D4D8]">
+              {connectionState === "connecting" ? (
+                <>
+                  <Loader2 className="h-3 w-3 animate-spin text-[#71717A]" aria-hidden="true" />
+                  <span className="text-[#9E9EA9]">Connecting</span>
+                </>
+              ) : connectionState === "connected" ? (
+                <>
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E]" aria-hidden="true" />
+                  <span>Connected</span>
+                </>
+              ) : (
+                <>
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#EF4444]" aria-hidden="true" />
+                  <span className="text-[#FCA5A5]">Disconnected</span>
+                </>
+              )}
+            </span>
+
+            <span className="h-3.5 w-px bg-white/[0.08]" aria-hidden="true" />
+
+            {/* Guard state indicator */}
+            <span className="inline-flex items-center gap-1.5">
+              {connectionState !== "connected" || guardOn === null ? (
+                <>
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#52525E]" aria-hidden="true" />
+                  <span className="text-[#71717A]">Guard N/A</span>
+                </>
+              ) : guardOn ? (
+                <>
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E]" aria-hidden="true" />
+                  <span className="text-[#D4D4D8]">Guard ON</span>
+                </>
+              ) : (
+                <>
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B]" aria-hidden="true" />
+                  <span className="text-[#FCD34D]">Guard OFF</span>
+                </>
+              )}
+            </span>
+
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onRefresh}
+              className="hidden items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[12px] font-medium text-[#D4D4D8] transition-colors hover:bg-white/[0.07] hover:text-[#FAFAFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F] disabled:opacity-45 sm:inline-flex"
+            >
+              <RefreshCw
+                className={`h-3 w-3 ${busy ? "animate-spin text-[#E2B96F]" : "text-[#71717A]"}`}
+                aria-hidden="true"
+              />
+              Refresh
+            </button>
+          </div>
+        </header>
+
+        {/* Scrollable Workspace Content */}
+        <main className="min-h-0 flex-1 overflow-y-auto bg-[#09090B]">
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}

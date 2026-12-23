@@ -344,6 +344,11 @@ def create_app(
     application.state.audit_log = audit_log
     application.state.lock = state_lock
     application.state.nightfall_report_path = resolved_nightfall_path
+    application.state.default_graph_label = resolved_graph_path.name
+    application.state.graph_source = {
+        "mode": "default",
+        "label": resolved_graph_path.name,
+    }
 
     def require_agent(
         x_agent_key: str | None = Header(default=None, alias="X-Agent-Key"),
@@ -428,13 +433,30 @@ def create_app(
             app_state.guard.set_guard(True)
             return restored_graph
 
+    @application.get("/graph/source")
+    def get_graph_source(request: Request) -> dict[str, str]:
+        """Return whether the active backend graph is default or uploaded."""
+        app_state = request.app.state
+        with app_state.lock:
+            return dict(app_state.graph_source)
+
     @application.post("/graph/import", dependencies=[Depends(verify_local_origin)])
     def import_graph(body: dict[str, Any], request: Request) -> dict[str, Any]:
         """Make an uploaded map the one BOTH the simulator and the guard use."""
-        if len(body.get("nodes") or []) > 500 or len(body.get("edges") or []) > 5000:
+        nodes_val = body.get("nodes")
+        edges_val = body.get("edges")
+        if (isinstance(nodes_val, list) and len(nodes_val) > 500) or (
+            isinstance(edges_val, list) and len(edges_val) > 5000
+        ):
             raise HTTPException(status_code=400, detail="Map is too large")
+        raw_label = body.get("source_label")
+        clean_label = (
+            Path(raw_label.strip()).name[:120]
+            if isinstance(raw_label, str) and raw_label.strip()
+            else "uploaded.json"
+        ) or "uploaded.json"
         try:
-            engine = GraphEngine.from_raw(body)
+            engine = GraphEngine.from_raw({"nodes": nodes_val, "edges": edges_val})
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         engine.imported = True
@@ -445,6 +467,7 @@ def create_app(
             app_state.tools.clear()
             app_state.audit_log.clear()
             app_state.guard.set_guard(True)
+            app_state.graph_source = {"mode": "uploaded", "label": clean_label}
             return engine.serialize()
 
     @application.post("/graph/sample", dependencies=[Depends(verify_local_origin)])
@@ -457,6 +480,10 @@ def create_app(
             app_state.tools.clear()
             app_state.audit_log.clear()
             app_state.guard.set_guard(True)
+            app_state.graph_source = {
+                "mode": "default",
+                "label": app_state.default_graph_label,
+            }
             return app_state.graph_engine.serialize()
 
     @application.post("/demo/drill/{agent_id}", dependencies=[Depends(verify_local_origin)])

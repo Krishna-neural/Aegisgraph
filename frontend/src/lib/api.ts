@@ -4,6 +4,7 @@ import type {
   DemoRunResponse,
   DemoScenario,
   GraphResponse,
+  GraphSourceResponse,
   GuardResponse,
   NightfallReport,
   OverviewResponse,
@@ -129,8 +130,17 @@ async function probe(endpoint: string): Promise<EndpointProbeResult> {
 export const api = {
   getGraph: () => request<GraphResponse>("/graph"),
 
-  importGraph: (graph: GraphResponse) =>
-    request<GraphResponse>("/graph/import", { method: "POST", body: JSON.stringify(graph) }),
+  getGraphSource: () => request<GraphSourceResponse>("/graph/source"),
+
+  importGraph: (graph: GraphResponse, sourceLabel?: string) =>
+    request<GraphResponse>("/graph/import", {
+      method: "POST",
+      body: JSON.stringify({
+        nodes: graph.nodes,
+        edges: graph.edges,
+        ...(sourceLabel ? { source_label: sourceLabel } : {}),
+      }),
+    }),
 
   restoreSample: () => request<GraphResponse>("/graph/sample", { method: "POST" }),
 
@@ -180,6 +190,7 @@ export const api = {
   probeReadEndpoints: () =>
     Promise.all([
       probe("/graph"),
+      probe("/graph/source"),
       probe("/overview"),
       probe("/guard"),
       probe("/audit"),

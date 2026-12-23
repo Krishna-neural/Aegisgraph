@@ -887,3 +887,54 @@ def test_get_nightfall_metrics_endpoint(tmp_path: Path) -> None:
     with TestClient(list_app) as list_client:
         non_obj = list_client.get("/eval/nightfall")
         assert non_obj.status_code == 500
+
+
+def test_import_graph_source_and_restore_sample(tmp_path: Path) -> None:
+    client, _ = _make_app_client(tmp_path)
+    custom = {
+        "nodes": [
+            {"id": "bot_x", "label": "Bot X", "type": "agent"},
+            {"id": "mail_x", "label": "Inbox", "type": "tool", "untrusted_input": True},
+            {"id": "vault_x", "label": "Vault", "type": "tool"},
+            {"id": "sec_x", "label": "PROD_API_KEY", "type": "secret", "sensitivity": "critical"},
+        ],
+        "edges": [
+            {"source": "bot_x", "target": "mail_x", "revocable": True},
+            {"source": "bot_x", "target": "vault_x", "revocable": True},
+            {"source": "vault_x", "target": "sec_x", "revocable": False},
+        ],
+        "source_label": "custom_org.json",
+    }
+    with client:
+        assert client.get("/graph/source").json() == {
+            "mode": "default",
+            "label": "sample_org.json",
+        }
+        # Non-list nodes returns 400 cleanly (never 500).
+        bad = client.post("/graph/import", json={"nodes": 123, "edges": []})
+        assert bad.status_code == 400
+        assert client.get("/graph/source").json()["mode"] == "default"
+
+        imported = client.post("/graph/import", json=custom)
+        assert imported.status_code == 200
+        assert client.get("/graph/source").json() == {
+            "mode": "uploaded",
+            "label": "custom_org.json",
+        }
+        assert client.get("/overview").json()["critical"] == ["sec_x"]
+
+        # Revoke + /reset restores the uploaded baseline, not sample_org.json.
+        assert client.post("/revocations/apply", json={"edges": [["bot_x", "vault_x"]]}).status_code == 200
+        assert client.get("/overview").json()["critical_count"] == 0
+        assert client.post("/reset").status_code == 200
+        assert client.get("/overview").json()["critical"] == ["sec_x"]
+        assert client.get("/graph/source").json()["mode"] == "uploaded"
+
+        # /graph/sample brings back sample_org.json.
+        restored = client.post("/graph/sample")
+        assert restored.status_code == 200
+        assert len(restored.json()["nodes"]) == 18
+        assert client.get("/graph/source").json() == {
+            "mode": "default",
+            "label": "sample_org.json",
+        }

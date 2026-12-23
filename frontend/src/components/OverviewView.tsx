@@ -18,11 +18,13 @@ import {
   GitBranch,
   Loader2,
   RefreshCw,
+  RotateCcw,
   Scissors,
   Shield,
   ShieldAlert,
   ShieldCheck,
   ShieldOff,
+  Upload,
   Wifi,
   WifiOff,
 } from "lucide-react";
@@ -32,6 +34,7 @@ import type {
   AuditEntry,
   ConnectionState,
   GraphResponse,
+  GraphSourceResponse,
   NavTab,
   OverviewResponse,
 } from "../types/api";
@@ -43,12 +46,15 @@ interface OverviewViewProps {
   lastRefresh: string | null;
   guardOn: boolean | null;
   graph: GraphResponse | null;
+  graphSource: GraphSourceResponse | null;
   overview: OverviewResponse | null;
   audit: AuditEntry[];
   busy: boolean;
   onRetry: () => void;
   onNavigate: (tab: NavTab) => void;
   onOpenAuditEntry: (entry: AuditEntry) => void;
+  onOpenImportJson: () => void;
+  onRestoreDefaultGraph: () => void;
 }
 
 export function OverviewView({
@@ -57,12 +63,15 @@ export function OverviewView({
   lastRefresh,
   guardOn,
   graph,
+  graphSource,
   overview,
   audit,
   busy,
   onRetry,
   onNavigate,
   onOpenAuditEntry,
+  onOpenImportJson,
+  onRestoreDefaultGraph,
 }: OverviewViewProps) {
   const connected = connectionState === "connected";
   const criticalCount = overview?.critical_count ?? 0;
@@ -154,15 +163,25 @@ export function OverviewView({
                 <p className="font-mono text-[12px] text-[#FCA5A5]">{error}</p>
               )}
             </div>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onRetry}
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#E2B96F] px-5 py-3 text-[14px] font-medium text-[#140F05] transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F] disabled:opacity-50"
-            >
-              <RefreshCw className={`h-4 w-4 ${busy ? "animate-spin" : ""}`} />
-              Reconnect
-            </button>
+            <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onOpenImportJson}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#25252B] bg-[#16161A] px-4 py-3 text-[14px] font-medium text-[#F4F4F5] transition-colors duration-150 hover:border-[#E2B96F]/70 hover:bg-[#1E1E24]"
+              >
+                <Upload className="h-4 w-4 text-[#E2B96F]" />
+                Upload JSON
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onRetry}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#E2B96F] px-5 py-3 text-[14px] font-medium text-[#140F05] transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F] disabled:opacity-50"
+              >
+                <RefreshCw className={`h-4 w-4 ${busy ? "animate-spin" : ""}`} />
+                Reconnect
+              </button>
+            </div>
           </>
         ) : criticalCount > 0 ? (
           <>
@@ -176,6 +195,24 @@ export function OverviewView({
                   <Clock className="h-3.5 w-3.5" />
                   Last refresh: {lastRefresh ? formatDateTime(lastRefresh) : "Not available"}
                 </span>
+                {graphSource && (
+                  <StatusBadge tone={graphSource.mode === "uploaded" ? "gold" : "slate"}>
+                    {graphSource.mode === "uploaded"
+                      ? `Uploaded: ${graphSource.label}`
+                      : `Graph: ${graphSource.label}`}
+                  </StatusBadge>
+                )}
+                {graphSource?.mode === "uploaded" && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={onRestoreDefaultGraph}
+                    className="inline-flex items-center gap-1 text-[12px] font-medium text-[#E2B96F] hover:underline disabled:opacity-45"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Restore default
+                  </button>
+                )}
               </div>
               <h1
                 id="overview-hero-heading"
@@ -184,7 +221,9 @@ export function OverviewView({
                 Across <span className="font-mono text-[#E2B96F]">{overview?.sources.length ?? 0}</span>{" "}
                 starting nodes, paths still reach{" "}
                 <span className="font-mono text-[#FCA5A5]">
-                  {overview?.critical.map((id) => graph?.nodes.find((n) => n.id === id)?.label ?? id).join(" and ")}
+                  {overview?.critical
+                    .map((id) => graph?.nodes.find((n) => n.id === id)?.label ?? id)
+                    .join(" & ")}
                 </span>
                 .
               </h1>
@@ -239,6 +278,14 @@ export function OverviewView({
             <div className="flex shrink-0 flex-wrap items-center gap-2.5">
               <button
                 type="button"
+                onClick={onOpenImportJson}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#25252B] bg-[#16161A] px-4 py-3 text-[14px] font-medium text-[#F4F4F5] transition-colors duration-150 hover:border-[#E2B96F]/70 hover:bg-[#1E1E24] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F]"
+              >
+                <Upload className="h-4 w-4 text-[#E2B96F]" />
+                Upload JSON
+              </button>
+              <button
+                type="button"
                 onClick={() => onNavigate("revocation")}
                 className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#E2B96F] px-5 py-3 text-[14px] font-medium text-[#140F05] transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F]"
               >
@@ -267,6 +314,24 @@ export function OverviewView({
                   <Clock className="h-3.5 w-3.5" />
                   Last refresh: {lastRefresh ? formatDateTime(lastRefresh) : "Not available"}
                 </span>
+                {graphSource && (
+                  <StatusBadge tone={graphSource.mode === "uploaded" ? "gold" : "slate"}>
+                    {graphSource.mode === "uploaded"
+                      ? `Uploaded: ${graphSource.label}`
+                      : `Graph: ${graphSource.label}`}
+                  </StatusBadge>
+                )}
+                {graphSource?.mode === "uploaded" && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={onRestoreDefaultGraph}
+                    className="inline-flex items-center gap-1 text-[12px] font-medium text-[#E2B96F] hover:underline disabled:opacity-45"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Restore default
+                  </button>
+                )}
               </div>
               <h1
                 id="overview-hero-heading"
@@ -283,14 +348,24 @@ export function OverviewView({
                 {guardOn ? "Runtime Guard is active." : "Runtime Guard is OFF (R0/R1 remain active)."}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigate("simulator")}
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#E2B96F] px-5 py-3 text-[14px] font-medium text-[#140F05] transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F]"
-            >
-              <FlaskConical className="h-4 w-4" />
-              Run attack demo
-            </button>
+            <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onOpenImportJson}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#25252B] bg-[#16161A] px-4 py-3 text-[14px] font-medium text-[#F4F4F5] transition-colors duration-150 hover:border-[#E2B96F]/70 hover:bg-[#1E1E24]"
+              >
+                <Upload className="h-4 w-4 text-[#E2B96F]" />
+                Upload JSON
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate("simulator")}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#E2B96F] px-5 py-3 text-[14px] font-medium text-[#140F05] transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F]"
+              >
+                <FlaskConical className="h-4 w-4" />
+                Run attack demo
+              </button>
+            </div>
           </>
         )}
       </section>

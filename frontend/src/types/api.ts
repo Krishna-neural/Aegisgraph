@@ -21,6 +21,11 @@ export interface GraphResponse {
   edges: GraphEdge[];
 }
 
+export interface GraphSourceResponse {
+  mode: "default" | "uploaded";
+  label: string;
+}
+
 export interface SimulateResponse {
   critical: string[];
   paths: string[][];

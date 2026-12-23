@@ -1038,7 +1038,8 @@ Additional metadata fields (such as `name`, `category`, `description`, `initial_
 
 ## Uploaded maps and drills (local-only, `Origin`-checked)
 
-- `POST /graph/import`: body is the graph JSON. It replaces the map used by **both** the simulator and the guard, clears sessions, audit log and inbox, and turns the guard on. `400` on an invalid map (the old one is kept). Held in memory only.
+- `GET /graph/source`: returns `{"mode": "default" | "uploaded", "label": "<filename>"}` (read-only).
+- `POST /graph/import`: body is the graph JSON (accepts optional `source_label` string). It replaces the map used by **both** the simulator and the guard (max `500` nodes / `5000` edges), clears sessions, audit log and inbox, and turns the guard on. `400` on an invalid map (the old one is kept). Held in memory only.
 - `POST /graph/sample`: restores the startup map.
 - `POST /demo/drill/{agent_id}`: the agent reads an `untrusted_input` tool, then tries each reachable secret and external tool through the real proxy. Tools that exist only in an uploaded map are simulated.
 - `POST /simulate/compromise/{node_id}` may include `also_affected`: others who lose critical access if the cut is applied.
