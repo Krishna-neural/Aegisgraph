@@ -8,10 +8,12 @@ import {
   Scissors,
   ShieldAlert,
 } from "lucide-react";
+import { api } from "../lib/api";
 import type {
   ConnectionState,
   GraphResponse,
   OverviewResponse,
+  RemediationResponse,
   SimulateResponse,
 } from "../types/api";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -43,6 +45,26 @@ export function RevocationAnalysisView({
   const connected = connectionState === "connected";
   const [selectedStart, setSelectedStart] = useState<string>("org");
   const [pendingEdges, setPendingEdges] = useState<[string, string][] | null>(null);
+  const [remediation, setRemediation] = useState<RemediationResponse | null>(null);
+
+  useEffect(() => {
+    if (!connected) {
+      setRemediation(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .getRemediation()
+      .then((res) => {
+        if (!cancelled) setRemediation(res);
+      })
+      .catch(() => {
+        if (!cancelled) setRemediation(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [connected, graph]);
 
   useEffect(() => {
     if (selectedStart !== "org" && graph && !graph.nodes.some((n) => n.id === selectedStart)) {
@@ -221,6 +243,103 @@ export function RevocationAnalysisView({
               )}
             </div>
           </section>
+
+          {/* All Edges Table */}
+          {remediation && (
+            <section className="rounded-xl border border-[#25252B] bg-[#101013] p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#25252B] pb-4">
+                <div>
+                  <h2 className="text-[16px] font-semibold text-[#F4F4F5]">
+                    Engineering remediation findings
+                  </h2>
+                  <p className="mt-0.5 font-mono text-[12px] text-[#9E9EA9]">
+                    {remediation.graph_label} ({remediation.graph_hash.slice(0, 8)}) ·{" "}
+                    {remediation.agents_examined} agents ·{" "}
+                    {remediation.critical_resources_examined} critical secrets ·{" "}
+                    {remediation.revocable_paths_count} revocable ·{" "}
+                    {remediation.unfixable_paths_count} non-revocable
+                  </p>
+                </div>
+                <StatusBadge
+                  tone={remediation.unfixable_paths_count > 0 ? "amber" : "emerald"}
+                >
+                  {remediation.unfixable_paths_count > 0
+                    ? `${remediation.unfixable_paths_count} unfixable path${remediation.unfixable_paths_count === 1 ? "" : "s"}`
+                    : "All paths revocable"}
+                </StatusBadge>
+              </div>
+
+              {remediation.unfixable_paths.length > 0 && (
+                <div className="mt-4 space-y-3">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-[#FCD34D]">
+                    Non-revocable paths (cannot be cut automatically)
+                  </div>
+                  {remediation.unfixable_paths.map((item, idx) => (
+                    <div
+                      key={`${item.agent}-${item.target}-${idx}`}
+                      className="rounded-lg border border-[#F59E0B]/40 bg-[#2B1F0B]/70 p-4 text-[12px]"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[#FAFAFA]">
+                          {item.path.map((hop, hi) => (
+                            <span key={`${hop}-${hi}`} className="inline-flex items-center gap-1.5">
+                              <span>{hop}</span>
+                              {hi < item.path.length - 1 && (
+                                <ArrowRight className="h-3 w-3 text-[#F59E0B]" />
+                              )}
+                            </span>
+                          ))}
+                        </div>
+                        <StatusBadge tone="amber">{item.status}</StatusBadge>
+                      </div>
+                      <p className="mt-2 text-[#FCD34D]">{item.reason}</p>
+                      <p className="mt-1 text-[#E4E4E7]">{item.recommendation}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {remediation.applied_or_verified_cuts.length > 0 && (
+                <div className="mt-4 space-y-2">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-[#86EFAC]">
+                    Applied / verified revocations
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {remediation.applied_or_verified_cuts.map((c) => (
+                      <StatusBadge
+                        key={`${c.source}->${c.target}`}
+                        tone={c.status === "VERIFIED" ? "emerald" : "gold"}
+                      >
+                        {c.status}: {c.source} → {c.target}
+                      </StatusBadge>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {remediation.engineering_recommendations.length > 0 && (
+                <div className="mt-4 space-y-2">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-[#9E9EA9]">
+                    Structural engineering recommendations ({remediation.engineering_recommendations.length})
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+                    {remediation.engineering_recommendations.map((rec, idx) => (
+                      <div
+                        key={`${rec.category}-${idx}`}
+                        className="rounded-lg border border-[#25252B] bg-[#16161A] p-3.5 text-[12px]"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="font-medium text-[#F4F4F5]">{rec.title}</span>
+                          <StatusBadge tone="slate">{rec.status}</StatusBadge>
+                        </div>
+                        <p className="mt-1.5 text-[#9E9EA9]">{rec.evidence}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
 
           {/* All Edges Table */}
           <section className="overflow-hidden rounded-xl border border-[#25252B] bg-[#101013]">

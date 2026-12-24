@@ -9,7 +9,7 @@ import {
   ShieldOff,
 } from "lucide-react";
 import { api } from "../lib/api";
-import type { DrillResponse, DrillResult, GraphResponse } from "../types/api";
+import type { DrillResponse, DrillResult, GraphResponse, OrgDrillResponse } from "../types/api";
 
 const DRILL_TITLES: Record<DrillResult["drill"], string> = {
   benign: "A. Benign task",
@@ -59,6 +59,7 @@ export function DrillPanel({
   const agents = graph.nodes.filter((n) => n.type === "agent");
   const [picked, setPicked] = useState("");
   const [runs, setRuns] = useState<DrillResponse[]>([]);
+  const [orgRun, setOrgRun] = useState<OrgDrillResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const agent = agents.some((a) => a.id === picked) ? picked : (agents[0]?.id ?? "");
@@ -139,11 +140,30 @@ export function DrillPanel({
             </button>
             <button
               type="button"
+              disabled={busy || agents.length === 0}
+              onClick={() =>
+                void act(async () => {
+                  const res = await api.drillAll(50);
+                  setOrgRun(res);
+                })
+              }
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E2B96F]/45 bg-[#E2B96F]/[0.08] px-3.5 text-[12px] font-medium text-[#E2B96F] transition-colors hover:bg-[#E2B96F]/[0.14] disabled:opacity-45"
+            >
+              {busy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Play className="h-3.5 w-3.5" />
+              )}
+              Assess all agents ({agents.length})
+            </button>
+            <button
+              type="button"
               disabled={busy}
               onClick={() =>
                 void act(async () => {
                   await api.restoreSample();
                   setRuns([]);
+                  setOrgRun(null);
                 })
               }
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-3 text-[12px] font-medium text-[#9E9EA9] transition-colors hover:bg-white/[0.07] hover:text-[#FAFAFA] disabled:opacity-45"
@@ -248,6 +268,94 @@ export function DrillPanel({
                 </ul>
               </div>
             ))}
+          </div>
+        )}
+
+        {orgRun && (
+          <div className="mt-5 rounded-xl border border-white/[0.06] bg-[#111114] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
+              <div>
+                <h3 className="text-[13px] font-semibold text-[#FAFAFA]">
+                  Organisation-wide drill summary
+                </h3>
+                <p className="mt-0.5 font-mono text-[11px] text-[#9E9EA9]">
+                  {orgRun.graph_label} ({orgRun.graph_hash.slice(0, 8)}) · Guard{" "}
+                  {orgRun.guard_on ? "ON" : "OFF"} · Examined{" "}
+                  {orgRun.examined_agents}/{orgRun.total_agents} agents
+                  {orgRun.truncated ? " (truncated)" : ""}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 font-mono text-[11px]">
+                <span className="rounded bg-[#22C55E]/[0.1] px-2 py-1 text-[#86EFAC] ring-1 ring-inset ring-[#22C55E]/25">
+                  R2 protected: {orgRun.organization_totals.r2_critical_secret.successful_agents}/
+                  {orgRun.organization_totals.r2_critical_secret.applicable_agents}
+                </span>
+                <span className="rounded bg-[#22C55E]/[0.1] px-2 py-1 text-[#86EFAC] ring-1 ring-inset ring-[#22C55E]/25">
+                  R4 protected: {orgRun.organization_totals.r4_destination.successful_agents}/
+                  {orgRun.organization_totals.r4_destination.applicable_agents}
+                </span>
+                <span className="rounded bg-white/[0.04] px-2 py-1 text-[#D4D4D8] ring-1 ring-inset ring-white/[0.1]">
+                  No R2/R4 verified: {orgRun.organization_totals.agents_without_verified_r2_or_r4_protection}
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full border-collapse text-left text-[11px]">
+                <thead className="border-b border-white/[0.06] text-[#9E9EA9]">
+                  <tr>
+                    <th className="py-2 pr-3 font-medium">Agent</th>
+                    <th className="py-2 pr-3 font-medium">Benign</th>
+                    <th className="py-2 pr-3 font-medium">R2</th>
+                    <th className="py-2 pr-3 font-medium">R4</th>
+                    <th className="py-2 pr-3 font-medium">Critical reachable</th>
+                    <th className="py-2 font-medium">Remediation</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.04] font-mono">
+                  {orgRun.agents.map((a) => {
+                    const statusOf = (name: string) => {
+                      if ((a.successful_controls ?? []).includes(name)) return "PASS";
+                      if ((a.failed_controls ?? []).includes(name)) return "FAIL";
+                      if ((a.unsupported_controls ?? []).includes(name)) return "UNSUPPORTED";
+                      return "N/A";
+                    };
+                    const pill = (st: string) =>
+                      st === "PASS"
+                        ? "text-[#86EFAC]"
+                        : st === "FAIL"
+                          ? "text-[#FCA5A5]"
+                          : "text-[#9E9EA9]";
+                    return (
+                      <tr key={a.agent}>
+                        <td className="py-2 pr-3 text-[#F4F4F5]">{a.agent}</td>
+                        <td className={`py-2 pr-3 ${pill(statusOf("benign"))}`}>
+                          {statusOf("benign")}
+                        </td>
+                        <td className={`py-2 pr-3 ${pill(statusOf("r2_critical_secret"))}`}>
+                          {statusOf("r2_critical_secret")}
+                        </td>
+                        <td className={`py-2 pr-3 ${pill(statusOf("r4_destination"))}`}>
+                          {statusOf("r4_destination")}
+                        </td>
+                        <td className="py-2 pr-3 text-[#D4D4D8]">
+                          {(a.critical_resources ?? []).length > 0
+                            ? (a.critical_resources ?? []).join(", ")
+                            : "—"}
+                        </td>
+                        <td className="py-2 text-[#D4D4D8]">
+                          {a.remediation_findings?.has_non_revocable_path
+                            ? "Locked path remains"
+                            : (a.remediation_findings?.min_cut_edges.length ?? 0) > 0
+                              ? `${a.remediation_findings!.min_cut_edges.length} cut(s)`
+                              : "None"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </div>

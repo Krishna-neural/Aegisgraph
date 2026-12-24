@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from collections import deque
 from collections.abc import Iterable, Sequence
@@ -13,6 +14,9 @@ import networkx as nx
 
 VALID_NODE_TYPES: frozenset[str] = frozenset(
     {"user", "device", "agent", "token", "tool", "secret"}
+)
+VALID_SENSITIVITIES: frozenset[str] = frozenset(
+    {"critical", "high", "medium", "low"}
 )
 EXPOSURE_SOURCE_TYPES: frozenset[str] = frozenset({"agent", "user", "device"})
 
@@ -77,9 +81,13 @@ def build_graph(raw: Any) -> nx.DiGraph:
 
         if "sensitivity" in node:
             sensitivity = node["sensitivity"]
-            if not isinstance(sensitivity, str) or not sensitivity.strip():
+            if (
+                not isinstance(sensitivity, str)
+                or sensitivity not in VALID_SENSITIVITIES
+            ):
                 raise ValueError(
-                    f"node '{node_id}': 'sensitivity' must be a non-empty string"
+                    f"node '{node_id}': invalid 'sensitivity' value {sensitivity!r} "
+                    f"(allowed: {sorted(VALID_SENSITIVITIES)})"
                 )
             attrs["sensitivity"] = sensitivity
 
@@ -160,6 +168,44 @@ def serialize_graph(graph: nx.DiGraph) -> dict[str, list[dict[str, Any]]]:
         for source, target in sorted(graph.edges)
     ]
     return {"nodes": nodes, "edges": edges}
+
+
+def canonical_graph_payload(graph: nx.DiGraph) -> dict[str, list[dict[str, Any]]]:
+    """Return a deterministic canonical representation of security-relevant graph state."""
+    nodes: list[dict[str, Any]] = []
+    for node_id in sorted(graph.nodes):
+        data = graph.nodes[node_id]
+        entry: dict[str, Any] = {
+            "id": node_id,
+            "type": data.get("type"),
+            "label": data.get("label", node_id),
+            "untrusted_input": bool(data.get("untrusted_input", False)),
+            "external": bool(data.get("external", False)),
+            "allow": sorted(set(data.get("allow", []))),
+        }
+        if "sensitivity" in data:
+            entry["sensitivity"] = data["sensitivity"]
+        nodes.append(entry)
+    edges = [
+        {
+            "source": source,
+            "target": target,
+            "revocable": bool(graph.edges[source, target].get("revocable", True)),
+        }
+        for source, target in sorted(graph.edges)
+    ]
+    return {"nodes": nodes, "edges": edges}
+
+
+def compute_graph_hash(graph: nx.DiGraph) -> str:
+    """Return the deterministic SHA-256 hex digest of a canonical graph."""
+    canonical_json = json.dumps(
+        canonical_graph_payload(graph),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    )
+    return hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()
 
 
 def tool_reaches_secret(graph: nx.DiGraph, tool: str) -> bool:
@@ -583,6 +629,10 @@ class GraphEngine:
         """Serialize the active graph for API responses."""
         return serialize_graph(self.graph)
 
+    def graph_hash(self) -> str:
+        """Return the canonical SHA-256 digest of the active graph."""
+        return compute_graph_hash(self.graph)
+
     def reachable_critical(self, node_id: str) -> list[str]:
         """Return sorted IDs of critical secrets reachable from node_id."""
         return reachable_critical(self.graph, node_id)
@@ -680,6 +730,257 @@ class GraphEngine:
             "revocations": [[u, v] for u, v in revocations],
             "revoked_edges": revoked_edges,
             "message": message,
+        }
+
+    def remediation_report(
+        self,
+        *,
+        graph_label: str = "unknown",
+        graph_mode: str = "default",
+    ) -> dict[str, Any]:
+        """Generate evidence-based engineering remediation findings reusing min-cut.
+
+        Never modifies edges or claims recommendations are applied unless backed
+        by baseline-vs-active graph state.
+        """
+        exposure = self.organization_exposure()
+        graph = self.graph
+        agents = sorted(
+            nid for nid, data in graph.nodes(data=True) if data.get("type") == "agent"
+        )
+        all_critical = sorted(
+            nid
+            for nid, data in graph.nodes(data=True)
+            if data.get("type") == "secret" and data.get("sensitivity") == "critical"
+        )
+
+        # Build subgraph containing strictly non-revocable edges.
+        non_rev = nx.DiGraph()
+        non_rev.add_nodes_from(graph.nodes(data=True))
+        for u, v, data in graph.edges(data=True):
+            if not data.get("revocable", True):
+                non_rev.add_edge(u, v)
+
+        unfixable_paths: list[dict[str, Any]] = []
+        revocable_paths: list[dict[str, Any]] = []
+
+        for agent in agents:
+            for target in all_critical:
+                nr_path = shortest_path(non_rev, agent, target)
+                if nr_path is not None and len(nr_path) > 1:
+                    locked_edges = [
+                        [nr_path[i], nr_path[i + 1]] for i in range(len(nr_path) - 1)
+                    ]
+                    intermediate_tokens = [
+                        n for n in nr_path[1:-1] if graph.nodes[n].get("type") == "token"
+                    ]
+                    intermediate_tools = [
+                        n for n in nr_path[1:-1] if graph.nodes[n].get("type") == "tool"
+                    ]
+                    unfixable_paths.append(
+                        {
+                            "agent": agent,
+                            "intermediate_tokens": intermediate_tokens,
+                            "intermediate_tools": intermediate_tools,
+                            "target": target,
+                            "path": nr_path,
+                            "locked_edges": locked_edges,
+                            "reason": (
+                                "Every edge along this path is marked revocable=false, "
+                                "so minimum-cut revocation treats the path as infinite capacity "
+                                "and cannot disconnect it automatically."
+                            ),
+                            "recommendation": (
+                                f"Introduce a revocable authorization boundary or replace the "
+                                f"static credential along {' -> '.join(nr_path)} "
+                                f"(locked edges: {', '.join(f'{u}->{v}' for u, v in locked_edges)})."
+                            ),
+                            "status": "RECOMMENDED",
+                        }
+                    )
+                    continue
+
+                path = shortest_path(graph, agent, target)
+                if path is not None and len(path) > 1:
+                    path_revocable_edges = [
+                        [path[i], path[i + 1]]
+                        for i in range(len(path) - 1)
+                        if graph.edges[path[i], path[i + 1]].get("revocable", True)
+                    ]
+                    revocable_paths.append(
+                        {
+                            "agent": agent,
+                            "target": target,
+                            "path": path,
+                            "revocable_edges": path_revocable_edges,
+                            "status": "RECOMMENDED",
+                        }
+                    )
+
+        min_cut_recommendations = [
+            {
+                "edge": [u, v],
+                "source": u,
+                "target": v,
+                "status": "RECOMMENDED",
+                "reason": "Part of the combined minimum-cardinality revocable cut disconnecting reachable critical secrets.",
+            }
+            for u, v in exposure["revocations"]
+        ]
+
+        applied_or_verified_cuts = [
+            {
+                "edge": [u, v],
+                "source": u,
+                "target": v,
+                "status": "VERIFIED" if exposure["critical_count"] == 0 else "APPLIED",
+                "reason": (
+                    "Edge is removed from the active graph and no critical secrets remain reachable."
+                    if exposure["critical_count"] == 0
+                    else "Edge is removed from the active graph, though other critical exposure path(s) remain."
+                ),
+            }
+            for u, v in exposure["revoked_edges"]
+        ]
+
+        engineering_recommendations: list[dict[str, Any]] = []
+
+        # 1. Shared credentials reaching critical secrets.
+        for nid, data in sorted(graph.nodes(data=True)):
+            if data.get("type") != "token":
+                continue
+            preds = sorted(graph.predecessors(nid))
+            crit_reach = reachable_critical(graph, nid)
+            if len(preds) >= 2 and crit_reach:
+                engineering_recommendations.append(
+                    {
+                        "category": "shared_credential",
+                        "title": "Replace shared credentials with dedicated workload identities",
+                        "status": "RECOMMENDED",
+                        "affected_nodes": [nid, *preds[:6], *crit_reach[:4]],
+                        "affected_edges": [[p, nid] for p in preds[:6]],
+                        "evidence": (
+                            f"Token '{nid}' is shared by {len(preds)} upstream principals "
+                            f"and reaches critical secret(s): {', '.join(crit_reach)}."
+                        ),
+                    }
+                )
+
+        # 2. Non-revocable boundaries.
+        if unfixable_paths:
+            locked_set: list[list[str]] = []
+            seen_locked: set[tuple[str, str]] = set()
+            for item in unfixable_paths:
+                for u, v in item["locked_edges"]:
+                    if (u, v) not in seen_locked:
+                        seen_locked.add((u, v))
+                        locked_set.append([u, v])
+            engineering_recommendations.append(
+                {
+                    "category": "non_revocable_boundary",
+                    "title": "Introduce revocable authorization boundaries",
+                    "status": "RECOMMENDED",
+                    "affected_nodes": sorted(
+                        {n for item in unfixable_paths for n in item["path"]}
+                    ),
+                    "affected_edges": locked_set,
+                    "evidence": (
+                        f"{len(unfixable_paths)} agent-to-critical path(s) rely solely on "
+                        f"non-revocable edges and cannot be cut automatically."
+                    ),
+                }
+            )
+
+        # 3. Tools mixing critical access with general/untrusted capabilities.
+        for nid, data in sorted(graph.nodes(data=True)):
+            if data.get("type") != "tool":
+                continue
+            crit_reach = reachable_critical(graph, nid)
+            if not crit_reach:
+                continue
+            non_crit = sorted(
+                d
+                for d in nx.descendants(graph, nid)
+                if graph.nodes[d].get("type") == "secret"
+                and graph.nodes[d].get("sensitivity") != "critical"
+            )
+            if data.get("untrusted_input") or non_crit:
+                engineering_recommendations.append(
+                    {
+                        "category": "tool_separation",
+                        "title": "Separate critical-resource access from general-purpose tools",
+                        "status": "RECOMMENDED",
+                        "affected_nodes": [nid, *crit_reach[:4], *non_crit[:4]],
+                        "affected_edges": [[nid, s] for s in crit_reach[:4]],
+                        "evidence": (
+                            f"Tool '{nid}' reaches critical secret(s) ({', '.join(crit_reach)}) "
+                            + (
+                                "and accepts untrusted input."
+                                if data.get("untrusted_input")
+                                else f"and also reaches non-critical secret(s) ({', '.join(non_crit[:4])})."
+                            )
+                        ),
+                    }
+                )
+
+        # 4. Overly broad external destination allowlists.
+        for nid, data in sorted(graph.nodes(data=True)):
+            if data.get("type") != "tool" or not data.get("external"):
+                continue
+            allow = data.get("allow", [])
+            if len(allow) > 2 or any(a in ("*", "any") for a in allow):
+                engineering_recommendations.append(
+                    {
+                        "category": "broad_allowlist",
+                        "title": "Reduce overly broad external destination allowlists",
+                        "status": "RECOMMENDED",
+                        "affected_nodes": [nid],
+                        "affected_edges": [],
+                        "evidence": (
+                            f"External tool '{nid}' allowlists {len(allow)} destination(s): "
+                            f"{', '.join(allow[:6])}."
+                        ),
+                    }
+                )
+
+        # 5. Excessive agent-to-tool permissions.
+        for agent in agents:
+            reach_tools = sorted(
+                d
+                for d in nx.descendants(graph, agent)
+                if graph.nodes[d].get("type") == "tool"
+            )
+            crit_reach = reachable_critical(graph, agent)
+            if len(reach_tools) >= 4 and crit_reach:
+                engineering_recommendations.append(
+                    {
+                        "category": "excessive_permissions",
+                        "title": "Narrow excessive agent-to-tool permissions",
+                        "status": "RECOMMENDED",
+                        "affected_nodes": [agent, *crit_reach[:4]],
+                        "affected_edges": [],
+                        "evidence": (
+                            f"Agent '{agent}' can reach {len(reach_tools)} tools "
+                            f"and {len(crit_reach)} critical secret(s)."
+                        ),
+                    }
+                )
+
+        return {
+            "graph_label": graph_label,
+            "graph_hash": compute_graph_hash(graph),
+            "graph_mode": graph_mode,
+            "agents_examined": len(agents),
+            "critical_resources_examined": len(all_critical),
+            "reachable_critical_resources": exposure["critical"],
+            "revocable_paths_count": len(revocable_paths),
+            "unfixable_paths_count": len(unfixable_paths),
+            "revocable_paths": revocable_paths,
+            "unfixable_paths": unfixable_paths,
+            "min_cut_recommendations": min_cut_recommendations,
+            "applied_or_verified_cuts": applied_or_verified_cuts,
+            "engineering_recommendations": engineering_recommendations,
+            "message": exposure["message"],
         }
 
     def apply_revocations(

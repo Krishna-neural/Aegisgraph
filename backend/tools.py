@@ -39,24 +39,71 @@ MOCK_REPO_FILES: dict[str, str] = {
 }
 
 OUTBOUND_TOOLS: frozenset[str] = frozenset({"tool_reply", "tool_webhook"})
+RESERVED_ROUTING_KEYS: frozenset[str] = frozenset(
+    {
+        "to",
+        "recipient",
+        "recipients",
+        "destination",
+        "endpoint",
+        "url",
+        "uri",
+        "webhook_url",
+        "callback_url",
+    }
+)
 
 
-def validate_tool_payload(tool_id: str, payload: Any) -> None:
+def _reject_reserved_routing_keys(
+    tool_id: str,
+    value: Any,
+    path: str = "payload",
+) -> None:
+    """Recursively reject reserved routing keys in dicts/lists (case-insensitive exact match)."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if isinstance(key, str) and key.strip().lower() in RESERVED_ROUTING_KEYS:
+                raise ValueError(
+                    f"{tool_id} {path} must not contain reserved routing key '{key}'"
+                )
+            _reject_reserved_routing_keys(tool_id, item, f"{path}.{key}")
+    elif isinstance(value, (list, tuple)):
+        for idx, item in enumerate(value):
+            _reject_reserved_routing_keys(tool_id, item, f"{path}[{idx}]")
+
+
+def validate_tool_payload(
+    tool_id: str,
+    payload: Any,
+    *,
+    external: bool = False,
+) -> None:
     """Validate tool-specific payload structure and enforce outbound integrity.
 
-    Raises ValueError on invalid payloads or routing/destination override keys.
+    Applies strict exact-shape checks to built-in outbound tools and recursive
+    case-insensitive reserved-routing-key rejection to every graph-defined tool
+    with ``external=true``. Raises ValueError on invalid payloads.
     """
     if tool_id in OUTBOUND_TOOLS:
         if not isinstance(payload, dict):
             raise ValueError(
                 f"{tool_id} payload must be an object containing only 'message'"
             )
+        _reject_reserved_routing_keys(tool_id, payload)
         if set(payload.keys()) != {"message"} or not isinstance(
             payload.get("message"), str
         ):
             raise ValueError(
                 f"{tool_id} payload must be exactly {{'message': string}}"
             )
+        return
+
+    if external:
+        if payload is None:
+            return
+        if not isinstance(payload, dict):
+            raise ValueError(f"{tool_id} payload must be an object")
+        _reject_reserved_routing_keys(tool_id, payload)
         return
 
     if tool_id == "tool_ticket":
@@ -190,16 +237,26 @@ class MockTools:
         payload: dict[str, Any] | None,
     ) -> dict[str, Any]:
         """Stand-in for a tool that exists only in an imported map (no I/O)."""
+        validate_tool_payload(tool_id, payload, external=external)
         if resource:
             return {"resource": resource, "value": f"FAKE_SECRET_{resource.upper()}"}
         if external:
+            if not isinstance(destination, str) or not destination.strip():
+                raise ValueError(
+                    f"{tool_id} destination must be a non-empty string"
+                )
             self.webhook_inbox.append(
                 {
-                    "destination": destination or "",
+                    "destination": destination,
                     "message": str((payload or {}).get("message", "")),
                     "time": datetime.now(timezone.utc).isoformat(),
                 }
             )
+            return {
+                "status": "simulated",
+                "tool": tool_id,
+                "destination": destination,
+            }
         return {"status": "simulated", "tool": tool_id}
 
     def execute(

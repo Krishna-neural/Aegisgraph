@@ -12,7 +12,10 @@ import {
   ShieldCheck,
   ShieldOff,
 } from "lucide-react";
+import { API_BASE } from "../lib/api";
 import { formatLatency, formatUtcTime, pad2, shortSessionId } from "../lib/format";
+
+const API_HOST = API_BASE.replace(/^https?:\/\//, "");
 import { getRuleMeta } from "../lib/rules";
 import type {
   ConnectionState,
@@ -243,7 +246,7 @@ export function DemoLabView({
         <div className="flex items-center gap-2.5 rounded-lg bg-[#EF4444]/[0.08] px-4 py-3 text-[13px] text-[#FCA5A5] ring-1 ring-inset ring-[#EF4444]/25">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           Backend disconnected. Start Uvicorn on{" "}
-          <span className="font-mono text-[#FAFAFA]">127.0.0.1:8000</span> and click
+          <span className="font-mono text-[#FAFAFA]">{API_HOST}</span> and click
           Refresh.
         </div>
       )}

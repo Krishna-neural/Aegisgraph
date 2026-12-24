@@ -17,7 +17,9 @@ import { RevocationAnalysisView } from "./components/RevocationAnalysisView";
 import { RevokePanel } from "./components/RevokePanel";
 import { ScenarioExplorerView } from "./components/ScenarioExplorerView";
 import { SettingsView } from "./components/SettingsView";
-import { ApiError, api } from "./lib/api";
+import { API_BASE, ApiError, api } from "./lib/api";
+
+const API_HOST = API_BASE.replace(/^https?:\/\//, "");
 import type {
   AuditEntry,
   ConnectionState,
@@ -653,7 +655,7 @@ export default function App() {
                 <p className="text-[13px] leading-5 text-[#9E9EA9]">
                   {connectionState === "connecting"
                     ? "Waiting for responses from /graph and /overview."
-                    : "Start Uvicorn on 127.0.0.1:8000 and retry to view live backend graph data."}
+                    : `Start Uvicorn on ${API_HOST} and retry to view live backend graph data.`}
                 </p>
               </div>
               {connectionState !== "connecting" && (

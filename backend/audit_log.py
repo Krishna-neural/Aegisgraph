@@ -54,9 +54,16 @@ CREATE TABLE IF NOT EXISTS audit_log (
     rule TEXT NOT NULL,
     guard_on INTEGER NOT NULL,
     latency_ms REAL NOT NULL,
-    masked_payload TEXT NOT NULL
+    masked_payload TEXT NOT NULL,
+    graph_label TEXT,
+    graph_hash TEXT,
+    event_source TEXT
 )
 """
+
+_CREATE_GRAPH_HASH_INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_audit_log_graph_hash ON audit_log (graph_hash)"
+)
 
 _INSERT_SQL = """
 INSERT INTO audit_log (
@@ -70,8 +77,11 @@ INSERT INTO audit_log (
     rule,
     guard_on,
     latency_ms,
-    masked_payload
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    masked_payload,
+    graph_label,
+    graph_hash,
+    event_source
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
 _SELECT_ALL_SQL = """
@@ -87,7 +97,10 @@ SELECT
     rule,
     guard_on,
     latency_ms,
-    masked_payload
+    masked_payload,
+    graph_label,
+    graph_hash,
+    event_source
 FROM audit_log
 ORDER BY id DESC
 """
@@ -199,7 +212,22 @@ class AuditLog:
         self._conn.row_factory = sqlite3.Row
         with self._lock:
             self._conn.execute(_CREATE_TABLE_SQL)
+            self._migrate_schema()
+            self._conn.execute(_CREATE_GRAPH_HASH_INDEX_SQL)
             self._conn.commit()
+
+    def _migrate_schema(self) -> None:
+        """Add nullable provenance columns to legacy DBs without altering old rows."""
+        existing = {
+            row["name"]
+            for row in self._conn.execute("PRAGMA table_info(audit_log)").fetchall()
+        }
+        if "graph_label" not in existing:
+            self._conn.execute("ALTER TABLE audit_log ADD COLUMN graph_label TEXT")
+        if "graph_hash" not in existing:
+            self._conn.execute("ALTER TABLE audit_log ADD COLUMN graph_hash TEXT")
+        if "event_source" not in existing:
+            self._conn.execute("ALTER TABLE audit_log ADD COLUMN event_source TEXT")
 
     def record(
         self,
@@ -214,6 +242,9 @@ class AuditLog:
         guard_on: bool,
         latency_ms: float,
         payload: Any,
+        graph_label: str | None = None,
+        graph_hash: str | None = None,
+        event_source: str | None = None,
     ) -> int:
         """Persist a single audit entry and return its row ID."""
         timestamp = datetime.now(timezone.utc).isoformat()
@@ -230,6 +261,9 @@ class AuditLog:
             int(bool(guard_on)),
             float(latency_ms),
             masked_payload,
+            graph_label,
+            graph_hash,
+            event_source,
         )
         with self._lock:
             cursor = self._conn.execute(_INSERT_SQL, params)
@@ -237,7 +271,7 @@ class AuditLog:
             return int(cursor.lastrowid)
 
     def list_entries(self) -> list[dict[str, Any]]:
-        """Return all audit entries newest first."""
+        """Return all audit entries newest first, preserving legacy rows as legacy/unknown."""
         with self._lock:
             rows = self._conn.execute(_SELECT_ALL_SQL).fetchall()
         return [
@@ -254,6 +288,17 @@ class AuditLog:
                 "guard_on": bool(row["guard_on"]),
                 "latency_ms": row["latency_ms"],
                 "masked_payload": row["masked_payload"],
+                "graph_label": (
+                    row["graph_label"]
+                    if row["graph_label"] is not None
+                    else "legacy/unknown"
+                ),
+                "graph_hash": row["graph_hash"],
+                "event_source": (
+                    row["event_source"]
+                    if row["event_source"] is not None
+                    else "legacy/unknown"
+                ),
             }
             for row in rows
         ]

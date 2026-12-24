@@ -11,7 +11,10 @@ import {
   ScrollText,
   Shield,
 } from "lucide-react";
+import { API_BASE } from "../lib/api";
 import type { ConnectionState, NavTab } from "../types/api";
+
+const API_HOST = API_BASE.replace(/^https?:\/\//, "");
 
 interface NavItem {
   id: NavTab;
@@ -176,7 +179,7 @@ export function LayoutShell({
               }`}
               aria-hidden="true"
             />
-            <span className="truncate font-mono">127.0.0.1:8000</span>
+            <span className="truncate font-mono" title={API_BASE}>{API_HOST}</span>
           </div>
           <button
             type="button"

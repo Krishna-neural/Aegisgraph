@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -28,7 +28,10 @@ import {
   Wifi,
   WifiOff,
 } from "lucide-react";
+import { API_BASE } from "../lib/api";
 import { formatDateTime, formatLatency, formatUtcTime, pad2 } from "../lib/format";
+
+const API_HOST = API_BASE.replace(/^https?:\/\//, "");
 import { getRuleMeta } from "../lib/rules";
 import type {
   AuditEntry,
@@ -77,6 +80,8 @@ export function OverviewView({
   const criticalCount = overview?.critical_count ?? 0;
   const cutCount = overview?.revocations.length ?? 0;
   const revokedCount = overview?.revoked_edges.length ?? 0;
+  const [showAllSecrets, setShowAllSecrets] = useState(false);
+  const [showAllPaths, setShowAllPaths] = useState(false);
   const blockedCount = useMemo(
     () => audit.filter((entry) => !entry.allowed).length,
     [audit],
@@ -157,7 +162,7 @@ export function OverviewView({
                 AegisGraph can&apos;t verify current risk while the local backend is disconnected.
               </h1>
               <p className="text-[14px] leading-[22px] text-[#9E9EA9]">
-                Start Uvicorn on <span className="font-mono text-[#F4F4F5]">127.0.0.1:8000</span> and retry to load live graph exposure, Guard status, and audit telemetry.
+                Start Uvicorn on <span className="font-mono text-[#F4F4F5]">{API_HOST}</span> and retry to load live graph exposure, Guard status, and audit telemetry.
               </p>
               {error && (
                 <p className="font-mono text-[12px] text-[#FCA5A5]">{error}</p>
@@ -208,17 +213,49 @@ export function OverviewView({
               </div>
               <h1
                 id="overview-hero-heading"
-                className="text-[26px] font-semibold leading-9 tracking-[-0.6px] text-[#F4F4F5] sm:text-[30px] sm:leading-[38px]"
+                className="text-[24px] font-semibold leading-8 tracking-[-0.6px] text-[#F4F4F5] sm:text-[28px] sm:leading-[36px]"
               >
                 Across <span className="font-mono text-[#E2B96F]">{overview?.sources.length ?? 0}</span>{" "}
                 starting nodes, paths still reach{" "}
-                <span className="font-mono text-[#FCA5A5]">
-                  {overview?.critical
-                    .map((id) => graph?.nodes.find((n) => n.id === id)?.label ?? id)
-                    .join(" & ")}
-                </span>
+                {criticalCount > 3 ? (
+                  <span className="font-mono text-[#FCA5A5]">
+                    {criticalCount} critical secrets
+                  </span>
+                ) : (
+                  <span className="font-mono text-[#FCA5A5]">
+                    {overview?.critical
+                      .map((id) => graph?.nodes.find((n) => n.id === id)?.label ?? id)
+                      .join(" & ")}
+                  </span>
+                )}
                 .
               </h1>
+              {overview && criticalCount > 3 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(showAllSecrets ? overview.critical : overview.critical.slice(0, 4)).map(
+                    (id) => (
+                      <span
+                        key={id}
+                        title={graph?.nodes.find((n) => n.id === id)?.label ?? id}
+                        className="rounded border border-[#EF4444]/35 bg-[#2C1116] px-2 py-0.5 font-mono text-[11px] text-[#FCA5A5]"
+                      >
+                        {id}
+                      </span>
+                    ),
+                  )}
+                  {overview.critical.length > 4 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllSecrets((v) => !v)}
+                      className="rounded border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-[#E2B96F] hover:bg-white/[0.08]"
+                    >
+                      {showAllSecrets
+                        ? "Show fewer"
+                        : `+${overview.critical.length - 4} more`}
+                    </button>
+                  )}
+                </div>
+              )}
               <p className="text-[14px] leading-[22px] text-[#9E9EA9]">
                 {guardOn
                   ? "Runtime Guard is active and enforcing R0–R5."
@@ -233,31 +270,44 @@ export function OverviewView({
               </p>
               {overview && overview.paths.length > 0 && (
                 <div className="space-y-1.5 pt-1">
-                  {overview.paths.map((path, idx) => (
-                    <div
-                      key={idx}
-                      className="flex flex-wrap items-center gap-1.5 font-mono text-[12px] text-[#9E9EA9]"
-                    >
-                      {path.map((hop, hopIdx) => (
-                        <span key={`${hop}-${hopIdx}`} className="inline-flex items-center gap-1.5">
-                          <span
-                            className={
-                              overview.critical.includes(hop)
-                                ? "text-[#FCA5A5]"
-                                : hopIdx === 0
-                                  ? "text-[#E2B96F]"
-                                  : "text-[#F4F4F5]"
-                            }
-                          >
-                            {hop}
+                  {(showAllPaths ? overview.paths : overview.paths.slice(0, 3)).map(
+                    (path, idx) => (
+                      <div
+                        key={idx}
+                        className="flex flex-wrap items-center gap-1.5 font-mono text-[12px] text-[#9E9EA9]"
+                      >
+                        {path.map((hop, hopIdx) => (
+                          <span key={`${hop}-${hopIdx}`} className="inline-flex items-center gap-1.5">
+                            <span
+                              className={
+                                overview.critical.includes(hop)
+                                  ? "text-[#FCA5A5]"
+                                  : hopIdx === 0
+                                    ? "text-[#E2B96F]"
+                                    : "text-[#F4F4F5]"
+                              }
+                            >
+                              {hop}
+                            </span>
+                            {hopIdx < path.length - 1 && (
+                              <ArrowRight className="h-3 w-3 text-[#52525E]" />
+                            )}
                           </span>
-                          {hopIdx < path.length - 1 && (
-                            <ArrowRight className="h-3 w-3 text-[#52525E]" />
-                          )}
-                        </span>
-                      ))}
-                    </div>
-                  ))}
+                        ))}
+                      </div>
+                    ),
+                  )}
+                  {overview.paths.length > 3 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllPaths((v) => !v)}
+                      className="pt-0.5 text-[12px] font-medium text-[#E2B96F] hover:underline"
+                    >
+                      {showAllPaths
+                        ? "Show fewer paths"
+                        : `Show all ${overview.paths.length} critical paths`}
+                    </button>
+                  )}
                 </div>
               )}
               {overview?.message && (
@@ -388,7 +438,12 @@ export function OverviewView({
               {connected ? criticalCount : "—"}
             </span>
             <span
-              className={`truncate font-mono text-[12px] ${
+              title={
+                connected && criticalCount > 0
+                  ? overview?.critical.join(", ")
+                  : undefined
+              }
+              className={`max-w-[200px] truncate font-mono text-[12px] ${
                 !connected
                   ? "text-[#9E9EA9]"
                   : criticalCount > 0
@@ -398,9 +453,11 @@ export function OverviewView({
             >
               {!connected
                 ? "Not available"
-                : criticalCount > 0
-                  ? overview?.critical.join(", ")
-                  : "Isolated"}
+                : criticalCount > 2
+                  ? `${overview!.critical.slice(0, 2).join(", ")} +${criticalCount - 2}`
+                  : criticalCount > 0
+                    ? overview?.critical.join(", ")
+                    : "Isolated"}
             </span>
           </div>
         </article>

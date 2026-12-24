@@ -703,6 +703,9 @@ def test_audit_columns_utc_newest_first_nested_masking_and_clear(
             "guard_on",
             "latency_ms",
             "masked_payload",
+            "graph_label",
+            "graph_hash",
+            "event_source",
         }
         assert set(entries[0].keys()) == expected_cols
         assert entries[0]["id"] > entries[1]["id"]

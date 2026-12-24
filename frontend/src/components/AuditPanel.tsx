@@ -38,14 +38,32 @@ export function AuditPanel({
   const [agentFilter, setAgentFilter] = useState("all");
   const [toolFilter, setToolFilter] = useState("all");
   const [ruleFilter, setRuleFilter] = useState("all");
+  const [graphFilter, setGraphFilter] = useState("all");
+  const [sourceFilter, setSourceFilter] = useState("all");
   const [timeFilter, setTimeFilter] = useState<TimeFilter>("all");
   const [query, setQuery] = useState("");
+
+  const graphKey = (entry: AuditEntry) =>
+    entry.graph_hash
+      ? `${entry.graph_label}::${entry.graph_hash}`
+      : entry.graph_label || "legacy/unknown";
+
+  const graphDisplay = (entry: AuditEntry) =>
+    entry.graph_hash
+      ? `${entry.graph_label} (${entry.graph_hash.slice(0, 8)})`
+      : entry.graph_label || "legacy/unknown";
 
   const facets = useMemo(
     () => ({
       agents: [...new Set(entries.map((e) => e.agent))].sort(),
       tools: [...new Set(entries.map((e) => e.tool))].sort(),
       rules: [...new Set(entries.map((e) => e.rule))].sort(),
+      graphs: [
+        ...new Map(
+          entries.map((e) => [graphKey(e), graphDisplay(e)]),
+        ).entries(),
+      ].sort((a, b) => a[1].localeCompare(b[1])),
+      sources: [...new Set(entries.map((e) => e.event_source || "legacy/unknown"))].sort(),
     }),
     [entries],
   );
@@ -63,6 +81,13 @@ export function AuditPanel({
       if (agentFilter !== "all" && entry.agent !== agentFilter) return false;
       if (toolFilter !== "all" && entry.tool !== toolFilter) return false;
       if (ruleFilter !== "all" && entry.rule !== ruleFilter) return false;
+      if (graphFilter !== "all" && graphKey(entry) !== graphFilter) return false;
+      if (
+        sourceFilter !== "all" &&
+        (entry.event_source || "legacy/unknown") !== sourceFilter
+      ) {
+        return false;
+      }
 
       if (timeFilter !== "all") {
         const ts = Date.parse(entry.time);
@@ -86,6 +111,9 @@ export function AuditPanel({
         entry.session_id.toLowerCase().includes(q) ||
         (entry.resource ?? "").toLowerCase().includes(q) ||
         (entry.destination ?? "").toLowerCase().includes(q) ||
+        (entry.graph_label ?? "").toLowerCase().includes(q) ||
+        (entry.graph_hash ?? "").toLowerCase().includes(q) ||
+        (entry.event_source ?? "").toLowerCase().includes(q) ||
         entry.masked_payload.toLowerCase().includes(q)
       );
     });
@@ -96,6 +124,8 @@ export function AuditPanel({
     agentFilter,
     toolFilter,
     ruleFilter,
+    graphFilter,
+    sourceFilter,
     timeFilter,
     query,
   ]);
@@ -106,6 +136,8 @@ export function AuditPanel({
     setAgentFilter("all");
     setToolFilter("all");
     setRuleFilter("all");
+    setGraphFilter("all");
+    setSourceFilter("all");
     setTimeFilter("all");
     setQuery("");
   }
@@ -206,6 +238,34 @@ export function AuditPanel({
           </select>
 
           <select
+            aria-label="Filter by graph"
+            value={graphFilter}
+            onChange={(e) => setGraphFilter(e.target.value)}
+            className="rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
+          >
+            <option value="all">Graph: All</option>
+            {facets.graphs.map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter by event source"
+            value={sourceFilter}
+            onChange={(e) => setSourceFilter(e.target.value)}
+            className="rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
+          >
+            <option value="all">Source: All</option>
+            {facets.sources.map((src) => (
+              <option key={src} value={src}>
+                {src}
+              </option>
+            ))}
+          </select>
+
+          <select
             aria-label="Filter by time window"
             value={timeFilter}
             onChange={(e) => setTimeFilter(e.target.value as TimeFilter)}
@@ -280,6 +340,8 @@ export function AuditPanel({
                     <th scope="col" className="px-3.5 py-3">Rule</th>
                     <th scope="col" className="px-3.5 py-3">Decision</th>
                     <th scope="col" className="px-3.5 py-3">Guard</th>
+                    <th scope="col" className="px-3.5 py-3">Graph</th>
+                    <th scope="col" className="px-3.5 py-3">Source</th>
                     <th scope="col" className="px-3.5 py-3 text-right">Latency</th>
                     <th scope="col" className="px-3.5 py-3">Masked Payload</th>
                   </tr>
@@ -354,6 +416,27 @@ export function AuditPanel({
                             )}
                             {entry.guard_on ? "ON" : "OFF"}
                           </StatusBadge>
+                        </td>
+                        <td
+                          className="max-w-[190px] truncate px-3.5 py-3 font-mono text-[11px] text-[#D4D4D8]"
+                          title={
+                            entry.graph_hash
+                              ? `${entry.graph_label} (${entry.graph_hash})`
+                              : entry.graph_label
+                          }
+                        >
+                          {graphDisplay(entry)}
+                        </td>
+                        <td className="whitespace-nowrap px-3.5 py-3">
+                          <span
+                            className={`rounded border px-2 py-0.5 font-mono text-[10px] font-medium ${
+                              entry.event_source === "drill"
+                                ? "border-[#E2B96F]/40 bg-[#E2B96F]/[0.08] text-[#E2B96F]"
+                                : "border-[#25252B] bg-[#1E1E24] text-[#9E9EA9]"
+                            }`}
+                          >
+                            {entry.event_source || "legacy/unknown"}
+                          </span>
                         </td>
                         <td className="whitespace-nowrap px-3.5 py-3 text-right font-mono text-[#9E9EA9] tabular-nums">
                           {formatLatency(entry.latency_ms)}
@@ -443,6 +526,9 @@ export function AuditPanel({
                 ["destination", selectedEntry.destination ?? "null"],
                 ["allowed", String(selectedEntry.allowed)],
                 ["guard_on", String(selectedEntry.guard_on)],
+                ["graph_label", selectedEntry.graph_label || "legacy/unknown"],
+                ["graph_hash", selectedEntry.graph_hash ?? "null"],
+                ["event_source", selectedEntry.event_source || "legacy/unknown"],
                 ["latency_ms", formatLatency(selectedEntry.latency_ms)],
               ].map(([label, value]) => (
                 <div key={label} className="flex flex-col gap-0.5 px-3.5 py-2.5">

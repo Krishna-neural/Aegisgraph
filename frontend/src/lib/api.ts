@@ -9,7 +9,9 @@ import type {
   GraphValidateResponse,
   GuardResponse,
   NodeReachResponse,
+  OrgDrillResponse,
   OverviewResponse,
+  RemediationResponse,
   ReplyMessage,
   ReversePathsResponse,
   SimulateResponse,
@@ -171,7 +173,14 @@ export const api = {
   drill: (agentId: string) =>
     request<DrillResponse>(`/demo/drill/${encodeURIComponent(agentId)}`, { method: "POST" }),
 
+  drillAll: (maxAgents: number = 50) =>
+    request<OrgDrillResponse>(`/demo/drill/all?max_agents=${encodeURIComponent(String(maxAgents))}`, {
+      method: "POST",
+    }),
+
   getOverview: () => request<OverviewResponse>("/overview"),
+
+  getRemediation: () => request<RemediationResponse>("/remediation"),
 
   getNodeReach: (nodeId: string, signal?: AbortSignal) =>
     request<NodeReachResponse>(

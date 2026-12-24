@@ -18,10 +18,13 @@ import {
 import {
   Bot,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Eye,
   EyeOff,
   FileJson,
   Globe,
+  Info,
   KeyRound,
   Laptop,
   Lock,
@@ -515,6 +518,7 @@ function BlastGraphInner({
   const isZoomedOut = useStore((s) => s.transform[2] < COMPACT_ZOOM_THRESHOLD);
 
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [legendOpen, setLegendOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [dimUnrelated, setDimUnrelated] = useState(false);
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
@@ -1586,61 +1590,86 @@ function BlastGraphInner({
           )}
         </div>
 
-        {/* Minimal Floating Legend */}
-        <div className="pointer-events-none absolute bottom-3 left-1/2 flex max-w-[calc(100%-360px)] -translate-x-1/2 flex-col items-center gap-1 rounded-xl border border-white/[0.08] bg-[#111114]/92 px-3 py-1.5 text-[10px] text-[#9E9EA9] shadow-lg backdrop-blur">
-          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-[#E2B96F]" />
-              Selected
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-0.5 w-3.5 rounded bg-[#A855F7]" />
-              Both (cycle)
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-0.5 w-3.5 rounded bg-[#38BDF8]" />
-              Downstream
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-0.5 w-3.5 rounded bg-[#F59E0B]" />
-              Upstream
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-0.5 w-3.5 rounded bg-[#EF4444]" />
-              Attack path
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-0 w-3.5 border-t-[1.5px] border-dashed border-[#EF4444]" />
-              Cut
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-0 w-3.5 border-t-[1.5px] border-dashed border-[#22C55E]" />
-              Removed
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-0 w-3.5 border-t-[1.5px] border-dotted border-[#71717A]" />
-              Revoked
-            </span>
-            <span className="inline-flex items-center gap-1.5">
+        {/* Compact / Expandable Floating Legend (DEF-09) */}
+        <div className="absolute bottom-3 left-[60px] z-10 flex max-w-[calc(100%-236px)] flex-col items-start">
+          {legendOpen && (
+            <div className="mb-1.5 flex w-[min(640px,calc(100vw-320px))] max-w-full flex-col gap-1.5 rounded-xl border border-white/[0.1] bg-[#111114]/95 px-3.5 py-2 text-[10px] text-[#D4D4D8] shadow-xl backdrop-blur">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-[#E2B96F]" />
+                  Selected
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-0.5 w-3.5 rounded bg-[#A855F7]" />
+                  Both (cycle)
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-0.5 w-3.5 rounded bg-[#38BDF8]" />
+                  Downstream
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-0.5 w-3.5 rounded bg-[#F59E0B]" />
+                  Upstream
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-0.5 w-3.5 rounded bg-[#EF4444]" />
+                  Attack path
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-0 w-3.5 border-t-[1.5px] border-dashed border-[#EF4444]" />
+                  Cut
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-0 w-3.5 border-t-[1.5px] border-dashed border-[#22C55E]" />
+                  Removed
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-0 w-3.5 border-t-[1.5px] border-dotted border-[#71717A]" />
+                  Revoked
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#EF4444]" />
+                  Critical
+                </span>
+                {effectiveDisplayMode === "full" && (
+                  <>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B]" />
+                      Untrusted
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Globe className="h-3 w-3 text-[#E2B96F]" />
+                      External
+                    </span>
+                  </>
+                )}
+              </div>
+              <div className="text-[10px] text-[#9E9EA9]">
+                Priority: Selected &gt; Both &gt; Downstream &gt; Upstream · Dashed = revocable, Solid = locked · Compact chips &gt;60 nodes &amp; &lt;60% zoom
+              </div>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => setLegendOpen((open) => !open)}
+            aria-expanded={legendOpen}
+            aria-label={legendOpen ? "Collapse graph legend" : "Expand graph legend"}
+            className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-white/[0.1] bg-[#111114]/95 px-3 py-1 text-[11px] font-medium text-[#D4D4D8] shadow-lg backdrop-blur transition-colors hover:border-[#E2B96F]/50 hover:text-[#FAFAFA]"
+          >
+            <Info className="h-3 w-3 text-[#E2B96F]" />
+            <span>Legend</span>
+            <span className="hidden items-center gap-1 sm:inline-flex" aria-hidden="true">
               <span className="h-1.5 w-1.5 rounded-full bg-[#EF4444]" />
-              Critical
+              <span className="h-1.5 w-1.5 rounded-full bg-[#38BDF8]" />
+              <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B]" />
+              <span className="h-1.5 w-1.5 rounded-full bg-[#A855F7]" />
             </span>
-            {effectiveDisplayMode === "full" && (
-              <>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B]" />
-                  Untrusted
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <Globe className="h-3 w-3 text-[#E2B96F]" />
-                  External
-                </span>
-              </>
+            {legendOpen ? (
+              <ChevronDown className="h-3 w-3 text-[#9E9EA9]" />
+            ) : (
+              <ChevronUp className="h-3 w-3 text-[#9E9EA9]" />
             )}
-          </div>
-          <div className="text-center text-[10px] text-[#71717A]">
-            Priority: Selected &gt; Both &gt; Downstream &gt; Upstream · Dashed = revocable edge, Solid = locked · Compact chips &gt;60 nodes &amp; &lt;60% zoom · Default: full brightness (Dim toggle fades unrelated)
-          </div>
+          </button>
         </div>
       </div>
 

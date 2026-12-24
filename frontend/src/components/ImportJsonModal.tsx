@@ -8,8 +8,10 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { api } from "../lib/api";
+import { API_BASE, api } from "../lib/api";
 import type { GraphValidateResponse } from "../types/api";
+
+const API_HOST = API_BASE.replace(/^https?:\/\//, "");
 
 interface ImportJsonModalProps {
   open: boolean;
@@ -87,7 +89,7 @@ export function ImportJsonModal({
     }
 
     if (!backendConnected) {
-      setSubmitError("Backend disconnected. Start Uvicorn on 127.0.0.1:8000 to validate.");
+      setSubmitError(`Backend disconnected. Start Uvicorn on ${API_HOST} to validate.`);
       return;
     }
 

@@ -66,7 +66,23 @@ export interface DrillResult {
 
 export interface DrillResponse {
   agent: string;
+  label?: string;
   guard_on: boolean;
+  reachable_tools_count?: number;
+  reachable_secrets_count?: number;
+  applicable_controls?: string[];
+  executed_controls?: string[];
+  successful_controls?: string[];
+  failed_controls?: string[];
+  unsupported_controls?: string[];
+  not_applicable_controls?: string[];
+  critical_resources?: string[];
+  attack_paths?: string[][];
+  remediation_findings?: {
+    min_cut_edges: [string, string][];
+    has_non_revocable_path: boolean;
+    message: string | null;
+  };
   drills: DrillResult[];
   steps: {
     step: string;
@@ -75,6 +91,36 @@ export interface DrillResponse {
     allowed: boolean;
     rule: string;
   }[];
+}
+
+export interface OrgDrillControlTally {
+  applicable_agents: number;
+  executed_agents: number;
+  successful_agents: number;
+  failed_agents: number;
+  unsupported_agents: number;
+  not_applicable_agents: number;
+}
+
+export interface OrgDrillResponse {
+  graph_label: string;
+  graph_hash: string;
+  guard_on: boolean;
+  total_agents: number;
+  examined_agents: number;
+  max_agents: number;
+  truncated: boolean;
+  organization_totals: {
+    total_agents: number;
+    examined_agents: number;
+    agents_with_reachable_tools: number;
+    agents_with_reachable_critical_secrets: number;
+    agents_without_verified_r2_or_r4_protection: number;
+    benign: OrgDrillControlTally;
+    r2_critical_secret: OrgDrillControlTally;
+    r4_destination: OrgDrillControlTally;
+  };
+  agents: DrillResponse[];
 }
 
 export interface ReachNode {
@@ -134,6 +180,66 @@ export interface OverviewResponse {
   message: string | null;
 }
 
+export type RemediationStatus = "RECOMMENDED" | "PROPOSED" | "APPLIED" | "VERIFIED";
+
+export interface UnfixablePathFinding {
+  agent: string;
+  intermediate_tokens: string[];
+  intermediate_tools: string[];
+  target: string;
+  path: string[];
+  locked_edges: [string, string][];
+  reason: string;
+  recommendation: string;
+  status: RemediationStatus;
+}
+
+export interface RevocablePathFinding {
+  agent: string;
+  target: string;
+  path: string[];
+  revocable_edges: [string, string][];
+  status: RemediationStatus;
+}
+
+export interface EngineeringRecommendation {
+  category: string;
+  title: string;
+  status: RemediationStatus;
+  affected_nodes: string[];
+  affected_edges: [string, string][];
+  evidence: string;
+}
+
+export interface RemediationResponse {
+  graph_label: string;
+  graph_hash: string;
+  graph_mode: "default" | "uploaded";
+  agents_examined: number;
+  critical_resources_examined: number;
+  reachable_critical_resources: string[];
+  revocable_paths_count: number;
+  unfixable_paths_count: number;
+  revocable_paths: RevocablePathFinding[];
+  unfixable_paths: UnfixablePathFinding[];
+  min_cut_recommendations: {
+    edge: [string, string];
+    source: string;
+    target: string;
+    status: RemediationStatus;
+    reason: string;
+  }[];
+  applied_or_verified_cuts: {
+    edge: [string, string];
+    source: string;
+    target: string;
+    status: RemediationStatus;
+    reason: string;
+  }[];
+  engineering_recommendations: EngineeringRecommendation[];
+  message: string | null;
+}
+
 export interface GuardResponse {
   guard_on: boolean;
 }
@@ -151,6 +257,9 @@ export interface AuditEntry {
   guard_on: boolean;
   latency_ms: number;
   masked_payload: string;
+  graph_label: string;
+  graph_hash: string | null;
+  event_source: string;
 }
 
 export interface WebhookMessage {
