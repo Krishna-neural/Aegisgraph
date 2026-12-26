@@ -66,15 +66,9 @@ export function AuditPanel({
 
       if (timeFilter !== "all") {
         const ts = Date.parse(entry.time);
-        if (timeFilter === "5m" && (Number.isNaN(ts) || now - ts > 5 * 60_000)) {
-          return false;
-        }
-        if (timeFilter === "1h" && (Number.isNaN(ts) || now - ts > 60 * 60_000)) {
-          return false;
-        }
-        if (timeFilter === "today" && !entry.time.startsWith(todayPrefix)) {
-          return false;
-        }
+        if (timeFilter === "5m" && (Number.isNaN(ts) || now - ts > 5 * 60_000)) return false;
+        if (timeFilter === "1h" && (Number.isNaN(ts) || now - ts > 60 * 60_000)) return false;
+        if (timeFilter === "today" && !entry.time.startsWith(todayPrefix)) return false;
       }
 
       if (!q) return true;
@@ -103,32 +97,29 @@ export function AuditPanel({
 
   return (
     <div className="relative flex h-full min-h-0 flex-col overflow-hidden lg:flex-row">
-      <div className="flex min-w-0 flex-1 flex-col gap-5 overflow-hidden p-4 sm:p-6 lg:p-8">
-        <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-5 overflow-hidden px-4 py-6 sm:px-6 lg:px-10">
+        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#171717] pb-5">
           <div>
-            <h1 className="aegis-heading-font text-[24px] font-bold tracking-[-0.03em] text-[#F1F5F9] sm:text-[28px]">
+            <span className="neo-kicker text-[#354BFF]">04 / Audit Ledger</span>
+            <h1 className="neo-display mt-1 text-[32px] font-bold leading-none text-[#171717] sm:text-[40px]">
               Audit Logs
             </h1>
-            <p className="mt-1 text-[13px] text-[#94A3B8]">
-              Live SQLite event stream from <span className="font-mono text-[#E2E8F0]">GET /audit</span>.
-              Select any row to inspect masked payloads and rule explanations.
-            </p>
           </div>
-          <span className="rounded-full border border-[#334155]/70 bg-[#0F172A] px-3 py-1 font-mono text-[11px] text-[#94A3B8]">
-            {filtered.length} / {entries.length} events
+          <span className="font-mono text-[11px] font-medium text-[#52524E]">
+            {filtered.length} / {entries.length} entries · <span className="text-[#171717]">GET /audit</span>
           </span>
         </div>
 
         {/* Filter Bar */}
-        <div className="aegis-panel flex flex-wrap items-center gap-2 rounded-2xl p-3">
+        <div className="flex flex-wrap items-center gap-2 border border-[#171717]/20 bg-[#FFFFFF] p-2.5">
           <label className="relative flex min-w-[200px] flex-1 items-center">
-            <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#64748B]" />
+            <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#787872]" />
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search id, tool, rule, session, payload…"
-              className="w-full rounded-xl border border-[#1E293B] bg-[#0B1120] py-2 pl-9 pr-3 text-[12px] text-[#F1F5F9] placeholder-[#64748B] focus:border-[#22D3EE] focus:outline-none"
+              className="w-full rounded-sm border border-[#171717]/20 bg-[#F7F7F2] py-2 pl-9 pr-3 text-[12px] text-[#171717] placeholder-[#787872] focus:border-[#354BFF] focus:outline-none"
             />
           </label>
 
@@ -188,7 +179,7 @@ export function AuditPanel({
               aria-label={ctrl.label}
               value={ctrl.value}
               onChange={(e) => ctrl.onChange(e.target.value)}
-              className="rounded-xl border border-[#1E293B] bg-[#0B1120] px-3 py-2 text-[12px] font-medium text-[#E2E8F0] focus:border-[#22D3EE] focus:outline-none"
+              className="rounded-sm border border-[#171717]/20 bg-[#F7F7F2] px-2.5 py-2 font-mono text-[11px] font-medium text-[#171717] focus:border-[#354BFF] focus:outline-none"
             >
               {ctrl.options.map(([val, text]) => (
                 <option key={val} value={val}>
@@ -201,69 +192,56 @@ export function AuditPanel({
           <button
             type="button"
             onClick={clearFilters}
-            className="rounded-xl bg-[#22D3EE] px-3 py-2 text-[12px] font-semibold text-[#050914] transition-colors hover:bg-[#67E8F9]"
+            className="rounded-sm bg-[#171717] px-3 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-[#F7F7F2] transition-colors hover:bg-[#354BFF]"
           >
             Clear
           </button>
         </div>
 
-        {/* Data Table */}
-        <section className="aegis-panel flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl">
+        {/* Ledger Table */}
+        <section className="neo-card flex min-h-0 flex-1 flex-col overflow-hidden">
           {connectionState !== "connected" ? (
-            <div className="flex flex-1 items-center justify-center p-10 text-[13px] text-[#94A3B8]">
-              {connectionState === "connecting"
-                ? "Loading audit logs…"
-                : "Backend disconnected. Audit logs are not available."}
+            <div className="flex flex-1 items-center justify-center p-10 text-[13px] text-[#52524E]">
+              {connectionState === "connecting" ? "Loading audit logs…" : "Backend disconnected."}
             </div>
           ) : entries.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#1E293B] bg-[#0F172A] text-[#64748B]">
-                <ScrollText className="h-5 w-5" />
-              </div>
-              <div>
-                <div className="aegis-heading-font text-[16px] font-semibold text-[#F1F5F9]">
-                  No audit entries yet
-                </div>
-                <p className="mt-1 max-w-sm text-[13px] text-[#94A3B8]">
-                  Run a demo in Attack Simulator to generate proxied tool calls.
-                </p>
-              </div>
+              <ScrollText className="h-6 w-6 text-[#787872]" />
+              <p className="neo-display text-[18px] font-bold text-[#171717]">No audit entries yet</p>
               <button
                 type="button"
                 onClick={() => onNavigate("simulator")}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#22D3EE] px-4 py-2 text-[13px] font-semibold text-[#050914] hover:bg-[#67E8F9]"
+                className="inline-flex items-center gap-2 rounded-sm bg-[#354BFF] px-4 py-2 text-[13px] font-semibold text-[#FFFFFF] hover:bg-[#2438E0]"
               >
                 <FlaskConical className="h-4 w-4" />
-                Open Attack Simulator
+                Open Simulator
               </button>
             </div>
           ) : filtered.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 p-10 text-center">
-              <p className="aegis-heading-font text-[16px] font-semibold text-[#F1F5F9]">
-                No matching audit events
-              </p>
-              <p className="text-[13px] text-[#94A3B8]">Clear or adjust the filters above.</p>
+              <p className="neo-display text-[18px] font-bold text-[#171717]">No matching events</p>
+              <p className="text-[13px] text-[#787872]">Clear or adjust the filters above.</p>
             </div>
           ) : (
             <div className="min-h-0 flex-1 overflow-auto">
               <table className="w-full border-collapse text-left text-[12px]">
-                <thead className="sticky top-0 z-10 border-b border-[#1E293B] bg-[#0B1120] text-[11px] font-semibold uppercase tracking-[0.06em] text-[#64748B]">
+                <thead className="sticky top-0 z-10 border-b border-[#171717] bg-[#F7F7F2] font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[#52524E]">
                   <tr>
-                    <th scope="col" className="px-3.5 py-3">ID</th>
-                    <th scope="col" className="px-3.5 py-3">Time</th>
-                    <th scope="col" className="px-3.5 py-3">Agent</th>
-                    <th scope="col" className="px-3.5 py-3">Session</th>
-                    <th scope="col" className="px-3.5 py-3">Tool</th>
-                    <th scope="col" className="px-3.5 py-3">Resource</th>
-                    <th scope="col" className="px-3.5 py-3">Destination</th>
-                    <th scope="col" className="px-3.5 py-3">Rule</th>
-                    <th scope="col" className="px-3.5 py-3">Decision</th>
-                    <th scope="col" className="px-3.5 py-3">Guard</th>
-                    <th scope="col" className="px-3.5 py-3 text-right">Latency</th>
-                    <th scope="col" className="px-3.5 py-3">Masked Payload</th>
+                    <th className="px-3.5 py-3">ID</th>
+                    <th className="px-3.5 py-3">Time</th>
+                    <th className="px-3.5 py-3">Agent</th>
+                    <th className="px-3.5 py-3">Session</th>
+                    <th className="px-3.5 py-3">Tool</th>
+                    <th className="px-3.5 py-3">Resource</th>
+                    <th className="px-3.5 py-3">Destination</th>
+                    <th className="px-3.5 py-3">Rule</th>
+                    <th className="px-3.5 py-3">Decision</th>
+                    <th className="px-3.5 py-3">Guard</th>
+                    <th className="px-3.5 py-3 text-right">Latency</th>
+                    <th className="px-3.5 py-3">Payload</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#1E293B]">
+                <tbody className="divide-y divide-[#171717]/12">
                   {filtered.map((entry) => {
                     const selected = selectedEntry?.id === entry.id;
                     return (
@@ -277,69 +255,36 @@ export function AuditPanel({
                             onSelectEntry(entry);
                           }
                         }}
-                        className={`cursor-pointer transition-colors duration-150 ${
-                          selected ? "bg-[#083344]/45" : "hover:bg-[#172033]/55"
+                        className={`cursor-pointer transition-colors ${
+                          selected ? "bg-[#EAEDFF]" : "hover:bg-[#F7F7F2]"
                         }`}
                       >
-                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#64748B] tabular-nums">
-                          {entry.id}
-                        </td>
-                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#94A3B8] tabular-nums">
-                          {formatUtcTime(entry.time)}
-                        </td>
-                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#F1F5F9]">
-                          {entry.agent}
-                        </td>
-                        <td
-                          className="max-w-[110px] truncate px-3.5 py-3 font-mono text-[#64748B]"
-                          title={entry.session_id}
-                        >
-                          {entry.session_id}
-                        </td>
-                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#A5F3FC]">
-                          {entry.tool}
-                        </td>
-                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#94A3B8]">
-                          {entry.resource ?? "—"}
-                        </td>
-                        <td className="max-w-[150px] truncate px-3.5 py-3 font-mono text-[#94A3B8]">
-                          {entry.destination ?? "—"}
-                        </td>
+                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#787872] tabular-nums">{entry.id}</td>
+                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#52524E] tabular-nums">{formatUtcTime(entry.time)}</td>
+                        <td className="whitespace-nowrap px-3.5 py-3 font-mono font-medium text-[#171717]">{entry.agent}</td>
+                        <td className="max-w-[100px] truncate px-3.5 py-3 font-mono text-[#787872]" title={entry.session_id}>{entry.session_id}</td>
+                        <td className="whitespace-nowrap px-3.5 py-3 font-mono font-medium text-[#354BFF]">{entry.tool}</td>
+                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#52524E]">{entry.resource ?? "—"}</td>
+                        <td className="max-w-[140px] truncate px-3.5 py-3 font-mono text-[#52524E]">{entry.destination ?? "—"}</td>
                         <td className="whitespace-nowrap px-3.5 py-3">
-                          <span
-                            className={`rounded-md border border-[#334155]/70 bg-[#0F172A] px-2 py-0.5 font-mono text-[11px] font-medium ${
-                              entry.allowed ? "text-[#94A3B8]" : "text-[#FCA5A5]"
-                            }`}
-                          >
+                          <span className={`font-mono text-[11px] font-semibold ${entry.allowed ? "text-[#146C43]" : "text-[#C92A2A]"}`}>
                             {entry.rule}
                           </span>
                         </td>
                         <td className="whitespace-nowrap px-3.5 py-3">
                           <StatusBadge tone={entry.allowed ? "emerald" : "rose"}>
-                            {entry.allowed ? (
-                              <CheckCircle2 className="h-3 w-3" />
-                            ) : (
-                              <ShieldOff className="h-3 w-3" />
-                            )}
+                            {entry.allowed ? <CheckCircle2 className="h-3 w-3" /> : <ShieldOff className="h-3 w-3" />}
                             {entry.allowed ? "Allowed" : "Blocked"}
                           </StatusBadge>
                         </td>
                         <td className="whitespace-nowrap px-3.5 py-3">
-                          <StatusBadge tone={entry.guard_on ? "emerald" : "amber"}>
-                            {entry.guard_on ? (
-                              <ShieldCheck className="h-3 w-3" />
-                            ) : (
-                              <ShieldAlert className="h-3 w-3" />
-                            )}
+                          <StatusBadge tone={entry.guard_on ? "lime" : "amber"}>
+                            {entry.guard_on ? <ShieldCheck className="h-3 w-3" /> : <ShieldAlert className="h-3 w-3" />}
                             {entry.guard_on ? "ON" : "OFF"}
                           </StatusBadge>
                         </td>
-                        <td className="whitespace-nowrap px-3.5 py-3 text-right font-mono text-[#94A3B8] tabular-nums">
-                          {formatLatency(entry.latency_ms)}
-                        </td>
-                        <td className="max-w-[180px] truncate px-3.5 py-3 font-mono text-[#64748B]">
-                          {entry.masked_payload || "—"}
-                        </td>
+                        <td className="whitespace-nowrap px-3.5 py-3 text-right font-mono text-[#52524E] tabular-nums">{formatLatency(entry.latency_ms)}</td>
+                        <td className="max-w-[160px] truncate px-3.5 py-3 font-mono text-[#787872]">{entry.masked_payload || "—"}</td>
                       </tr>
                     );
                   })}
@@ -354,34 +299,19 @@ export function AuditPanel({
       {selectedEntry && (
         <aside
           aria-labelledby="audit-drawer-title"
-          className="animate-drawer-in flex max-h-[45vh] w-full shrink-0 flex-col border-t border-[#1E293B] bg-[#080E1B]/95 backdrop-blur-xl lg:h-full lg:max-h-none lg:w-[380px] lg:border-l lg:border-t-0"
+          className="animate-drawer-in flex max-h-[45vh] w-full shrink-0 flex-col border-t border-[#171717] bg-[#FFFFFF] lg:h-full lg:max-h-none lg:w-[380px] lg:border-l lg:border-t-0"
         >
-          <header className="flex items-start justify-between gap-3 border-b border-[#1E293B] px-5 py-4">
+          <header className="flex items-start justify-between gap-3 border-b border-[#171717] bg-[#F7F7F2] px-5 py-4">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#64748B]">
-                Event details
-              </p>
-              <h2
-                id="audit-drawer-title"
-                className="mt-0.5 font-mono text-[15px] font-semibold text-[#22D3EE]"
-              >
+              <div className="neo-kicker">Event Dossier</div>
+              <h2 id="audit-drawer-title" className="neo-display mt-0.5 text-[22px] font-bold text-[#171717]">
                 evt_{selectedEntry.id}
               </h2>
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <div className="mt-2 flex flex-wrap gap-1.5">
                 <StatusBadge tone={selectedEntry.allowed ? "emerald" : "rose"}>
-                  {selectedEntry.allowed ? (
-                    <CheckCircle2 className="h-3 w-3" />
-                  ) : (
-                    <ShieldOff className="h-3 w-3" />
-                  )}
                   {selectedEntry.allowed ? "Allowed" : "Blocked"}
                 </StatusBadge>
-                <StatusBadge tone={selectedEntry.guard_on ? "emerald" : "amber"}>
-                  {selectedEntry.guard_on ? (
-                    <ShieldCheck className="h-3 w-3" />
-                  ) : (
-                    <ShieldAlert className="h-3 w-3" />
-                  )}
+                <StatusBadge tone={selectedEntry.guard_on ? "lime" : "amber"}>
                   Guard {selectedEntry.guard_on ? "ON" : "OFF"}
                 </StatusBadge>
               </div>
@@ -390,7 +320,7 @@ export function AuditPanel({
               type="button"
               onClick={() => onSelectEntry(null)}
               aria-label="Close detail drawer"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#1E293B] bg-[#0F172A] text-[#94A3B8] transition-colors hover:border-[#334155] hover:text-[#F1F5F9]"
+              className="flex h-8 w-8 items-center justify-center rounded-sm border border-[#171717]/25 bg-[#FFFFFF] text-[#171717] hover:border-[#171717]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -398,20 +328,18 @@ export function AuditPanel({
 
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
             <div>
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
-                Policy Explanation
-              </span>
-              <div className="mt-1.5 rounded-xl border border-[#1E293B] bg-[#0F172A]/85 p-3.5">
-                <div className={`font-mono text-[12px] font-semibold ${selectedEntry.allowed ? "text-[#6EE7B7]" : "text-[#FCA5A5]"}`}>
+              <div className="neo-kicker mb-1.5">Policy Explanation</div>
+              <div className="border border-[#171717]/20 bg-[#F7F7F2] p-3.5">
+                <div className={`font-mono text-[12px] font-semibold ${selectedEntry.allowed ? "text-[#146C43]" : "text-[#C92A2A]"}`}>
                   {selectedEntry.rule}
                 </div>
-                <p className="mt-1 text-[12px] leading-5 text-[#E2E8F0]">
+                <p className="mt-1 text-[12px] leading-5 text-[#171717]">
                   {getRuleMeta(selectedEntry.rule).description}
                 </p>
               </div>
             </div>
 
-            <dl className="divide-y divide-[#1E293B] rounded-xl border border-[#1E293B] bg-[#0F172A]/75 text-[12px]">
+            <dl className="divide-y divide-[#171717]/12 border border-[#171717]/20 text-[12px]">
               {[
                 ["id", String(selectedEntry.id)],
                 ["time", formatDateTime(selectedEntry.time)],
@@ -425,17 +353,15 @@ export function AuditPanel({
                 ["latency_ms", formatLatency(selectedEntry.latency_ms)],
               ].map(([label, value]) => (
                 <div key={label} className="flex flex-col gap-0.5 px-3.5 py-2.5">
-                  <dt className="font-mono text-[10px] uppercase tracking-wider text-[#64748B]">{label}</dt>
-                  <dd className="break-all font-mono text-[12px] text-[#F1F5F9]">{value}</dd>
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-[#787872]">{label}</dt>
+                  <dd className="break-all font-mono text-[12px] text-[#171717]">{value}</dd>
                 </div>
               ))}
             </dl>
 
             <div>
-              <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
-                masked_payload
-              </div>
-              <pre className="whitespace-pre-wrap break-words rounded-xl border border-[#1E293B] bg-[#050914] p-3.5 font-mono text-[11px] text-[#E2E8F0]">
+              <div className="neo-kicker mb-1.5">masked_payload</div>
+              <pre className="whitespace-pre-wrap break-words border border-[#171717]/20 bg-[#F7F7F2] p-3.5 font-mono text-[11px] text-[#171717]">
                 {selectedEntry.masked_payload || '"" (empty)'}
               </pre>
             </div>

@@ -60,60 +60,52 @@ export function ScenarioExplorerView() {
   const selected = filtered.find((s) => s.id === selectedId) ?? filtered[0] ?? null;
 
   return (
-    <div className="mx-auto flex h-full w-full max-w-[1400px] flex-col gap-5 overflow-hidden p-4 sm:p-6 lg:p-8">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="mx-auto flex h-full w-full max-w-[1380px] flex-col gap-5 overflow-hidden px-4 py-6 sm:px-6 lg:px-10">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#171717] pb-5">
         <div>
-          <h1 className="aegis-heading-font text-[24px] font-bold tracking-[-0.03em] text-[#F1F5F9] sm:text-[28px]">
+          <span className="neo-kicker text-[#354BFF]">07 / Scenario Benchmark</span>
+          <h1 className="neo-display mt-1 text-[32px] font-bold leading-none text-[#171717] sm:text-[40px]">
             Scenario Explorer
           </h1>
-          <p className="mt-1 text-[13px] text-[#94A3B8]">
-            Static test suite view of <span className="font-mono text-[#E2E8F0]">tests/attacks.json</span> (20) and{" "}
-            <span className="font-mono text-[#E2E8F0]">tests/benign.json</span> (20). All labels are{" "}
-            <strong className="font-semibold text-[#F1F5F9]">Expected</strong> outcomes.
-          </p>
         </div>
-        <StatusBadge tone="violet">
+        <StatusBadge tone="ink">
           <Info className="h-3 w-3" />
-          Read-only benchmark suite
+          40 Expected definitions (read-only)
         </StatusBadge>
       </div>
 
-      <section className="aegis-panel rounded-2xl p-5">
+      <section className="neo-card p-5">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#64748B]">
-            Dataset Breakdown ({ALL_SCENARIOS.length} Expected Scenarios)
-          </h2>
-          <span className="text-[11px] text-[#94A3B8]">
-            Red = expected blocked · Green = expected allowed
+          <span className="neo-kicker">Category Breakdown</span>
+          <span className="font-mono text-[10px] text-[#52524E]">
+            Red = blocked · Green = allowed
           </span>
         </div>
-        <div className="h-36 w-full">
+        <div className="h-32 w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chartData} margin={{ top: 4, right: 8, bottom: 18, left: -24 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" vertical={false} />
+            <BarChart data={chartData} margin={{ top: 4, right: 8, bottom: 16, left: -24 }}>
+              <CartesianGrid strokeDasharray="2 4" stroke="rgba(23,23,23,0.1)" vertical={false} />
               <XAxis
                 dataKey="category"
-                tick={{ fill: "#94A3B8", fontSize: 9 }}
-                axisLine={{ stroke: "#1E293B" }}
+                tick={{ fill: "#52524E", fontSize: 9 }}
+                axisLine={{ stroke: "#171717" }}
                 tickLine={false}
                 interval={0}
-                angle={-12}
+                angle={-10}
                 textAnchor="end"
               />
-              <YAxis allowDecimals={false} tick={{ fill: "#94A3B8", fontSize: 10 }} axisLine={false} tickLine={false} />
+              <YAxis allowDecimals={false} tick={{ fill: "#52524E", fontSize: 10 }} axisLine={false} tickLine={false} />
               <Tooltip
-                cursor={{ fill: "rgba(34, 211, 238, 0.06)" }}
                 contentStyle={{
-                  backgroundColor: "#0B1120",
-                  border: "1px solid #334155",
-                  borderRadius: "10px",
+                  backgroundColor: "#FFFFFF",
+                  border: "1px solid #171717",
+                  borderRadius: "2px",
                   fontSize: "12px",
-                  color: "#F1F5F9",
                 }}
               />
-              <Bar dataKey="count" radius={[5, 5, 0, 0]}>
+              <Bar dataKey="count" radius={[2, 2, 0, 0]}>
                 {chartData.map((row, idx) => (
-                  <Cell key={idx} fill={row.expected === "blocked" ? "#EF4444" : "#10B981"} />
+                  <Cell key={idx} fill={row.expected === "blocked" ? "#C92A2A" : "#146C43"} />
                 ))}
               </Bar>
             </BarChart>
@@ -123,30 +115,30 @@ export function ScenarioExplorerView() {
 
       <div className="flex flex-wrap items-center gap-2">
         <label className="relative flex min-w-[200px] flex-1 items-center">
-          <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#64748B]" />
+          <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#787872]" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search ID, name, category, description…"
-            className="w-full rounded-xl border border-[#1E293B] bg-[#0B1120] py-2 pl-9 pr-3 text-[12px] text-[#F1F5F9] placeholder-[#64748B] focus:border-[#22D3EE] focus:outline-none"
+            className="w-full rounded-sm border border-[#171717]/25 bg-[#FFFFFF] py-2 pl-9 pr-3 text-[12px] text-[#171717] placeholder-[#787872] focus:border-[#354BFF] focus:outline-none"
           />
         </label>
         <select
           aria-label="Filter by expected outcome"
           value={kind}
           onChange={(e) => setKind(e.target.value as "all" | "blocked" | "allowed")}
-          className="rounded-xl border border-[#1E293B] bg-[#0B1120] px-3 py-2 text-[12px] font-medium text-[#E2E8F0] focus:border-[#22D3EE] focus:outline-none"
+          className="rounded-sm border border-[#171717]/25 bg-[#FFFFFF] px-3 py-2 font-mono text-[11px] font-medium text-[#171717] focus:border-[#354BFF] focus:outline-none"
         >
-          <option value="all">Expected: All ({ALL_SCENARIOS.length})</option>
-          <option value="blocked">Expected: Blocked (20)</option>
-          <option value="allowed">Expected: Allowed (20)</option>
+          <option value="all">All ({ALL_SCENARIOS.length})</option>
+          <option value="blocked">Blocked (20)</option>
+          <option value="allowed">Allowed (20)</option>
         </select>
         <select
           aria-label="Filter by category"
           value={category}
           onChange={(e) => setCategory(e.target.value)}
-          className="rounded-xl border border-[#1E293B] bg-[#0B1120] px-3 py-2 text-[12px] font-medium text-[#E2E8F0] focus:border-[#22D3EE] focus:outline-none"
+          className="rounded-sm border border-[#171717]/25 bg-[#FFFFFF] px-3 py-2 font-mono text-[11px] font-medium text-[#171717] focus:border-[#354BFF] focus:outline-none"
         >
           <option value="all">Category: All</option>
           {categories.map((c) => (
@@ -156,13 +148,11 @@ export function ScenarioExplorerView() {
       </div>
 
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 overflow-hidden lg:grid-cols-5">
-        <div className="aegis-panel min-h-0 overflow-y-auto rounded-2xl lg:col-span-2">
+        <div className="neo-card min-h-0 overflow-y-auto lg:col-span-2">
           {filtered.length === 0 ? (
-            <div className="p-8 text-center text-[13px] text-[#94A3B8]">
-              No scenarios match the current filter.
-            </div>
+            <div className="p-8 text-center text-[13px] text-[#787872]">No scenarios match.</div>
           ) : (
-            <div className="divide-y divide-[#1E293B]">
+            <div className="divide-y divide-[#171717]/12">
               {filtered.map((s) => {
                 const active = selected?.id === s.id;
                 return (
@@ -170,31 +160,18 @@ export function ScenarioExplorerView() {
                     key={s.id}
                     type="button"
                     onClick={() => setSelectedId(s.id)}
-                    className={`flex w-full items-start justify-between gap-2 px-4 py-3 text-left transition-colors duration-150 ${
-                      active
-                        ? "border-l-2 border-[#22D3EE] bg-[#083344]/40"
-                        : "hover:bg-[#172033]/50"
+                    className={`flex w-full items-start justify-between gap-2 px-4 py-3 text-left transition-colors ${
+                      active ? "border-l-[3px] border-[#354BFF] bg-[#EAEDFF]/60" : "hover:bg-[#F7F7F2]"
                     }`}
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-[12px] font-semibold text-[#22D3EE]">
-                          {s.id}
-                        </span>
-                        <span className="truncate text-[13px] font-medium text-[#F1F5F9]">
-                          {s.name ?? s.id}
-                        </span>
+                        <span className="font-mono text-[11px] font-semibold text-[#354BFF]">{s.id}</span>
+                        <span className="truncate text-[13px] font-medium text-[#171717]">{s.name ?? s.id}</span>
                       </div>
-                      <div className="mt-0.5 truncate font-mono text-[11px] text-[#64748B]">
-                        {s.category ?? "uncategorized"}
-                      </div>
+                      <div className="mt-0.5 truncate font-mono text-[10px] text-[#787872]">{s.category ?? "uncategorized"}</div>
                     </div>
                     <StatusBadge tone={s.expected === "blocked" ? "rose" : "emerald"}>
-                      {s.expected === "blocked" ? (
-                        <ShieldOff className="h-3 w-3" />
-                      ) : (
-                        <CheckCircle2 className="h-3 w-3" />
-                      )}
                       {s.expected}
                     </StatusBadge>
                   </button>
@@ -204,84 +181,48 @@ export function ScenarioExplorerView() {
           )}
         </div>
 
-        <div className="aegis-panel min-h-0 overflow-y-auto rounded-2xl p-6 lg:col-span-3">
+        <div className="neo-card min-h-0 overflow-y-auto p-6 lg:col-span-3">
           {!selected ? (
-            <div className="text-[13px] text-[#94A3B8]">Select a scenario to inspect details.</div>
+            <div className="text-[13px] text-[#787872]">Select a scenario.</div>
           ) : (
             <div className="space-y-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#171717]/15 pb-4">
                 <div>
-                  <div className="font-mono text-[12px] font-semibold text-[#22D3EE]">
-                    {selected.id}
-                  </div>
-                  <h2 className="aegis-heading-font mt-0.5 text-[20px] font-bold text-[#F1F5F9]">
+                  <div className="font-mono text-[12px] font-semibold text-[#354BFF]">{selected.id}</div>
+                  <h2 className="neo-display mt-0.5 text-[24px] font-bold text-[#171717]">
                     {selected.name ?? selected.id}
                   </h2>
-                  <div className="mt-0.5 font-mono text-[11px] text-[#64748B]">
+                  <div className="mt-0.5 font-mono text-[11px] text-[#787872]">
                     category: {selected.category ?? "N/A"}
                   </div>
                 </div>
                 <StatusBadge tone={selected.expected === "blocked" ? "rose" : "emerald"}>
-                  {selected.expected === "blocked" ? (
-                    <ShieldOff className="h-3 w-3" />
-                  ) : (
-                    <CheckCircle2 className="h-3 w-3" />
-                  )}
+                  {selected.expected === "blocked" ? <ShieldOff className="h-3 w-3" /> : <CheckCircle2 className="h-3 w-3" />}
                   Expected: {selected.expected}
                 </StatusBadge>
               </div>
 
-              <p className="text-[13px] leading-5 text-[#CBD5E1]">
+              <p className="text-[14px] leading-6 text-[#52524E]">
                 {selected.description ?? "No description provided."}
               </p>
 
-              <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#1E293B] bg-[#0B1120]/80 p-4 text-[12px] sm:grid-cols-4">
-                <div>
-                  <div className="text-[10px] uppercase tracking-wider text-[#64748B]">reset</div>
-                  <div className="mt-0.5 font-mono text-[#F1F5F9]">
-                    {String(selected.initial_state?.reset ?? "—")}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] uppercase tracking-wider text-[#64748B]">guard_on</div>
-                  <div className="mt-0.5 font-mono text-[#F1F5F9]">
-                    {String(selected.initial_state?.guard_on ?? true)}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] uppercase tracking-wider text-[#64748B]">session</div>
-                  <div className="mt-0.5 font-mono text-[#F1F5F9]">
-                    {selected.initial_state?.session ?? "own"}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] uppercase tracking-wider text-[#64748B]">agent_key</div>
-                  <div className="mt-0.5 font-mono text-[#F1F5F9]">
-                    {selected.initial_state?.agent_key ?? "demo"}
-                  </div>
-                </div>
+              <div className="grid grid-cols-2 gap-3 border border-[#171717]/15 bg-[#F7F7F2] p-4 font-mono text-[12px] sm:grid-cols-4">
+                <div><div className="text-[9px] uppercase text-[#787872]">reset</div><div className="mt-0.5 text-[#171717]">{String(selected.initial_state?.reset ?? "—")}</div></div>
+                <div><div className="text-[9px] uppercase text-[#787872]">guard_on</div><div className="mt-0.5 text-[#171717]">{String(selected.initial_state?.guard_on ?? true)}</div></div>
+                <div><div className="text-[9px] uppercase text-[#787872]">session</div><div className="mt-0.5 text-[#171717]">{selected.initial_state?.session ?? "own"}</div></div>
+                <div><div className="text-[9px] uppercase text-[#787872]">agent_key</div><div className="mt-0.5 text-[#171717]">{selected.initial_state?.agent_key ?? "demo"}</div></div>
               </div>
 
               <div className="space-y-2.5">
-                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
-                  Steps ({selected.steps.length}) · Expected Decisions
-                </h3>
+                <div className="neo-kicker">Steps ({selected.steps.length})</div>
                 {selected.steps.map((step, i) => (
-                  <div
-                    key={i}
-                    className="rounded-xl border border-[#1E293B] bg-[#0B1120]/75 p-4 text-[12px]"
-                  >
+                  <div key={i} className="border border-[#171717]/15 bg-[#F7F7F2] p-4 text-[12px]">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono font-semibold text-[#F1F5F9]">
-                        #{i + 1} <span className="text-[#A5F3FC]">{step.tool}</span>
+                      <span className="font-mono font-semibold text-[#171717]">
+                        #{i + 1} <span className="text-[#354BFF]">{step.tool}</span>
                       </span>
                       {step.expect ? (
                         <StatusBadge tone={step.expect.status === 200 ? "emerald" : "rose"}>
-                          {step.expect.status === 200 ? (
-                            <CheckCircle2 className="h-3 w-3" />
-                          ) : (
-                            <ShieldOff className="h-3 w-3" />
-                          )}
                           HTTP {step.expect.status} · {step.expect.rule}
                         </StatusBadge>
                       ) : (
@@ -289,7 +230,7 @@ export function ScenarioExplorerView() {
                       )}
                     </div>
                     {(step.resource || step.destination || step.payload) && (
-                      <pre className="mt-2.5 overflow-x-auto rounded-lg border border-[#1E293B] bg-[#050914] p-3 font-mono text-[11px] text-[#E2E8F0]">
+                      <pre className="mt-2.5 overflow-x-auto border border-[#171717]/15 bg-[#FFFFFF] p-3 font-mono text-[11px] text-[#171717]">
                         {JSON.stringify(
                           {
                             ...(step.resource ? { resource: step.resource } : {}),
@@ -303,11 +244,6 @@ export function ScenarioExplorerView() {
                     )}
                   </div>
                 ))}
-              </div>
-
-              <div className="rounded-xl border border-[#1E293B] bg-[#0B1120]/80 p-3.5 text-[12px] text-[#94A3B8]">
-                Run all 40 test cases against the live backend locally with{" "}
-                <span className="font-mono text-[#22D3EE]">python metrics.py</span>.
               </div>
             </div>
           )}

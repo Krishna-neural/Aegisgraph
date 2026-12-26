@@ -6,7 +6,7 @@ interface ConfirmDialogProps {
   title: string;
   description: string;
   confirmLabel: string;
-  confirmTone?: "cyan" | "gold" | "amber" | "rose";
+  confirmTone?: "blue" | "cyan" | "gold" | "amber" | "rose";
   busy?: boolean;
   children?: ReactNode;
   onCancel: () => void;
@@ -14,17 +14,19 @@ interface ConfirmDialogProps {
 }
 
 const CONFIRM_CLASS = {
-  cyan: "bg-[#22D3EE] text-[#050914] hover:bg-[#67E8F9] shadow-[0_0_20px_-6px_rgba(34,211,238,0.65)]",
-  gold: "bg-[#22D3EE] text-[#050914] hover:bg-[#67E8F9] shadow-[0_0_20px_-6px_rgba(34,211,238,0.65)]",
-  amber: "bg-[#F59E0B] text-[#1C1003] hover:bg-[#FBBF24]",
-  rose: "bg-[#EF4444] text-[#FFFFFF] hover:bg-[#F87171]",
+  blue: "bg-[#354BFF] text-[#FFFFFF] hover:bg-[#2438E0]",
+  cyan: "bg-[#354BFF] text-[#FFFFFF] hover:bg-[#2438E0]",
+  gold: "bg-[#171717] text-[#F7F7F2] hover:bg-[#354BFF]",
+  amber: "bg-[#171717] text-[#D7F36A] hover:bg-[#2B2B2B]",
+  rose: "bg-[#C92A2A] text-[#FFFFFF] hover:bg-[#A61E1E]",
 };
 
-const ICON_CONTAINER_CLASS = {
-  cyan: "bg-[#083344]/80 border-[#22D3EE]/50 text-[#22D3EE]",
-  gold: "bg-[#083344]/80 border-[#22D3EE]/50 text-[#22D3EE]",
-  amber: "bg-[#2D1A06]/90 border-[#F59E0B]/50 text-[#F59E0B]",
-  rose: "bg-[#2C0F14]/90 border-[#EF4444]/50 text-[#EF4444]",
+const ICON_CLASS = {
+  blue: "bg-[#EAEDFF] text-[#354BFF] border-[#354BFF]/35",
+  cyan: "bg-[#EAEDFF] text-[#354BFF] border-[#354BFF]/35",
+  gold: "bg-[#D7F36A] text-[#171717] border-[#171717]",
+  amber: "bg-[#FEF3C7] text-[#9A5800] border-[#9A5800]/35",
+  rose: "bg-[#FDECEC] text-[#C92A2A] border-[#C92A2A]/35",
 };
 
 export function ConfirmDialog({
@@ -32,7 +34,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
-  confirmTone = "cyan",
+  confirmTone = "blue",
   busy = false,
   children,
   onCancel,
@@ -61,24 +63,24 @@ export function ConfirmDialog({
         aria-label="Close confirmation dialog"
         onClick={onCancel}
         disabled={busy}
-        className="fixed inset-0 bg-[#050914]/80 backdrop-blur-sm"
+        className="fixed inset-0 bg-[#171717]/40 backdrop-blur-[2px]"
       />
-      <div className="animate-modal-in aegis-panel-glass relative z-10 w-full max-w-md rounded-2xl p-6">
+      <div className="animate-modal-in relative z-10 w-full max-w-md rounded-sm border border-[#171717] bg-[#FFFFFF] p-6 shadow-[8px_8px_0_rgba(23,23,23,0.12)]">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-start gap-3.5">
             <div
-              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${ICON_CONTAINER_CLASS[confirmTone]}`}
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-sm border ${ICON_CLASS[confirmTone]}`}
             >
               <AlertTriangle className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
               <h3
                 id="confirm-dialog-title"
-                className="aegis-heading-font text-[18px] font-semibold leading-6 tracking-[-0.02em] text-[#F1F5F9]"
+                className="neo-display text-[20px] font-bold leading-6 text-[#171717]"
               >
                 {title}
               </h3>
-              <p className="mt-1.5 text-[13px] leading-5 text-[#94A3B8]">
+              <p className="mt-1.5 text-[13px] leading-5 text-[#52524E]">
                 {description}
               </p>
             </div>
@@ -87,7 +89,7 @@ export function ConfirmDialog({
             type="button"
             onClick={onCancel}
             disabled={busy}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#1E293B] bg-[#0F172A] text-[#94A3B8] transition-colors hover:border-[#334155] hover:text-[#F1F5F9]"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border border-[#171717]/20 text-[#52524E] transition-colors hover:border-[#171717] hover:text-[#171717]"
             aria-label="Close confirmation dialog"
           >
             <X className="h-4 w-4" />
@@ -96,12 +98,12 @@ export function ConfirmDialog({
 
         {children && <div className="mt-5">{children}</div>}
 
-        <div className="mt-6 flex items-center justify-end gap-2.5 border-t border-[#1E293B] pt-4">
+        <div className="mt-6 flex items-center justify-end gap-2.5 border-t border-[#171717]/15 pt-4">
           <button
             type="button"
             disabled={busy}
             onClick={onCancel}
-            className="rounded-xl border border-[#334155]/70 bg-[#0F172A] px-4 py-2 text-[13px] font-medium text-[#E2E8F0] transition-colors hover:bg-[#172033]"
+            className="rounded-sm border border-[#171717]/25 bg-[#F7F7F2] px-4 py-2 text-[13px] font-medium text-[#171717] transition-colors hover:border-[#171717]"
           >
             Cancel
           </button>
@@ -109,7 +111,7 @@ export function ConfirmDialog({
             type="button"
             disabled={busy}
             onClick={onConfirm}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-[13px] font-semibold transition-all duration-150 disabled:opacity-50 ${CONFIRM_CLASS[confirmTone]}`}
+            className={`inline-flex items-center gap-2 rounded-sm px-4 py-2 text-[13px] font-semibold transition-colors disabled:opacity-50 ${CONFIRM_CLASS[confirmTone]}`}
           >
             {confirmLabel}
           </button>

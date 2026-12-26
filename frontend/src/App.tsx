@@ -32,7 +32,7 @@ function errorMessage(err: unknown): string {
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<NavTab>("overview");
+  const [activeTab, setActiveTab] = useState<NavTab>("graph");
   // Never show "Connected" before a real request succeeds.
   const [connectionState, setConnectionState] = useState<ConnectionState>("connecting");
   const [connectionError, setConnectionError] = useState<string | null>(null);
@@ -321,7 +321,7 @@ export default function App() {
                 onRefresh={() => void loadAll()}
               />
             ) : (
-              <div className="flex h-full items-center justify-center bg-[#050914] p-8 text-[13px] text-[#94A3B8]">
+              <div className="flex h-full items-center justify-center bg-[#F7F7F2] p-8 font-mono text-[13px] text-[#52524E]">
                 {connectionState === "connecting"
                   ? "Loading security graph…"
                   : "Backend disconnected. Start Uvicorn on 127.0.0.1:8000 and click Refresh."}

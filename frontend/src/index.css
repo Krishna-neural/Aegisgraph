@@ -3,47 +3,37 @@
 
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-display: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* AegisGraph Cyber Midnight Design System */
-  --color-bg-deep: #050914;
-  --color-bg-surface: #0B1120;
-  --color-bg-elevated: #0F172A;
-  --color-bg-high: #172033;
+  /* Neo-Editorial Cyber Intelligence Tokens */
+  --color-paper: #f7f7f2;
+  --color-paper-alt: #efefe7;
+  --color-surface: #ffffff;
 
-  --color-border-subtle: #1E293B;
-  --color-border-strong: #334155;
+  --color-ink: #171717;
+  --color-ink-secondary: #52524e;
+  --color-ink-muted: #787872;
+  --color-rule: rgba(23, 23, 23, 0.14);
+  --color-rule-strong: #171717;
 
-  --color-text-primary: #F1F5F9;
-  --color-text-secondary: #94A3B8;
-  --color-text-muted: #64748B;
+  --color-electric: #354bff;
+  --color-electric-hover: #2438e0;
+  --color-electric-soft: #eaedff;
 
-  --color-cyan: #22D3EE;
-  --color-cyan-dim: #083344;
-  --color-cyan-text: #A5F3FC;
+  --color-lime: #d7f36a;
+  --color-lime-dim: #edf8bc;
 
-  --color-violet: #8B5CF6;
-  --color-violet-dim: #2E1065;
-  --color-violet-text: #DDD6FE;
-
-  --color-ok: #10B981;
-  --color-ok-dim: #06281E;
-  --color-ok-text: #6EE7B7;
-
-  --color-warn: #F59E0B;
-  --color-warn-dim: #2D1A06;
-  --color-warn-text: #FCD34D;
-
-  --color-danger: #EF4444;
-  --color-danger-dim: #2C0F14;
-  --color-danger-text: #FCA5A5;
+  --color-ok: #146c43;
+  --color-ok-bg: #e6f4ec;
+  --color-warn: #9a5800;
+  --color-warn-bg: #fef3c7;
+  --color-danger: #c92a2a;
+  --color-danger-bg: #fdecec;
 }
 
 :root {
-  color-scheme: dark;
-  --surface-glass: rgba(11, 17, 32, 0.78);
-  --surface-card: rgba(15, 23, 42, 0.72);
+  color-scheme: light;
 }
 
 html,
@@ -51,76 +41,74 @@ body,
 #root {
   height: 100%;
   margin: 0;
-  background-color: #050914;
-  color: #f1f5f9;
+  background-color: #f7f7f2;
+  color: #171717;
   font-family: var(--font-sans);
   overflow: hidden;
 }
 
-/* Subtle architectural ambient backdrop */
-.aegis-grid-bg {
-  background-color: #050914;
+/* Editorial architectural paper grid — whisper-subtle graph coordinate texture */
+.neo-paper-bg {
+  background-color: #f7f7f2;
   background-image:
-    radial-gradient(ellipse 68% 42% at 15% -5%, rgba(34, 211, 238, 0.085), transparent 65%),
-    radial-gradient(ellipse 52% 38% at 88% 0%, rgba(139, 92, 246, 0.085), transparent 62%),
-    linear-gradient(to right, rgba(30, 41, 59, 0.22) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(30, 41, 59, 0.22) 1px, transparent 1px);
-  background-size: auto, auto, 48px 48px, 48px 48px;
+    linear-gradient(to right, rgba(23, 23, 23, 0.032) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(23, 23, 23, 0.032) 1px, transparent 1px);
+  background-size: 64px 64px;
 }
 
-.aegis-panel {
-  background: linear-gradient(180deg, rgba(15, 23, 42, 0.84) 0%, rgba(11, 17, 32, 0.92) 100%);
-  border: 1px solid rgba(51, 65, 85, 0.55);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.03),
-    0 12px 32px -18px rgba(0, 0, 0, 0.75);
+/* Editorial crisp card — minimal border, restrained print shadow */
+.neo-card {
+  background-color: #ffffff;
+  border: 1px solid rgba(23, 23, 23, 0.14);
+  box-shadow: 0 1px 0 rgba(23, 23, 23, 0.03);
 }
 
-.aegis-panel-glass {
-  background: rgba(11, 17, 32, 0.78);
-  border: 1px solid rgba(51, 65, 85, 0.6);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.04),
-    0 16px 40px -20px rgba(0, 0, 0, 0.8);
+.neo-card-ink {
+  background-color: #ffffff;
+  border: 1px solid #171717;
 }
 
-.aegis-card-hover {
+.neo-card-hover {
   transition:
     transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
     border-color 180ms ease,
-    box-shadow 180ms ease,
     background-color 180ms ease;
 }
 
-.aegis-card-hover:hover {
+.neo-card-hover:hover {
   transform: translateY(-2px);
-  border-color: rgba(34, 211, 238, 0.38);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.05),
-    0 18px 36px -22px rgba(34, 211, 238, 0.25);
+  border-color: #171717;
 }
 
-.aegis-heading-font {
+.neo-display {
   font-family: var(--font-display);
+  letter-spacing: -0.035em;
 }
 
-/* Focus ring consistency */
+.neo-kicker {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #52524e;
+}
+
+/* Crisp accessible focus ring */
 button:focus-visible,
 a:focus-visible,
 select:focus-visible,
 input:focus-visible,
 tr:focus-visible {
-  outline: 2px solid #22d3ee;
+  outline: 2px solid #354bff;
   outline-offset: 2px;
 }
 
-/* Keyframes (GPU compositor properties only: transform, opacity) */
-@keyframes aegis-fade-up {
+/* Purposeful subtle editorial animations */
+@keyframes neo-rise {
   from {
     opacity: 0;
-    transform: translate3d(0, 10px, 0);
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
@@ -128,10 +116,10 @@ tr:focus-visible {
   }
 }
 
-@keyframes aegis-scale-in {
+@keyframes neo-scale {
   from {
     opacity: 0;
-    transform: translate3d(0, 6px, 0) scale(0.975);
+    transform: translate3d(0, 4px, 0) scale(0.985);
   }
   to {
     opacity: 1;
@@ -139,10 +127,10 @@ tr:focus-visible {
   }
 }
 
-@keyframes aegis-slide-in-right {
+@keyframes neo-slide-right {
   from {
     opacity: 0;
-    transform: translate3d(18px, 0, 0);
+    transform: translate3d(16px, 0, 0);
   }
   to {
     opacity: 1;
@@ -150,10 +138,10 @@ tr:focus-visible {
   }
 }
 
-@keyframes aegis-slide-in-up {
+@keyframes neo-slide-up {
   from {
     opacity: 0;
-    transform: translate3d(0, 14px, 0);
+    transform: translate3d(0, 12px, 0);
   }
   to {
     opacity: 1;
@@ -161,7 +149,7 @@ tr:focus-visible {
   }
 }
 
-@keyframes aegis-shimmer {
+@keyframes neo-shimmer {
   0% {
     background-position: -200% 0;
   }
@@ -170,7 +158,7 @@ tr:focus-visible {
   }
 }
 
-@keyframes aegis-pulse-dot {
+@keyframes neo-pulse-dot {
   0%,
   100% {
     transform: scale(1);
@@ -178,69 +166,60 @@ tr:focus-visible {
   }
   50% {
     transform: scale(1.45);
-    opacity: 0.45;
+    opacity: 0.4;
   }
 }
 
-@keyframes aegis-dash {
+@keyframes neo-dash {
   to {
     stroke-dashoffset: -28;
   }
 }
 
 .animate-page-enter {
-  animation: aegis-fade-up 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: neo-rise 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-card-enter {
-  animation: aegis-fade-up 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: neo-rise 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-modal-in {
-  animation: aegis-scale-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: neo-scale 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-drawer-in {
-  animation: aegis-slide-in-right 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: neo-slide-right 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-toast-in {
-  animation: aegis-slide-in-up 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: neo-slide-up 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-status-pulse {
-  animation: aegis-pulse-dot 2s ease-in-out infinite;
+  animation: neo-pulse-dot 2.1s ease-in-out infinite;
 }
 
-.aegis-skeleton {
-  background: linear-gradient(
-    90deg,
-    rgba(30, 41, 59, 0.55) 25%,
-    rgba(51, 65, 85, 0.65) 50%,
-    rgba(30, 41, 59, 0.55) 75%
-  );
+.neo-skeleton {
+  background: linear-gradient(90deg, #ecece4 25%, #e2e2d8 50%, #ecece4 75%);
   background-size: 200% 100%;
-  animation: aegis-shimmer 1.5s ease-in-out infinite;
+  animation: neo-shimmer 1.4s ease-in-out infinite;
 }
 
-/* Attack-path edge styling used exclusively on active compromised/attack edges */
-.attack-glow {
-  filter: drop-shadow(0 0 6px rgba(239, 68, 68, 0.5));
-}
-
+/* Flowing attack & cut edges on warm editorial paper */
 .attack-edge-dash .react-flow__edge-path {
   stroke-dasharray: 8 6;
-  animation: aegis-dash 0.9s linear infinite;
+  animation: neo-dash 0.95s linear infinite;
 }
 
 .cut-edge-dash .react-flow__edge-path {
   stroke-dasharray: 6 5;
-  animation: aegis-dash 0.7s linear infinite;
+  animation: neo-dash 0.72s linear infinite;
 }
 
-/* Midnight Cyber theme overrides for React Flow */
+/* Light editorial overrides for React Flow */
 .react-flow {
-  background-color: #050914;
+  background-color: #f7f7f2;
 }
 
 .react-flow__edge-textwrapper text {
@@ -248,28 +227,27 @@ tr:focus-visible {
 }
 
 .react-flow__controls {
-  background: rgba(11, 17, 32, 0.92);
-  border: 1px solid rgba(51, 65, 85, 0.7);
-  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #171717;
+  border-radius: 6px;
   overflow: hidden;
-  backdrop-filter: blur(10px);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 4px 16px rgba(23, 23, 23, 0.08);
 }
 
 .react-flow__controls-button {
-  background: transparent;
-  border-bottom: 1px solid rgba(30, 41, 59, 0.9);
-  fill: #94a3b8;
-  color: #94a3b8;
+  background: #ffffff;
+  border-bottom: 1px solid rgba(23, 23, 23, 0.14);
+  fill: #171717;
+  color: #171717;
   width: 32px;
   height: 32px;
-  transition: background-color 150ms ease, color 150ms ease;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 .react-flow__controls-button:hover {
-  background: rgba(34, 211, 238, 0.12);
-  fill: #a5f3fc;
-  color: #a5f3fc;
+  background: #d7f36a;
+  fill: #171717;
+  color: #171717;
 }
 
 .react-flow__controls-button:last-child {
@@ -277,35 +255,35 @@ tr:focus-visible {
 }
 
 .react-flow__minimap {
-  background: rgba(11, 17, 32, 0.9) !important;
-  border: 1px solid rgba(51, 65, 85, 0.7) !important;
-  border-radius: 10px !important;
+  background: #ffffff !important;
+  border: 1px solid #171717 !important;
+  border-radius: 6px !important;
   overflow: hidden;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 4px 16px rgba(23, 23, 23, 0.08);
 }
 
 .react-flow__attribution {
   display: none;
 }
 
-/* Clean custom scrollbars */
+/* Editorial scrollbars */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #334155 #050914;
+  scrollbar-color: rgba(23, 23, 23, 0.22) transparent;
 }
 *::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 *::-webkit-scrollbar-track {
-  background: #050914;
+  background: transparent;
 }
 *::-webkit-scrollbar-thumb {
-  background: #233047;
+  background: rgba(23, 23, 23, 0.2);
   border-radius: 9999px;
 }
 *::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: rgba(23, 23, 23, 0.38);
 }
 
 /* Respect reduced motion accessibility preference */
@@ -319,7 +297,7 @@ tr:focus-visible {
     scroll-behavior: auto !important;
   }
 
-  .aegis-card-hover:hover {
+  .neo-card-hover:hover {
     transform: none;
   }
 

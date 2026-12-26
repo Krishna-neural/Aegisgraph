@@ -11,19 +11,19 @@ export interface ToastItem {
 
 const STYLES: Record<ToastTone, { container: string; icon: typeof Info; iconClass: string }> = {
   success: {
-    container: "border-[#10B981]/50 bg-[#06281E]/95 text-[#D1FAE5]",
+    container: "border-[#171717] bg-[#D7F36A] text-[#171717]",
     icon: CheckCircle2,
-    iconClass: "text-[#10B981]",
+    iconClass: "text-[#171717]",
   },
   error: {
-    container: "border-[#EF4444]/55 bg-[#2C0F14]/95 text-[#FEE2E2]",
+    container: "border-[#C92A2A] bg-[#FDECEC] text-[#7F1D1D]",
     icon: AlertCircle,
-    iconClass: "text-[#EF4444]",
+    iconClass: "text-[#C92A2A]",
   },
   info: {
-    container: "border-[#22D3EE]/50 bg-[#083344]/95 text-[#CFFAFE]",
+    container: "border-[#171717] bg-[#FFFFFF] text-[#171717]",
     icon: Info,
-    iconClass: "text-[#22D3EE]",
+    iconClass: "text-[#354BFF]",
   },
 };
 
@@ -47,13 +47,13 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
           <div
             key={toast.id}
             role={toast.tone === "error" ? "alert" : "status"}
-            className={`animate-toast-in pointer-events-auto flex items-start gap-2.5 rounded-xl border px-4 py-3 text-[13px] shadow-2xl backdrop-blur-md ${meta.container}`}
+            className={`animate-toast-in pointer-events-auto flex items-start gap-2.5 rounded-sm border px-4 py-3 text-[13px] shadow-[0_8px_24px_rgba(23,23,23,0.12)] ${meta.container}`}
           >
             <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${meta.iconClass}`} aria-hidden="true" />
             <div className="min-w-0 flex-1">
-              <div className="font-medium leading-5">{toast.title}</div>
+              <div className="font-semibold leading-5">{toast.title}</div>
               {toast.detail && (
-                <div className="mt-0.5 break-words font-mono text-[11px] opacity-85">
+                <div className="mt-0.5 break-words font-mono text-[11px] opacity-80">
                   {toast.detail}
                 </div>
               )}
@@ -62,7 +62,7 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
               type="button"
               onClick={() => onDismiss(toast.id)}
               aria-label="Dismiss notification"
-              className="rounded-md p-0.5 opacity-75 transition-opacity hover:opacity-100"
+              className="rounded-sm p-0.5 opacity-70 transition-opacity hover:opacity-100"
             >
               <X className="h-3.5 w-3.5" />
             </button>

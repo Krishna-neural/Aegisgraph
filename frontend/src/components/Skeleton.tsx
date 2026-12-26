@@ -3,5 +3,5 @@ interface SkeletonProps {
 }
 
 export function Skeleton({ className = "" }: SkeletonProps) {
-  return <div aria-hidden="true" className={`aegis-skeleton rounded-lg ${className}`} />;
+  return <div aria-hidden="true" className={`neo-skeleton rounded-sm ${className}`} />;
 }
