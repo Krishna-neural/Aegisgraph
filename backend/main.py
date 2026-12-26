@@ -69,6 +69,15 @@ class GuardRequest(BaseModel):
     on: StrictBool
 
 
+class GraphImportRequest(BaseModel):
+    """Request schema for importing a validated permission graph JSON."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    nodes: list[dict[str, Any]]
+    edges: list[dict[str, Any]]
+
+
 def _execute_proxy_call(
     app_state: Any,
     *,
@@ -344,6 +353,26 @@ def create_app(
         """Return the active permission graph deterministically."""
         with application.state.lock:
             return application.state.graph_engine.serialize()
+
+    @application.post("/graph/import", dependencies=[Depends(verify_local_origin)])
+    def import_graph(
+        body: GraphImportRequest,
+        request: Request,
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Validate and atomically replace the active graph from uploaded JSON."""
+        app_state = request.app.state
+        with app_state.lock:
+            try:
+                loaded_graph = app_state.graph_engine.replace_graph(
+                    {"nodes": body.nodes, "edges": body.edges}
+                )
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=str(exc),
+                ) from exc
+            app_state.guard.clear_sessions()
+            return loaded_graph
 
     @application.get("/overview")
     def get_overview() -> dict[str, Any]:

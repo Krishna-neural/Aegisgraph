@@ -24,6 +24,7 @@ import {
   Maximize2,
   RefreshCw,
   ShieldAlert,
+  Upload,
   User,
   Wrench,
 } from "lucide-react";
@@ -304,6 +305,7 @@ interface BlastGraphInnerProps {
   onSelectNode: (nodeId: string) => void;
   onSelectEdge: (edge: SelectedEdgeInfo) => void;
   onRefresh: () => void;
+  onOpenImport?: () => void;
 }
 
 function BlastGraphInner({
@@ -317,6 +319,7 @@ function BlastGraphInner({
   onSelectNode,
   onSelectEdge,
   onRefresh,
+  onOpenImport,
 }: BlastGraphInnerProps) {
   const { fitView } = useReactFlow();
   const [hoveredNode, setHoveredNode] = useState<{
@@ -581,6 +584,17 @@ function BlastGraphInner({
               <Lock className="h-3 w-3" />
               Contained
             </StatusBadge>
+          )}
+          {onOpenImport && (
+            <button
+              type="button"
+              onClick={onOpenImport}
+              disabled={busy}
+              className="inline-flex h-8 items-center gap-1.5 rounded-sm bg-[#354BFF] px-3 font-mono text-[11px] font-semibold text-[#FFFFFF] transition-colors hover:bg-[#2438E0] disabled:opacity-50"
+            >
+              <Upload className="h-3 w-3" />
+              <span>Import JSON</span>
+            </button>
           )}
           <button
             type="button"

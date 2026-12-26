@@ -839,3 +839,56 @@ def test_revoked_env_attack_guard_off_sends_no_secret_in_webhook(
         assert "FAKE_DB_URL_123" not in inbox[0]["message"]
         assert "FAKE_STAGING_DB_URL_456" not in inbox[0]["message"]
         assert data["webhook_inbox"] == inbox
+
+
+def test_graph_import_validation_origin_and_session_reset(tmp_path: Path) -> None:
+    client, _ = _make_app_client(tmp_path)
+    with client:
+        # Disallowed origin rejected.
+        bad_origin = client.post(
+            "/graph/import",
+            headers={"Origin": "https://evil.example"},
+            json={"nodes": [], "edges": []},
+        )
+        assert bad_origin.status_code == 403
+
+        # Invalid schema (unknown edge endpoint) rejected without mutating graph.
+        before_count = len(client.get("/graph").json()["nodes"])
+        bad_schema = client.post(
+            "/graph/import",
+            json={
+                "nodes": [{"id": "agent_a", "label": "A", "type": "agent"}],
+                "edges": [{"source": "agent_a", "target": "missing", "revocable": True}],
+            },
+        )
+        assert bad_schema.status_code == 400
+        assert len(client.get("/graph").json()["nodes"]) == before_count
+
+        # Create a session first, then import a valid custom graph -> sessions cleared.
+        sid = client.post("/sessions", headers=DEMO_HEADERS).json()["session_id"]
+        custom = {
+            "nodes": [
+                {"id": "agent_ops", "label": "Ops", "type": "agent"},
+                {"id": "tool_db", "label": "DB", "type": "tool"},
+                {"id": "res_pii", "label": "PII", "type": "secret", "sensitivity": "critical"},
+            ],
+            "edges": [
+                {"source": "agent_ops", "target": "tool_db", "revocable": True},
+                {"source": "tool_db", "target": "res_pii", "revocable": False},
+            ],
+        }
+        resp = client.post("/graph/import", json=custom)
+        assert resp.status_code == 200
+        assert len(resp.json()["nodes"]) == 3
+        overview = client.get("/overview").json()
+        assert overview["critical"] == ["res_pii"]
+        assert overview["revocations"] == [["agent_ops", "tool_db"]]
+
+        # Old session is invalidated after graph swap.
+        exec_resp = client.post(
+            "/proxy/execute",
+            headers=DEMO_HEADERS,
+            json={"session_id": sid, "tool": "tool_db", "resource": "res_pii"},
+        )
+        assert exec_resp.status_code == 403
+        assert exec_resp.json()["rule"] == "R0_BAD_SESSION"

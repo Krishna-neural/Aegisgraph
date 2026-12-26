@@ -103,6 +103,12 @@ async function probe(endpoint: string): Promise<EndpointProbeResult> {
 export const api = {
   getGraph: () => request<GraphResponse>("/graph"),
 
+  importGraph: (payload: GraphResponse) =>
+    request<GraphResponse>("/graph/import", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   getOverview: () => request<OverviewResponse>("/overview"),
 
   getGuard: () => request<GuardResponse>("/guard"),

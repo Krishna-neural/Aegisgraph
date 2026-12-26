@@ -553,6 +553,13 @@ class GraphEngine:
             "graph": self.serialize(),
         }
 
+    def replace_graph(self, raw: Any) -> dict[str, list[dict[str, Any]]]:
+        """Validate raw JSON graph data and atomically replace baseline and active graph."""
+        new_graph = build_graph(raw)
+        self._baseline = copy.deepcopy(new_graph)
+        self.graph = copy.deepcopy(new_graph)
+        return self.serialize()
+
     def reset(self) -> dict[str, list[dict[str, Any]]]:
         """Restore the active graph from a deep copy of the baseline."""
         self.graph = copy.deepcopy(self._baseline)

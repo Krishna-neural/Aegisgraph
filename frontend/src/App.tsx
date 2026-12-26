@@ -3,6 +3,7 @@ import { AuditPanel } from "./components/AuditPanel";
 import { BlastGraph, type SelectedEdgeInfo } from "./components/BlastGraph";
 import { DemoLabView } from "./components/DemoLabView";
 import { GuardRulesView } from "./components/GuardRulesView";
+import { ImportGraphModal } from "./components/ImportGraphModal";
 import { LayoutShell } from "./components/LayoutShell";
 import { OverviewView } from "./components/OverviewView";
 import { RevocationAnalysisView } from "./components/RevocationAnalysisView";
@@ -57,6 +58,7 @@ export default function App() {
   const [lastAttackOn, setLastAttackOn] = useState<DemoRunResponse | null>(null);
   const [runningScenario, setRunningScenario] = useState<DemoScenario | null>(null);
   const [selectedAuditEntry, setSelectedAuditEntry] = useState<AuditEntry | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const dismissToast = useCallback((id: number) => {
@@ -255,6 +257,32 @@ export default function App() {
     setActiveTab("audit");
   }, []);
 
+  const handleImportGraph = useCallback(
+    async (rawGraph: GraphResponse) => {
+      setBusy(true);
+      try {
+        const imported = await api.importGraph(rawGraph);
+        setSelectedNodeId(null);
+        setSelectedEdge(null);
+        setCompromisedNodeId(null);
+        setSimulation(null);
+        await loadAll();
+        pushToast(
+          "success",
+          "Custom graph loaded",
+          `${imported.nodes.length} nodes · ${imported.edges.length} edges active`,
+        );
+      } catch (err) {
+        const msg = errorMessage(err);
+        pushToast("error", "Import failed", msg);
+        throw new Error(msg);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [loadAll, pushToast],
+  );
+
   const selectedNode: GraphNode | null =
     graph?.nodes.find((node) => node.id === selectedNodeId) ?? null;
 
@@ -270,6 +298,13 @@ export default function App() {
       onRefresh={() => void loadAll()}
     >
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
+      <ImportGraphModal
+        open={importOpen}
+        currentGraph={graph}
+        busy={busy}
+        onClose={() => setImportOpen(false)}
+        onImport={handleImportGraph}
+      />
 
       {activeTab === "overview" && (
         <OverviewView
@@ -319,6 +354,7 @@ export default function App() {
                 onSelectNode={handleSelectNode}
                 onSelectEdge={handleSelectEdge}
                 onRefresh={() => void loadAll()}
+                onOpenImport={() => setImportOpen(true)}
               />
             ) : (
               <div className="flex h-full items-center justify-center bg-[#F7F7F2] p-8 font-mono text-[13px] text-[#52524E]">
