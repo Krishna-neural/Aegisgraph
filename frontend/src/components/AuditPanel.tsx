@@ -89,16 +89,7 @@ export function AuditPanel({
         entry.masked_payload.toLowerCase().includes(q)
       );
     });
-  }, [
-    entries,
-    decision,
-    guardFilter,
-    agentFilter,
-    toolFilter,
-    ruleFilter,
-    timeFilter,
-    query,
-  ]);
+  }, [entries, decision, guardFilter, agentFilter, toolFilter, ruleFilter, timeFilter, query]);
 
   function clearFilters() {
     setDecision("all");
@@ -111,146 +102,136 @@ export function AuditPanel({
   }
 
   return (
-    <div className="relative flex h-full min-h-0 overflow-hidden">
-      <div className="flex min-w-0 flex-1 flex-col gap-5 overflow-hidden p-6 sm:p-8">
+    <div className="relative flex h-full min-h-0 flex-col overflow-hidden lg:flex-row">
+      <div className="flex min-w-0 flex-1 flex-col gap-5 overflow-hidden p-4 sm:p-6 lg:p-8">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-[26px] font-semibold leading-9 tracking-[-0.6px] text-[#F4F4F5] sm:text-[30px] sm:leading-[38px]">
-              Audit log
+            <h1 className="aegis-heading-font text-[24px] font-bold tracking-[-0.03em] text-[#F1F5F9] sm:text-[28px]">
+              Audit Logs
             </h1>
-            <p className="mt-1 text-[13px] text-[#9E9EA9]">
-              Every SQLite field from <span className="font-mono text-[#F4F4F5]">GET /audit</span>.
-              Click any row to inspect masked payloads and rule details.
+            <p className="mt-1 text-[13px] text-[#94A3B8]">
+              Live SQLite event stream from <span className="font-mono text-[#E2E8F0]">GET /audit</span>.
+              Select any row to inspect masked payloads and rule explanations.
             </p>
           </div>
-          <span className="font-mono text-[12px] text-[#9E9EA9]">
-            Showing {filtered.length} of {entries.length}
+          <span className="rounded-full border border-[#334155]/70 bg-[#0F172A] px-3 py-1 font-mono text-[11px] text-[#94A3B8]">
+            {filtered.length} / {entries.length} events
           </span>
         </div>
 
-        {/* Multi-Facet Filter Bar */}
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#25252B] bg-[#101013] p-3">
+        {/* Filter Bar */}
+        <div className="aegis-panel flex flex-wrap items-center gap-2 rounded-2xl p-3">
           <label className="relative flex min-w-[200px] flex-1 items-center">
-            <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#9E9EA9]" />
+            <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#64748B]" />
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search id, tool, rule, session, payload…"
-              className="w-full rounded-lg border border-[#25252B] bg-[#16161A] py-2 pl-9 pr-3 text-[12px] text-[#F4F4F5] placeholder-[#9E9EA9]/65 focus:border-[#E2B96F] focus:outline-none"
+              className="w-full rounded-xl border border-[#1E293B] bg-[#0B1120] py-2 pl-9 pr-3 text-[12px] text-[#F1F5F9] placeholder-[#64748B] focus:border-[#22D3EE] focus:outline-none"
             />
           </label>
 
-          <select
-            aria-label="Filter by decision"
-            value={decision}
-            onChange={(e) => setDecision(e.target.value as DecisionFilter)}
-            className="rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
-          >
-            <option value="all">Decision: All</option>
-            <option value="allowed">Allowed</option>
-            <option value="blocked">Blocked</option>
-          </select>
-
-          <select
-            aria-label="Filter by agent"
-            value={agentFilter}
-            onChange={(e) => setAgentFilter(e.target.value)}
-            className="rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
-          >
-            <option value="all">Agent: All</option>
-            {facets.agents.map((a) => (
-              <option key={a} value={a}>
-                {a}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Filter by tool"
-            value={toolFilter}
-            onChange={(e) => setToolFilter(e.target.value)}
-            className="rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
-          >
-            <option value="all">Tool: All</option>
-            {facets.tools.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Filter by rule"
-            value={ruleFilter}
-            onChange={(e) => setRuleFilter(e.target.value)}
-            className="rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
-          >
-            <option value="all">Rule: All</option>
-            {facets.rules.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Filter by Guard state"
-            value={guardFilter}
-            onChange={(e) => setGuardFilter(e.target.value as GuardFilter)}
-            className="rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
-          >
-            <option value="all">Guard: All</option>
-            <option value="on">Guard ON</option>
-            <option value="off">Guard OFF</option>
-          </select>
-
-          <select
-            aria-label="Filter by time window"
-            value={timeFilter}
-            onChange={(e) => setTimeFilter(e.target.value as TimeFilter)}
-            className="rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
-          >
-            <option value="all">Time: All</option>
-            <option value="5m">Last 5 min</option>
-            <option value="1h">Last 1 hour</option>
-            <option value="today">Today (UTC)</option>
-          </select>
+          {[
+            {
+              label: "Filter by decision",
+              value: decision,
+              onChange: (v: string) => setDecision(v as DecisionFilter),
+              options: [
+                ["all", "Decision: All"],
+                ["allowed", "Allowed"],
+                ["blocked", "Blocked"],
+              ],
+            },
+            {
+              label: "Filter by agent",
+              value: agentFilter,
+              onChange: setAgentFilter,
+              options: [["all", "Agent: All"], ...facets.agents.map((a) => [a, a])],
+            },
+            {
+              label: "Filter by tool",
+              value: toolFilter,
+              onChange: setToolFilter,
+              options: [["all", "Tool: All"], ...facets.tools.map((t) => [t, t])],
+            },
+            {
+              label: "Filter by rule",
+              value: ruleFilter,
+              onChange: setRuleFilter,
+              options: [["all", "Rule: All"], ...facets.rules.map((r) => [r, r])],
+            },
+            {
+              label: "Filter by Guard state",
+              value: guardFilter,
+              onChange: (v: string) => setGuardFilter(v as GuardFilter),
+              options: [
+                ["all", "Guard: All"],
+                ["on", "Guard ON"],
+                ["off", "Guard OFF"],
+              ],
+            },
+            {
+              label: "Filter by time window",
+              value: timeFilter,
+              onChange: (v: string) => setTimeFilter(v as TimeFilter),
+              options: [
+                ["all", "Time: All"],
+                ["5m", "Last 5 min"],
+                ["1h", "Last 1 hour"],
+                ["today", "Today (UTC)"],
+              ],
+            },
+          ].map((ctrl) => (
+            <select
+              key={ctrl.label}
+              aria-label={ctrl.label}
+              value={ctrl.value}
+              onChange={(e) => ctrl.onChange(e.target.value)}
+              className="rounded-xl border border-[#1E293B] bg-[#0B1120] px-3 py-2 text-[12px] font-medium text-[#E2E8F0] focus:border-[#22D3EE] focus:outline-none"
+            >
+              {ctrl.options.map(([val, text]) => (
+                <option key={val} value={val}>
+                  {text}
+                </option>
+              ))}
+            </select>
+          ))}
 
           <button
             type="button"
             onClick={clearFilters}
-            className="rounded-lg bg-[#E2B96F] px-3 py-2 text-[12px] font-medium text-[#140F05] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F]"
+            className="rounded-xl bg-[#22D3EE] px-3 py-2 text-[12px] font-semibold text-[#050914] transition-colors hover:bg-[#67E8F9]"
           >
-            Clear filters
+            Clear
           </button>
         </div>
 
-        {/* Calm Hairline Audit Table */}
-        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[#25252B] bg-[#101013]">
+        {/* Data Table */}
+        <section className="aegis-panel flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl">
           {connectionState !== "connected" ? (
-            <div className="flex flex-1 items-center justify-center p-10 text-[13px] text-[#9E9EA9]">
+            <div className="flex flex-1 items-center justify-center p-10 text-[13px] text-[#94A3B8]">
               {connectionState === "connecting"
                 ? "Loading audit logs…"
                 : "Backend disconnected. Audit logs are not available."}
             </div>
           ) : entries.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#25252B] bg-[#16161A] text-[#9E9EA9]">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#1E293B] bg-[#0F172A] text-[#64748B]">
                 <ScrollText className="h-5 w-5" />
               </div>
               <div>
-                <div className="text-[16px] font-semibold text-[#F4F4F5]">
+                <div className="aegis-heading-font text-[16px] font-semibold text-[#F1F5F9]">
                   No audit entries yet
                 </div>
-                <p className="mt-1 max-w-sm text-[13px] text-[#9E9EA9]">
+                <p className="mt-1 max-w-sm text-[13px] text-[#94A3B8]">
                   Run a demo in Attack Simulator to generate proxied tool calls.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => onNavigate("simulator")}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#E2B96F] px-4 py-2 text-[13px] font-medium text-[#140F05] hover:opacity-90"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#22D3EE] px-4 py-2 text-[13px] font-semibold text-[#050914] hover:bg-[#67E8F9]"
               >
                 <FlaskConical className="h-4 w-4" />
                 Open Attack Simulator
@@ -258,17 +239,15 @@ export function AuditPanel({
             </div>
           ) : filtered.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 p-10 text-center">
-              <p className="text-[16px] font-semibold text-[#F4F4F5]">
+              <p className="aegis-heading-font text-[16px] font-semibold text-[#F1F5F9]">
                 No matching audit events
               </p>
-              <p className="text-[13px] text-[#9E9EA9]">
-                Clear or adjust the filters above.
-              </p>
+              <p className="text-[13px] text-[#94A3B8]">Clear or adjust the filters above.</p>
             </div>
           ) : (
             <div className="min-h-0 flex-1 overflow-auto">
               <table className="w-full border-collapse text-left text-[12px]">
-                <thead className="sticky top-0 z-10 border-b border-[#25252B] bg-[#16161A] text-[12px] font-medium text-[#9E9EA9]">
+                <thead className="sticky top-0 z-10 border-b border-[#1E293B] bg-[#0B1120] text-[11px] font-semibold uppercase tracking-[0.06em] text-[#64748B]">
                   <tr>
                     <th scope="col" className="px-3.5 py-3">ID</th>
                     <th scope="col" className="px-3.5 py-3">Time</th>
@@ -284,7 +263,7 @@ export function AuditPanel({
                     <th scope="col" className="px-3.5 py-3">Masked Payload</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#25252B]">
+                <tbody className="divide-y divide-[#1E293B]">
                   {filtered.map((entry) => {
                     const selected = selectedEntry?.id === entry.id;
                     return (
@@ -298,38 +277,38 @@ export function AuditPanel({
                             onSelectEntry(entry);
                           }
                         }}
-                        className={`cursor-pointer transition-colors duration-150 focus-visible:bg-[#1E1E24] focus-visible:outline-none ${
-                          selected ? "bg-[#1E1E24]" : "hover:bg-[#16161A]"
+                        className={`cursor-pointer transition-colors duration-150 ${
+                          selected ? "bg-[#083344]/45" : "hover:bg-[#172033]/55"
                         }`}
                       >
-                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#9E9EA9] tabular-nums">
+                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#64748B] tabular-nums">
                           {entry.id}
                         </td>
-                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#9E9EA9] tabular-nums">
+                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#94A3B8] tabular-nums">
                           {formatUtcTime(entry.time)}
                         </td>
-                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#F4F4F5]">
+                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#F1F5F9]">
                           {entry.agent}
                         </td>
                         <td
-                          className="max-w-[110px] truncate px-3.5 py-3 font-mono text-[#9E9EA9]"
+                          className="max-w-[110px] truncate px-3.5 py-3 font-mono text-[#64748B]"
                           title={entry.session_id}
                         >
                           {entry.session_id}
                         </td>
-                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#F4F4F5]">
+                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#A5F3FC]">
                           {entry.tool}
                         </td>
-                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#9E9EA9]">
+                        <td className="whitespace-nowrap px-3.5 py-3 font-mono text-[#94A3B8]">
                           {entry.resource ?? "—"}
                         </td>
-                        <td className="max-w-[150px] truncate px-3.5 py-3 font-mono text-[#9E9EA9]">
+                        <td className="max-w-[150px] truncate px-3.5 py-3 font-mono text-[#94A3B8]">
                           {entry.destination ?? "—"}
                         </td>
                         <td className="whitespace-nowrap px-3.5 py-3">
                           <span
-                            className={`rounded border border-[#25252B] bg-[#1E1E24] px-2 py-0.5 font-mono text-[11px] font-medium ${
-                              entry.allowed ? "text-[#9E9EA9]" : "text-[#E2B96F]"
+                            className={`rounded-md border border-[#334155]/70 bg-[#0F172A] px-2 py-0.5 font-mono text-[11px] font-medium ${
+                              entry.allowed ? "text-[#94A3B8]" : "text-[#FCA5A5]"
                             }`}
                           >
                             {entry.rule}
@@ -338,9 +317,9 @@ export function AuditPanel({
                         <td className="whitespace-nowrap px-3.5 py-3">
                           <StatusBadge tone={entry.allowed ? "emerald" : "rose"}>
                             {entry.allowed ? (
-                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              <CheckCircle2 className="h-3 w-3" />
                             ) : (
-                              <ShieldOff className="h-3.5 w-3.5" />
+                              <ShieldOff className="h-3 w-3" />
                             )}
                             {entry.allowed ? "Allowed" : "Blocked"}
                           </StatusBadge>
@@ -348,17 +327,17 @@ export function AuditPanel({
                         <td className="whitespace-nowrap px-3.5 py-3">
                           <StatusBadge tone={entry.guard_on ? "emerald" : "amber"}>
                             {entry.guard_on ? (
-                              <ShieldCheck className="h-3.5 w-3.5" />
+                              <ShieldCheck className="h-3 w-3" />
                             ) : (
-                              <ShieldAlert className="h-3.5 w-3.5" />
+                              <ShieldAlert className="h-3 w-3" />
                             )}
                             {entry.guard_on ? "ON" : "OFF"}
                           </StatusBadge>
                         </td>
-                        <td className="whitespace-nowrap px-3.5 py-3 text-right font-mono text-[#9E9EA9] tabular-nums">
+                        <td className="whitespace-nowrap px-3.5 py-3 text-right font-mono text-[#94A3B8] tabular-nums">
                           {formatLatency(entry.latency_ms)}
                         </td>
-                        <td className="max-w-[180px] truncate px-3.5 py-3 font-mono text-[#9E9EA9]">
+                        <td className="max-w-[180px] truncate px-3.5 py-3 font-mono text-[#64748B]">
                           {entry.masked_payload || "—"}
                         </td>
                       </tr>
@@ -371,35 +350,37 @@ export function AuditPanel({
         </section>
       </div>
 
-      {/* Right Event Detail Drawer (Stitch audit/code.html) */}
+      {/* Event Detail Drawer */}
       {selectedEntry && (
         <aside
           aria-labelledby="audit-drawer-title"
-          className="flex h-full w-[380px] shrink-0 flex-col border-l border-[#25252B] bg-[#101013]"
+          className="animate-drawer-in flex max-h-[45vh] w-full shrink-0 flex-col border-t border-[#1E293B] bg-[#080E1B]/95 backdrop-blur-xl lg:h-full lg:max-h-none lg:w-[380px] lg:border-l lg:border-t-0"
         >
-          <header className="flex items-start justify-between gap-3 border-b border-[#25252B] px-5 py-4">
+          <header className="flex items-start justify-between gap-3 border-b border-[#1E293B] px-5 py-4">
             <div>
-              <p className="text-[12px] font-medium text-[#9E9EA9]">Event details</p>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#64748B]">
+                Event details
+              </p>
               <h2
                 id="audit-drawer-title"
-                className="mt-0.5 font-mono text-[14px] font-medium text-[#E2B96F]"
+                className="mt-0.5 font-mono text-[15px] font-semibold text-[#22D3EE]"
               >
                 evt_{selectedEntry.id}
               </h2>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 <StatusBadge tone={selectedEntry.allowed ? "emerald" : "rose"}>
                   {selectedEntry.allowed ? (
-                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <CheckCircle2 className="h-3 w-3" />
                   ) : (
-                    <ShieldOff className="h-3.5 w-3.5" />
+                    <ShieldOff className="h-3 w-3" />
                   )}
                   {selectedEntry.allowed ? "Allowed" : "Blocked"}
                 </StatusBadge>
                 <StatusBadge tone={selectedEntry.guard_on ? "emerald" : "amber"}>
                   {selectedEntry.guard_on ? (
-                    <ShieldCheck className="h-3.5 w-3.5" />
+                    <ShieldCheck className="h-3 w-3" />
                   ) : (
-                    <ShieldAlert className="h-3.5 w-3.5" />
+                    <ShieldAlert className="h-3 w-3" />
                   )}
                   Guard {selectedEntry.guard_on ? "ON" : "OFF"}
                 </StatusBadge>
@@ -409,30 +390,28 @@ export function AuditPanel({
               type="button"
               onClick={() => onSelectEntry(null)}
               aria-label="Close detail drawer"
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#25252B] bg-[#16161A] text-[#9E9EA9] transition-colors hover:bg-[#1E1E24] hover:text-[#F4F4F5]"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#1E293B] bg-[#0F172A] text-[#94A3B8] transition-colors hover:border-[#334155] hover:text-[#F1F5F9]"
             >
               <X className="h-4 w-4" />
             </button>
           </header>
 
-          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
             <div>
-              <span className="text-[12px] font-medium text-[#9E9EA9]">Plain explanation</span>
-              <div className="mt-1.5 rounded-lg border border-[#25252B] bg-[#16161A] p-3.5">
-                <div className="font-mono text-[12px] font-medium text-[#E2B96F]">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+                Policy Explanation
+              </span>
+              <div className="mt-1.5 rounded-xl border border-[#1E293B] bg-[#0F172A]/85 p-3.5">
+                <div className={`font-mono text-[12px] font-semibold ${selectedEntry.allowed ? "text-[#6EE7B7]" : "text-[#FCA5A5]"}`}>
                   {selectedEntry.rule}
                 </div>
-                <p className="mt-1 text-[13px] leading-5 text-[#F4F4F5]">
+                <p className="mt-1 text-[12px] leading-5 text-[#E2E8F0]">
                   {getRuleMeta(selectedEntry.rule).description}
-                </p>
-                <p className="mt-2 text-[11px] text-[#9E9EA9]">
-                  Graph <span className="font-mono">path</span>: Not available on{" "}
-                  <span className="font-mono">GET /audit</span>.
                 </p>
               </div>
             </div>
 
-            <dl className="divide-y divide-[#25252B] rounded-lg border border-[#25252B] bg-[#16161A] text-[12px]">
+            <dl className="divide-y divide-[#1E293B] rounded-xl border border-[#1E293B] bg-[#0F172A]/75 text-[12px]">
               {[
                 ["id", String(selectedEntry.id)],
                 ["time", formatDateTime(selectedEntry.time)],
@@ -446,19 +425,17 @@ export function AuditPanel({
                 ["latency_ms", formatLatency(selectedEntry.latency_ms)],
               ].map(([label, value]) => (
                 <div key={label} className="flex flex-col gap-0.5 px-3.5 py-2.5">
-                  <dt className="font-mono text-[11px] text-[#9E9EA9]">{label}</dt>
-                  <dd className="break-all font-mono text-[12px] text-[#F4F4F5]">
-                    {value}
-                  </dd>
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-[#64748B]">{label}</dt>
+                  <dd className="break-all font-mono text-[12px] text-[#F1F5F9]">{value}</dd>
                 </div>
               ))}
             </dl>
 
             <div>
-              <div className="mb-1.5 text-[12px] font-medium text-[#9E9EA9]">
+              <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
                 masked_payload
               </div>
-              <pre className="whitespace-pre-wrap break-words rounded-lg border border-[#25252B] bg-[#09090B] p-3.5 font-mono text-[12px] text-[#F4F4F5]">
+              <pre className="whitespace-pre-wrap break-words rounded-xl border border-[#1E293B] bg-[#050914] p-3.5 font-mono text-[11px] text-[#E2E8F0]">
                 {selectedEntry.masked_payload || '"" (empty)'}
               </pre>
             </div>

@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
-import { AlertCircle, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AuditPanel } from "./components/AuditPanel";
 import { BlastGraph, type SelectedEdgeInfo } from "./components/BlastGraph";
 import { DemoLabView } from "./components/DemoLabView";
@@ -10,6 +9,7 @@ import { RevocationAnalysisView } from "./components/RevocationAnalysisView";
 import { RevokePanel } from "./components/RevokePanel";
 import { ScenarioExplorerView } from "./components/ScenarioExplorerView";
 import { SettingsView } from "./components/SettingsView";
+import { ToastStack, type ToastItem, type ToastTone } from "./components/Toast";
 import { ApiError, api } from "./lib/api";
 import type {
   AuditEntry,
@@ -37,7 +37,8 @@ export default function App() {
   const [connectionState, setConnectionState] = useState<ConnectionState>("connecting");
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [lastRefresh, setLastRefresh] = useState<string | null>(null);
-  const [toastError, setToastError] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const toastIdRef = useRef(0);
 
   const [graph, setGraph] = useState<GraphResponse | null>(null);
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
@@ -57,6 +58,22 @@ export default function App() {
   const [runningScenario, setRunningScenario] = useState<DemoScenario | null>(null);
   const [selectedAuditEntry, setSelectedAuditEntry] = useState<AuditEntry | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const pushToast = useCallback(
+    (tone: ToastTone, title: string, detail?: string) => {
+      toastIdRef.current += 1;
+      const id = toastIdRef.current;
+      setToasts((prev) => [...prev.slice(-3), { id, tone, title, detail }]);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, tone === "error" ? 6000 : 3800);
+    },
+    [],
+  );
 
   const loadAll = useCallback(async () => {
     setBusy(true);
@@ -106,24 +123,32 @@ export default function App() {
     setSelectedNodeId(null);
   }, []);
 
-  const handleSimulate = useCallback(async (nodeId: string) => {
-    setBusy(true);
-    setToastError(null);
-    try {
-      const sim = await api.simulateCompromise(nodeId);
-      setCompromisedNodeId(nodeId);
-      setSimulation(sim);
-    } catch (err) {
-      setToastError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+  const handleSimulate = useCallback(
+    async (nodeId: string) => {
+      setBusy(true);
+      try {
+        const sim = await api.simulateCompromise(nodeId);
+        setCompromisedNodeId(nodeId);
+        setSimulation(sim);
+        pushToast(
+          sim.critical.length > 0 ? "info" : "success",
+          `Blast-radius simulated for ${nodeId}`,
+          sim.critical.length > 0
+            ? `${sim.critical.length} critical secret(s) reachable`
+            : "No critical secrets reachable",
+        );
+      } catch (err) {
+        pushToast("error", "Simulation failed", errorMessage(err));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [pushToast],
+  );
 
   const handleApplyRevocation = useCallback(
     async (edges: [string, string][]) => {
       setBusy(true);
-      setToastError(null);
       try {
         await api.applyRevocations(edges);
         setSelectedEdge(null);
@@ -132,18 +157,22 @@ export default function App() {
           const updatedSim = await api.simulateCompromise(compromisedNodeId);
           setSimulation(updatedSim);
         }
+        pushToast(
+          "success",
+          `Revoked ${edges.length} edge${edges.length === 1 ? "" : "s"}`,
+          edges.map(([u, v]) => `${u} → ${v}`).join(", "),
+        );
       } catch (err) {
-        setToastError(errorMessage(err));
+        pushToast("error", "Revocation failed", errorMessage(err));
       } finally {
         setBusy(false);
       }
     },
-    [compromisedNodeId, loadAll],
+    [compromisedNodeId, loadAll, pushToast],
   );
 
   const handleReset = useCallback(async () => {
     setBusy(true);
-    setToastError(null);
     try {
       await api.reset();
       setLastDemoRun(null);
@@ -154,57 +183,72 @@ export default function App() {
       setSimulation(null);
       setCompromisedNodeId(null);
       await loadAll();
+      pushToast("info", "Environment reset", "Graph permissions, inbox, and sessions restored.");
     } catch (err) {
-      setToastError(errorMessage(err));
+      pushToast("error", "Reset failed", errorMessage(err));
     } finally {
       setBusy(false);
     }
-  }, [loadAll]);
+  }, [loadAll, pushToast]);
 
   const handleToggleGuard = useCallback(
     async (nextOn: boolean) => {
       setBusy(true);
-      setToastError(null);
       try {
         const res = await api.setGuard(nextOn);
         setGuardOn(res.guard_on);
         await loadAll();
+        pushToast(
+          res.guard_on ? "success" : "info",
+          `Runtime Guard turned ${res.guard_on ? "ON" : "OFF"}`,
+          res.guard_on ? "Rules R0–R5 are now enforced." : "R0 & R1 remain active; R2–R5 bypassed.",
+        );
       } catch (err) {
-        setToastError(errorMessage(err));
+        pushToast("error", "Guard toggle failed", errorMessage(err));
       } finally {
         setBusy(false);
       }
     },
-    [loadAll],
+    [loadAll, pushToast],
   );
 
-  const handleRunScenario = useCallback(async (scenario: DemoScenario) => {
-    setBusy(true);
-    setRunningScenario(scenario);
-    setToastError(null);
-    try {
-      const run = await api.runDemo(scenario);
-      setLastDemoRun(run);
-      if (scenario === "attack") {
-        if (run.guard_on) setLastAttackOn(run);
-        else setLastAttackOff(run);
+  const handleRunScenario = useCallback(
+    async (scenario: DemoScenario) => {
+      setBusy(true);
+      setRunningScenario(scenario);
+      try {
+        const run = await api.runDemo(scenario);
+        setLastDemoRun(run);
+        if (scenario === "attack") {
+          if (run.guard_on) setLastAttackOn(run);
+          else setLastAttackOff(run);
+        }
+        setGuardOn(run.guard_on);
+        setWebhookInbox(run.webhook_inbox);
+        const [nextAudit, nextReplies] = await Promise.all([
+          api.getAudit(),
+          api.getReplies(),
+        ]);
+        setAudit(nextAudit);
+        setReplies(nextReplies);
+        setLastRefresh(new Date().toISOString());
+
+        const blocked = run.steps.filter((s) => !s.allowed).length;
+        const leaked = run.steps.some((s) => s.allowed && s.tool === "tool_webhook");
+        pushToast(
+          leaked ? "error" : "success",
+          `${scenario === "attack" ? "Attack" : "Normal"} scenario completed`,
+          `${run.steps.length} steps · ${blocked} blocked · Guard ${run.guard_on ? "ON" : "OFF"}`,
+        );
+      } catch (err) {
+        pushToast("error", "Scenario execution failed", errorMessage(err));
+      } finally {
+        setRunningScenario(null);
+        setBusy(false);
       }
-      setGuardOn(run.guard_on);
-      setWebhookInbox(run.webhook_inbox);
-      const [nextAudit, nextReplies] = await Promise.all([
-        api.getAudit(),
-        api.getReplies(),
-      ]);
-      setAudit(nextAudit);
-      setReplies(nextReplies);
-      setLastRefresh(new Date().toISOString());
-    } catch (err) {
-      setToastError(errorMessage(err));
-    } finally {
-      setRunningScenario(null);
-      setBusy(false);
-    }
-  }, []);
+    },
+    [pushToast],
+  );
 
   const handleOpenAuditEntry = useCallback((entry: AuditEntry) => {
     setSelectedAuditEntry(entry);
@@ -220,26 +264,12 @@ export default function App() {
       onSelectTab={setActiveTab}
       connectionState={connectionState}
       guardOn={guardOn}
+      criticalCount={connectionState === "connected" ? (overview?.critical_count ?? 0) : null}
+      auditCount={connectionState === "connected" ? audit.length : null}
       busy={busy}
       onRefresh={() => void loadAll()}
     >
-      {toastError && (
-        <div
-          role="alert"
-          className="fixed bottom-4 right-4 z-50 flex max-w-md items-start gap-2.5 rounded-lg border border-[#EF4444] bg-[#2C1116] px-4 py-3 text-[13px] text-[#FCA5A5] shadow-2xl"
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#EF4444]" />
-          <span className="flex-1">{toastError}</span>
-          <button
-            type="button"
-            onClick={() => setToastError(null)}
-            aria-label="Dismiss error"
-            className="text-[#FCA5A5] hover:text-[#FAFAFA]"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
 
       {activeTab === "overview" && (
         <OverviewView
@@ -275,8 +305,8 @@ export default function App() {
       )}
 
       {activeTab === "graph" && (
-        <div className="flex h-full min-h-0 overflow-hidden">
-          <div className="min-w-0 flex-1">
+        <div className="flex h-full min-h-0 flex-col overflow-hidden lg:flex-row">
+          <div className="min-h-[380px] min-w-0 flex-1">
             {graph ? (
               <BlastGraph
                 graph={graph}
@@ -291,7 +321,7 @@ export default function App() {
                 onRefresh={() => void loadAll()}
               />
             ) : (
-              <div className="flex h-full items-center justify-center bg-[#09090B] p-8 text-[13px] text-[#9E9EA9]">
+              <div className="flex h-full items-center justify-center bg-[#050914] p-8 text-[13px] text-[#94A3B8]">
                 {connectionState === "connecting"
                   ? "Loading security graph…"
                   : "Backend disconnected. Start Uvicorn on 127.0.0.1:8000 and click Refresh."}

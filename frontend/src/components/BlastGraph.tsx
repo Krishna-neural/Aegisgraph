@@ -1,10 +1,11 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Background,
   BackgroundVariant,
   Controls,
   Handle,
   MarkerType,
+  MiniMap,
   Position,
   ReactFlow,
   ReactFlowProvider,
@@ -20,6 +21,7 @@ import {
   KeyRound,
   Laptop,
   Lock,
+  Maximize2,
   RefreshCw,
   ShieldAlert,
   User,
@@ -40,6 +42,8 @@ interface CustomNodeData {
   isCompromised: boolean;
   isCriticalTarget: boolean;
   onAttackPath: boolean;
+  inCount: number;
+  outCount: number;
   [key: string]: unknown;
 }
 
@@ -52,87 +56,129 @@ const NODE_ICON: Record<GraphNode["type"], typeof Bot> = {
   secret: Lock,
 };
 
+const MINIMAP_COLORS: Record<GraphNode["type"], string> = {
+  user: "#10B981",
+  device: "#64748B",
+  agent: "#22D3EE",
+  token: "#F59E0B",
+  tool: "#8B5CF6",
+  secret: "#EF4444",
+};
+
+const TYPE_STYLE: Record<
+  GraphNode["type"],
+  { border: string; icon: string; badge: string }
+> = {
+  user: {
+    border: "border-[#10B981]/35 bg-[#0B1722]/95",
+    icon: "border-[#10B981]/45 bg-[#06281E]/90 text-[#6EE7B7]",
+    badge: "text-[#6EE7B7] border-[#10B981]/30 bg-[#06281E]/70",
+  },
+  device: {
+    border: "border-[#475569]/55 bg-[#0F172A]/95",
+    icon: "border-[#475569]/60 bg-[#1E293B]/90 text-[#CBD5E1]",
+    badge: "text-[#CBD5E1] border-[#334155] bg-[#0F172A]",
+  },
+  agent: {
+    border: "border-[#22D3EE]/45 bg-[#082032]/95",
+    icon: "border-[#22D3EE]/55 bg-[#083344]/95 text-[#67E8F9]",
+    badge: "text-[#A5F3FC] border-[#22D3EE]/35 bg-[#083344]/80",
+  },
+  token: {
+    border: "border-[#F59E0B]/40 bg-[#1A1510]/95",
+    icon: "border-[#F59E0B]/50 bg-[#2D1A06]/90 text-[#FCD34D]",
+    badge: "text-[#FCD34D] border-[#F59E0B]/35 bg-[#2D1A06]/80",
+  },
+  tool: {
+    border: "border-[#8B5CF6]/45 bg-[#15122B]/95",
+    icon: "border-[#8B5CF6]/55 bg-[#2E1065]/85 text-[#DDD6FE]",
+    badge: "text-[#DDD6FE] border-[#8B5CF6]/35 bg-[#2E1065]/70",
+  },
+  secret: {
+    border: "border-[#64748B]/45 bg-[#121626]/95",
+    icon: "border-[#64748B]/55 bg-[#1E293B] text-[#CBD5E1]",
+    badge: "text-[#CBD5E1] border-[#475569]/50 bg-[#1E293B]/80",
+  },
+};
+
 function AegisNode({ data }: NodeProps<Node<CustomNodeData>>) {
   const { node, isSelected, isCompromised, isCriticalTarget, onAttackPath } = data;
   const Icon = isCriticalTarget ? ShieldAlert : NODE_ICON[node.type];
+  const base = TYPE_STYLE[node.type];
 
-  let borderClass = "border-[#25252B] bg-[#16161A]";
-  let iconClass = "border-[#25252B] bg-[#1E1E24] text-[#9E9EA9]";
-  let idClass = "text-[#F4F4F5]";
+  let borderClass = base.border;
+  let iconClass = base.icon;
+  let idClass = "text-[#F1F5F9]";
 
   if (isCriticalTarget || isCompromised) {
     borderClass =
-      "border-[#EF4444] bg-[#2C1116] shadow-[0_0_24px_rgba(239,68,68,0.28)]";
-    iconClass = "border-[#EF4444]/60 bg-[#EF4444]/15 text-[#FCA5A5]";
-    idClass = "text-[#FAFAFA]";
+      "border-[#EF4444] bg-[#2C0F14]/95 shadow-[0_0_24px_-4px_rgba(239,68,68,0.45)]";
+    iconClass = "border-[#EF4444]/70 bg-[#EF4444]/20 text-[#FCA5A5]";
+    idClass = "text-[#FFFFFF]";
   } else if (onAttackPath) {
     borderClass =
-      "border-[#EF4444]/85 bg-[#1E1E24] shadow-[0_0_16px_rgba(239,68,68,0.18)]";
-    iconClass = "border-[#EF4444]/40 bg-[#2C1116] text-[#FCA5A5]";
+      "border-[#EF4444]/85 bg-[#1C121B]/95 shadow-[0_0_18px_-6px_rgba(239,68,68,0.38)]";
+    iconClass = "border-[#EF4444]/55 bg-[#2C0F14] text-[#FCA5A5]";
   } else if (isSelected) {
     borderClass =
-      "border-[#E2B96F] bg-[#1E1E24] shadow-[0_0_18px_rgba(226,185,111,0.18)]";
-    iconClass = "border-[#E2B96F] bg-[#261F12] text-[#E2B96F]";
-    idClass = "text-[#F5DFB0]";
+      "border-[#22D3EE] bg-[#0B2235]/95 shadow-[0_0_22px_-4px_rgba(34,211,238,0.42)]";
+    iconClass = "border-[#22D3EE] bg-[#083344] text-[#67E8F9]";
+    idClass = "text-[#CFFAFE]";
   } else if (node.type === "secret" && node.sensitivity === "critical") {
-    borderClass = "border-[#EF4444]/55 bg-[#2C1116]/75";
-    iconClass = "border-[#EF4444]/40 bg-[#2C1116] text-[#FCA5A5]";
+    borderClass = "border-[#EF4444]/60 bg-[#231119]/95";
+    iconClass = "border-[#EF4444]/50 bg-[#2C0F14] text-[#FCA5A5]";
   } else if (node.untrusted_input) {
-    borderClass = "border-[#F59E0B]/55 bg-[#2B1F0B]/55";
-    iconClass = "border-[#F59E0B]/50 bg-[#2B1F0B] text-[#FCD34D]";
-  } else if (node.external) {
-    borderClass = "border-[#E2B96F]/50 bg-[#261F12]/55";
-    iconClass = "border-[#E2B96F]/50 bg-[#261F12] text-[#E2B96F]";
+    borderClass = "border-[#F59E0B]/60 bg-[#1D160B]/95";
   }
 
   return (
     <div
-      className={`min-w-[192px] max-w-[220px] rounded-lg border px-3.5 py-2.5 text-left transition-colors duration-150 ${borderClass}`}
+      className={`min-w-[200px] max-w-[228px] rounded-xl border px-3.5 py-2.5 text-left backdrop-blur-md transition-all duration-150 ${borderClass}`}
     >
       <Handle
         type="target"
         position={Position.Left}
-        className="!h-2 !w-2 !border-[#09090B] !bg-[#52525E]"
+        className="!h-2.5 !w-2.5 !border-2 !border-[#050914] !bg-[#475569] hover:!bg-[#22D3EE]"
       />
       <div className="flex items-start gap-2.5">
         <div
-          className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border ${iconClass}`}
+          className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${iconClass}`}
         >
           <Icon className="h-3.5 w-3.5" />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[11px] font-medium text-[#9E9EA9]">
+          <div className="truncate text-[11px] font-medium text-[#94A3B8]">
             {node.label}
           </div>
-          <div className={`truncate font-mono text-[12px] font-medium ${idClass}`}>
+          <div className={`truncate font-mono text-[12px] font-semibold ${idClass}`}>
             {node.id}
           </div>
         </div>
       </div>
 
       <div className="mt-2.5 flex flex-wrap gap-1">
-        <span className="rounded border border-[#25252B] bg-[#101013] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#9E9EA9]">
+        <span className={`rounded-md border px-1.5 py-0.5 font-mono text-[9px] font-medium uppercase tracking-wider ${base.badge}`}>
           {node.type}
         </span>
         {node.sensitivity === "critical" && (
-          <span className="inline-flex items-center gap-0.5 rounded border border-[#EF4444]/60 bg-[#2C1116] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#FCA5A5]">
+          <span className="inline-flex items-center gap-0.5 rounded-md border border-[#EF4444]/55 bg-[#2C0F14] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#FCA5A5]">
             <ShieldAlert className="h-2.5 w-2.5" />
             critical
           </span>
         )}
         {node.sensitivity && node.sensitivity !== "critical" && (
-          <span className="rounded border border-[#52525E]/60 bg-[#1E1E24] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#F4F4F5]">
+          <span className="rounded-md border border-[#475569]/60 bg-[#0F172A] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#CBD5E1]">
             {node.sensitivity}
           </span>
         )}
         {node.untrusted_input && (
-          <span className="inline-flex items-center gap-0.5 rounded border border-[#F59E0B]/60 bg-[#2B1F0B] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#FCD34D]">
+          <span className="inline-flex items-center gap-0.5 rounded-md border border-[#F59E0B]/55 bg-[#2D1A06] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#FCD34D]">
             <AlertTriangle className="h-2.5 w-2.5" />
             untrusted
           </span>
         )}
         {node.external && (
-          <span className="inline-flex items-center gap-0.5 rounded border border-[#E2B96F]/60 bg-[#261F12] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#F5DFB0]">
+          <span className="inline-flex items-center gap-0.5 rounded-md border border-[#22D3EE]/50 bg-[#083344] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#A5F3FC]">
             <Globe className="h-2.5 w-2.5" />
             external
           </span>
@@ -142,7 +188,7 @@ function AegisNode({ data }: NodeProps<Node<CustomNodeData>>) {
       <Handle
         type="source"
         position={Position.Right}
-        className="!h-2 !w-2 !border-[#09090B] !bg-[#52525E]"
+        className="!h-2.5 !w-2.5 !border-2 !border-[#050914] !bg-[#475569] hover:!bg-[#22D3EE]"
       />
     </div>
   );
@@ -231,11 +277,11 @@ function computeLayeredPositions(
   const positions = new Map<string, { x: number; y: number }>();
   for (const [col, bucket] of [...buckets.entries()].sort((a, b) => a[0] - b[0])) {
     const sorted = [...bucket].sort((a, b) => a.id.localeCompare(b.id));
-    const totalHeight = (sorted.length - 1) * 116;
+    const totalHeight = (sorted.length - 1) * 124;
     sorted.forEach((node, idx) => {
       positions.set(node.id, {
-        x: col * 282 + 32,
-        y: idx * 116 - totalHeight / 2 + 260,
+        x: col * 296 + 40,
+        y: idx * 124 - totalHeight / 2 + 270,
       });
     });
   }
@@ -276,11 +322,19 @@ function BlastGraphInner({
   onRefresh,
 }: BlastGraphInnerProps) {
   const { fitView } = useReactFlow();
+  const [hoveredNode, setHoveredNode] = useState<{ node: GraphNode; inCount: number; outCount: number } | null>(null);
   const revokedEdges = overview?.revoked_edges ?? [];
 
-  const { nodes, edges, edgeLookup, hasAttackPaths } = useMemo(() => {
+  const { nodes, edges, edgeLookup, hasAttackPaths, cutCount, pathCount } = useMemo(() => {
     const positions = computeLayeredPositions(graph, revokedEdges);
     const selectedNode = graph.nodes.find((n) => n.id === selectedNodeId) ?? null;
+
+    const inCounts = new Map<string, number>();
+    const outCounts = new Map<string, number>();
+    for (const edge of graph.edges) {
+      outCounts.set(edge.source, (outCounts.get(edge.source) ?? 0) + 1);
+      inCounts.set(edge.target, (inCounts.get(edge.target) ?? 0) + 1);
+    }
 
     const activePaths = simulation
       ? simulation.paths
@@ -323,6 +377,8 @@ function BlastGraphInner({
           node.id === compromisedNodeId && (simulation?.critical.length ?? 0) > 0,
         isCriticalTarget: criticalSet.has(node.id),
         onAttackPath: attackNodes.has(node.id),
+        inCount: inCounts.get(node.id) ?? 0,
+        outCount: outCounts.get(node.id) ?? 0,
       },
     }));
 
@@ -344,47 +400,50 @@ function BlastGraphInner({
         recommendedCut: isCut,
       });
 
-      let stroke = edge.revocable ? "#E2B96F" : "#52525E";
+      let stroke = edge.revocable ? "#22D3EE" : "#475569";
       let strokeWidth = edge.revocable ? 1.8 : 1.5;
       let strokeDasharray: string | undefined = edge.revocable ? "5 4" : undefined;
       let label: string | undefined;
+      let className: string | undefined;
 
       if (isEdgeSelected) {
-        stroke = "#E2B96F";
+        stroke = "#22D3EE";
         strokeWidth = 3;
       } else if (isCut) {
-        stroke = "#EF4444";
+        stroke = "#F43F5E";
         strokeWidth = 2.6;
-        strokeDasharray = "6 4";
-        label = "Revocable cut";
+        strokeDasharray = "6 5";
+        label = "Recommended cut";
+        className = "attack-glow cut-edge-dash";
       } else if (isAttack) {
         stroke = "#EF4444";
         strokeWidth = 2.4;
-        strokeDasharray = undefined;
+        strokeDasharray = "8 6";
+        className = "attack-glow attack-edge-dash";
       }
 
       return {
         id: key,
         source: edge.source,
         target: edge.target,
-        animated: isCut || isAttack,
-        className: isAttack || isCut ? "attack-glow" : undefined,
+        animated: false,
+        className,
         label,
-        labelStyle: { fill: "#FCA5A5", fontSize: 10, fontWeight: 500 },
+        labelStyle: { fill: "#FECDD3", fontSize: 10, fontWeight: 600 },
         labelBgStyle: {
-          fill: "#2C1116",
+          fill: "#2C0F14",
           fillOpacity: 0.96,
           stroke: "#EF4444",
           strokeOpacity: 0.85,
         },
-        labelBgPadding: [6, 3] as [number, number],
-        labelBgBorderRadius: 4,
+        labelBgPadding: [7, 3] as [number, number],
+        labelBgBorderRadius: 6,
         interactionWidth: 16,
         style: {
           stroke,
           strokeWidth,
           strokeDasharray,
-          opacity: isEdgeSelected || isAttack || isCut || !hasHighlight ? 1 : 0.32,
+          opacity: isEdgeSelected || isAttack || isCut || !hasHighlight ? 1 : 0.28,
           cursor: "pointer",
         },
         markerEnd: { type: MarkerType.ArrowClosed, color: stroke, width: 16, height: 16 },
@@ -414,21 +473,21 @@ function BlastGraphInner({
           target,
           animated: false,
           label: "Revoked",
-          labelStyle: { fill: "#9E9EA9", fontSize: 10, fontWeight: 500 },
+          labelStyle: { fill: "#94A3B8", fontSize: 10, fontWeight: 500 },
           labelBgStyle: {
-            fill: "#101013",
+            fill: "#0B1120",
             fillOpacity: 0.95,
-            stroke: isEdgeSelected ? "#E2B96F" : "#52525E",
+            stroke: isEdgeSelected ? "#22D3EE" : "#475569",
             strokeOpacity: 0.85,
           },
           labelBgPadding: [6, 3] as [number, number],
-          labelBgBorderRadius: 4,
+          labelBgBorderRadius: 6,
           interactionWidth: 16,
           style: {
-            stroke: isEdgeSelected ? "#E2B96F" : "#71717A",
-            strokeWidth: isEdgeSelected ? 2.6 : 1.6,
+            stroke: isEdgeSelected ? "#22D3EE" : "#64748B",
+            strokeWidth: isEdgeSelected ? 2.6 : 1.5,
             strokeDasharray: "2 5",
-            opacity: 0.8,
+            opacity: 0.72,
             cursor: "pointer",
           },
         };
@@ -439,88 +498,141 @@ function BlastGraphInner({
       edges: [...activeFlowEdges, ...revokedFlowEdges],
       edgeLookup: lookup,
       hasAttackPaths: activePaths.length > 0,
+      cutCount: activeCuts.length,
+      pathCount: activePaths.length,
     };
   }, [graph, overview, revokedEdges, selectedNodeId, selectedEdge, compromisedNodeId, simulation]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void fitView({ padding: 0.18, duration: 240 });
-    }, 40);
+      void fitView({ padding: 0.2, duration: 280 });
+    }, 50);
     return () => window.clearTimeout(timer);
   }, [graph.nodes.length, graph.edges.length, revokedEdges.length, fitView]);
 
   return (
-    <div className="relative h-full w-full bg-[#09090B]">
+    <div className="relative h-full w-full bg-[#050914]">
       <ReactFlow
         nodes={nodes}
         edges={edges}
         nodeTypes={NODE_TYPES}
         onNodeClick={(_evt, node) => onSelectNode(node.id)}
+        onNodeMouseEnter={(_evt, node) => {
+          const d = node.data as CustomNodeData;
+          setHoveredNode({ node: d.node, inCount: d.inCount, outCount: d.outCount });
+        }}
+        onNodeMouseLeave={() => setHoveredNode(null)}
         onEdgeClick={(_evt, edge) => {
           const info = edgeLookup.get(edge.id);
           if (info) onSelectEdge(info);
         }}
         fitView
-        fitViewOptions={{ padding: 0.18 }}
-        minZoom={0.3}
-        maxZoom={1.6}
+        fitViewOptions={{ padding: 0.2 }}
+        minZoom={0.28}
+        maxZoom={1.7}
         panOnDrag
         zoomOnScroll
       >
-        <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#25252B" />
+        <Background variant={BackgroundVariant.Dots} gap={26} size={1.2} color="#1E293B" />
         <Controls showInteractive={false} />
+        <MiniMap
+          className="!hidden md:!block"
+          pannable
+          zoomable
+          nodeColor={(node) => {
+            const d = node.data as CustomNodeData | undefined;
+            if (d?.isCriticalTarget || d?.isCompromised) return "#EF4444";
+            if (d?.onAttackPath) return "#F87171";
+            return d ? (MINIMAP_COLORS[d.node.type] ?? "#64748B") : "#64748B";
+          }}
+          maskColor="rgba(5, 9, 20, 0.72)"
+        />
       </ReactFlow>
 
-      {/* Top Floating Status & Refresh Bar (Stitch graph layout) */}
+      {/* Top Floating HUD */}
       <div className="pointer-events-none absolute left-4 right-4 top-4 flex flex-wrap items-center justify-between gap-2">
-        <div className="pointer-events-auto flex items-center gap-2 rounded-lg border border-[#25252B] bg-[#101013]/95 px-3 py-1.5 text-[12px] text-[#9E9EA9] backdrop-blur">
+        <div className="aegis-panel-glass pointer-events-auto flex flex-wrap items-center gap-2.5 rounded-xl px-3.5 py-2 text-[12px] text-[#94A3B8]">
+          <span className="font-mono text-[#F1F5F9]">
+            {graph.nodes.length} nodes · {graph.edges.length} edges
+          </span>
+          <span className="text-[#334155]">|</span>
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-block h-2 w-2 rounded-full bg-[#EF4444]" />
-            Active attack path
+            {pathCount} active path{pathCount === 1 ? "" : "s"}
           </span>
-          <span className="text-[#25252B]">|</span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-2 w-2 rounded-full bg-[#E2B96F]" />
-            Revocable / external
-          </span>
-          <span className="hidden text-[#25252B] sm:inline">|</span>
-          <span className="hidden sm:inline">Click any node or edge to inspect</span>
+          {cutCount > 0 && (
+            <>
+              <span className="hidden text-[#334155] sm:inline">|</span>
+              <span className="hidden items-center gap-1.5 text-[#FCA5A5] sm:inline-flex">
+                {cutCount} cut{cutCount === 1 ? "" : "s"} recommended
+              </span>
+            </>
+          )}
         </div>
 
         <div className="pointer-events-auto flex items-center gap-2">
           {hasAttackPaths ? (
-            <StatusBadge tone="rose">
-              <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
-              Attack path active
+            <StatusBadge tone="rose" dot pulse>
+              <ShieldAlert className="h-3 w-3" aria-hidden="true" />
+              Blast path live
             </StatusBadge>
           ) : (
-            <StatusBadge tone="emerald">
-              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-              Paths isolated
+            <StatusBadge tone="emerald" dot>
+              <Lock className="h-3 w-3" aria-hidden="true" />
+              Isolated
             </StatusBadge>
           )}
           <button
             type="button"
+            onClick={() => void fitView({ padding: 0.2, duration: 280 })}
+            aria-label="Fit graph to view"
+            className="aegis-panel-glass inline-flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-[12px] font-medium text-[#E2E8F0] transition-colors hover:border-[#22D3EE]/50"
+          >
+            <Maximize2 className="h-3.5 w-3.5 text-[#94A3B8]" />
+            <span className="hidden sm:inline">Fit</span>
+          </button>
+          <button
+            type="button"
             onClick={onRefresh}
             disabled={busy}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#25252B] bg-[#101013]/95 px-3 py-1.5 text-[12px] font-medium text-[#F4F4F5] backdrop-blur transition-colors duration-150 hover:bg-[#1E1E24] disabled:opacity-50"
+            className="aegis-panel-glass inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-[12px] font-medium text-[#F1F5F9] transition-colors hover:border-[#22D3EE]/50 disabled:opacity-50"
           >
-            <RefreshCw className={`h-3.5 w-3.5 text-[#9E9EA9] ${busy ? "animate-spin text-[#E2B96F]" : ""}`} />
-            Refresh graph
+            <RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin text-[#22D3EE]" : "text-[#94A3B8]"}`} />
+            <span className="hidden sm:inline">Refresh</span>
           </button>
         </div>
       </div>
 
+      {/* Hover Node Tooltip */}
+      {hoveredNode && (
+        <div className="animate-modal-in aegis-panel-glass pointer-events-none absolute left-4 top-16 z-20 w-64 rounded-xl p-3.5 text-[12px]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate font-semibold text-[#F1F5F9]">{hoveredNode.node.label}</span>
+            <StatusBadge tone="cyan">{hoveredNode.node.type}</StatusBadge>
+          </div>
+          <div className="mt-1 truncate font-mono text-[11px] text-[#22D3EE]">
+            {hoveredNode.node.id}
+          </div>
+          <div className="mt-2.5 flex items-center justify-between border-t border-[#1E293B] pt-2 font-mono text-[10px] text-[#94A3B8]">
+            <span>{hoveredNode.inCount} incoming</span>
+            <span>{hoveredNode.outCount} outgoing</span>
+          </div>
+          <div className="mt-1 text-[10px] text-[#64748B]">Click to inspect &amp; simulate compromise</div>
+        </div>
+      )}
+
       {/* Bottom Legend Bar */}
-      <div className="pointer-events-none absolute bottom-4 left-14 right-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg border border-[#25252B] bg-[#101013]/95 px-3.5 py-2 text-[11px] text-[#9E9EA9] backdrop-blur">
-        <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-4 bg-[#EF4444]" />Attack / reachable path</span>
-        <span className="inline-flex items-center gap-1.5"><span className="h-0 w-4 border-t-2 border-dashed border-[#EF4444]" />Recommended cut</span>
-        <span className="inline-flex items-center gap-1.5"><span className="h-0 w-4 border-t-2 border-dotted border-[#71717A]" />Revoked edge</span>
-        <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-4 bg-[#52525E]" />Locked edge</span>
-        <span className="inline-flex items-center gap-1.5"><span className="h-0 w-4 border-t-2 border-dashed border-[#E2B96F]" />Revocable edge</span>
-        <span className="inline-flex items-center gap-1 text-[#FCA5A5]"><ShieldAlert className="h-3 w-3 text-[#EF4444]" />Critical secret</span>
-        <span className="inline-flex items-center gap-1 text-[#FCD34D]"><AlertTriangle className="h-3 w-3 text-[#F59E0B]" />Untrusted input</span>
-        <span className="inline-flex items-center gap-1 text-[#F5DFB0]"><Globe className="h-3 w-3 text-[#E2B96F]" />External tool</span>
+      <div className="aegis-panel-glass pointer-events-none absolute bottom-4 left-14 right-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-xl px-3.5 py-2 text-[11px] text-[#94A3B8] md:right-[15rem]">
+        <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#10B981]" />User</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#22D3EE]" />Agent</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#F59E0B]" />Token</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#8B5CF6]" />Tool</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#EF4444]" />Critical secret</span>
+        <span className="hidden text-[#334155] sm:inline">|</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-0 w-4 border-t-2 border-dashed border-[#EF4444]" />Attack / cut</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-0 w-4 border-t-2 border-dashed border-[#22D3EE]" />Revocable</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-4 bg-[#475569]" />Locked</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-0 w-4 border-t-2 border-dotted border-[#64748B]" />Revoked</span>
       </div>
     </div>
   );
