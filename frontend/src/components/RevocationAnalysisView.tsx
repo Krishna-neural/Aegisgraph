@@ -283,7 +283,7 @@ export function RevocationAnalysisView({
       <ConfirmDialog
         open={pendingEdges !== null && pendingEdges.length > 0}
         title={`Revoke ${(pendingEdges?.length ?? 0) > 1 ? "these permissions" : "this permission"}?`}
-        description="Calls POST /revocations/apply atomically, then refreshes the live graph and exposure analysis."
+        description="Applies the selected permission cuts atomically, then refreshes the live graph and exposure analysis."
         confirmLabel="Confirm revoke"
         confirmTone="rose"
         busy={busy}

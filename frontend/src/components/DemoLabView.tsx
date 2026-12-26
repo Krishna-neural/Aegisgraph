@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   FlaskConical,
+  GitCompare,
   Inbox,
   Loader2,
   MailCheck,
@@ -33,6 +34,7 @@ interface DemoLabViewProps {
   guardOn: boolean | null;
   busy: boolean;
   runningScenario: DemoScenario | null;
+  comparingGuard: boolean;
   lastRun: DemoRunResponse | null;
   lastAttackOff: DemoRunResponse | null;
   lastAttackOn: DemoRunResponse | null;
@@ -40,6 +42,7 @@ interface DemoLabViewProps {
   replies: ReplyMessage[];
   onToggleGuard: (on: boolean) => Promise<void>;
   onRunScenario: (scenario: DemoScenario) => void;
+  onCompareGuard: () => void;
   onReset: () => void;
 }
 
@@ -48,6 +51,7 @@ export function DemoLabView({
   guardOn,
   busy,
   runningScenario,
+  comparingGuard,
   lastRun,
   lastAttackOff,
   lastAttackOn,
@@ -55,6 +59,7 @@ export function DemoLabView({
   replies,
   onToggleGuard,
   onRunScenario,
+  onCompareGuard,
   onReset,
 }: DemoLabViewProps) {
   const connected = connectionState === "connected";
@@ -85,13 +90,29 @@ export function DemoLabView({
             Test enforcement live.
           </h1>
           <p className="mt-3 text-[15px] leading-6 text-[#52524E]">
-            Runs scripted server-side scenarios through{" "}
-            <span className="font-mono text-[#171717]">POST /demo/run/&#123;scenario&#125;</span>.
+            Runs scripted server-side attack and workflow scenarios through the local security proxy.
             No agent credentials ever enter the browser.
           </p>
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={busy || !connected}
+            onClick={() => {
+              setExpandedStepIdx(null);
+              onCompareGuard();
+            }}
+            className="inline-flex items-center gap-2 rounded-sm bg-[#354BFF] px-4 py-2.5 text-[13px] font-semibold text-[#FFFFFF] transition-colors hover:bg-[#2438E0] disabled:opacity-45"
+          >
+            {comparingGuard ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <GitCompare className="h-4 w-4" />
+            )}
+            {comparingGuard ? "Comparing OFF vs ON…" : "Compare Guard OFF vs ON"}
+          </button>
+
           <button
             type="button"
             disabled={busy || !connected || guardOn === null}

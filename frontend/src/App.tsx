@@ -57,6 +57,7 @@ export default function App() {
   const [lastAttackOff, setLastAttackOff] = useState<DemoRunResponse | null>(null);
   const [lastAttackOn, setLastAttackOn] = useState<DemoRunResponse | null>(null);
   const [runningScenario, setRunningScenario] = useState<DemoScenario | null>(null);
+  const [comparingGuard, setComparingGuard] = useState(false);
   const [selectedAuditEntry, setSelectedAuditEntry] = useState<AuditEntry | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -123,6 +124,13 @@ export default function App() {
   const handleSelectEdge = useCallback((edge: SelectedEdgeInfo) => {
     setSelectedEdge(edge);
     setSelectedNodeId(null);
+  }, []);
+
+  const handleClearSelection = useCallback(() => {
+    setSelectedNodeId(null);
+    setSelectedEdge(null);
+    setCompromisedNodeId(null);
+    setSimulation(null);
   }, []);
 
   const handleSimulate = useCallback(
@@ -252,6 +260,47 @@ export default function App() {
     [pushToast],
   );
 
+  const handleCompareGuard = useCallback(async () => {
+    setBusy(true);
+    setComparingGuard(true);
+    try {
+      await api.setGuard(false);
+      setGuardOn(false);
+      setRunningScenario("attack");
+      const offRun = await api.runDemo("attack");
+      setLastAttackOff(offRun);
+
+      await api.setGuard(true);
+      setGuardOn(true);
+      const onRun = await api.runDemo("attack");
+      setLastAttackOn(onRun);
+      setLastDemoRun(onRun);
+      setWebhookInbox(onRun.webhook_inbox);
+
+      const [nextAudit, nextReplies] = await Promise.all([
+        api.getAudit(),
+        api.getReplies(),
+      ]);
+      setAudit(nextAudit);
+      setReplies(nextReplies);
+      setLastRefresh(new Date().toISOString());
+
+      const offLeaked = offRun.webhook_inbox.length;
+      const onBlocked = onRun.steps.filter((s) => !s.allowed).length;
+      pushToast(
+        "success",
+        "Guard comparison complete",
+        `OFF: ${offLeaked} leaked msg · ON: ${onBlocked} step${onBlocked === 1 ? "" : "s"} blocked`,
+      );
+    } catch (err) {
+      pushToast("error", "Comparison failed", errorMessage(err));
+    } finally {
+      setRunningScenario(null);
+      setComparingGuard(false);
+      setBusy(false);
+    }
+  }, [pushToast]);
+
   const handleOpenAuditEntry = useCallback((entry: AuditEntry) => {
     setSelectedAuditEntry(entry);
     setActiveTab("audit");
@@ -285,6 +334,11 @@ export default function App() {
 
   const selectedNode: GraphNode | null =
     graph?.nodes.find((node) => node.id === selectedNodeId) ?? null;
+  const showInspector =
+    selectedNode !== null ||
+    selectedEdge !== null ||
+    compromisedNodeId !== null ||
+    simulation !== null;
 
   return (
     <LayoutShell
@@ -328,6 +382,7 @@ export default function App() {
           guardOn={guardOn}
           busy={busy}
           runningScenario={runningScenario}
+          comparingGuard={comparingGuard}
           lastRun={lastDemoRun}
           lastAttackOff={lastAttackOff}
           lastAttackOn={lastAttackOn}
@@ -335,6 +390,7 @@ export default function App() {
           replies={replies}
           onToggleGuard={handleToggleGuard}
           onRunScenario={(scenario) => void handleRunScenario(scenario)}
+          onCompareGuard={() => void handleCompareGuard()}
           onReset={() => void handleReset()}
         />
       )}
@@ -353,6 +409,7 @@ export default function App() {
                 busy={busy}
                 onSelectNode={handleSelectNode}
                 onSelectEdge={handleSelectEdge}
+                onClearSelection={handleClearSelection}
                 onRefresh={() => void loadAll()}
                 onOpenImport={() => setImportOpen(true)}
               />
@@ -360,23 +417,26 @@ export default function App() {
               <div className="flex h-full items-center justify-center bg-[#F7F7F2] p-8 font-mono text-[13px] text-[#52524E]">
                 {connectionState === "connecting"
                   ? "Loading security graph…"
-                  : "Backend disconnected. Start Uvicorn on 127.0.0.1:8000 and click Refresh."}
+                  : "Backend disconnected. Start the local server and click Refresh."}
               </div>
             )}
           </div>
-          <RevokePanel
-            graph={graph}
-            overview={overview}
-            selectedNode={selectedNode}
-            selectedEdge={selectedEdge}
-            compromisedNodeId={compromisedNodeId}
-            simulation={simulation}
-            busy={busy || connectionState !== "connected"}
-            onSelectNode={handleSelectNode}
-            onSimulate={(nodeId) => void handleSimulate(nodeId)}
-            onApplyRevocation={handleApplyRevocation}
-            onReset={() => void handleReset()}
-          />
+          {showInspector && (
+            <RevokePanel
+              graph={graph}
+              overview={overview}
+              selectedNode={selectedNode}
+              selectedEdge={selectedEdge}
+              compromisedNodeId={compromisedNodeId}
+              simulation={simulation}
+              busy={busy || connectionState !== "connected"}
+              onSelectNode={handleSelectNode}
+              onSimulate={(nodeId) => void handleSimulate(nodeId)}
+              onApplyRevocation={handleApplyRevocation}
+              onReset={() => void handleReset()}
+              onClose={handleClearSelection}
+            />
+          )}
         </div>
       )}
 

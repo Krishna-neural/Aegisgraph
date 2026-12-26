@@ -101,46 +101,78 @@ function computeAgentStats(graph: GraphResponse | null, criticalIds: string[]) {
     });
 }
 
-function AbstractNetworkGraphic() {
+function LiveAttackPathsPanel({
+  connected,
+  overview,
+  onNavigate,
+}: {
+  connected: boolean;
+  overview: OverviewResponse | null;
+  onNavigate: (tab: NavTab) => void;
+}) {
+  const paths = overview?.paths ?? [];
+  const criticalSet = new Set(overview?.critical ?? []);
+
   return (
-    <svg
-      viewBox="0 0 320 220"
-      fill="none"
-      aria-hidden="true"
-      className="hidden h-auto w-full max-w-[300px] lg:block"
-    >
-      {/* Coordinate grid hairlines */}
-      <line x1="20" y1="40" x2="300" y2="40" stroke="#171717" strokeOpacity="0.08" />
-      <line x1="20" y1="110" x2="300" y2="110" stroke="#171717" strokeOpacity="0.08" />
-      <line x1="20" y1="180" x2="300" y2="180" stroke="#171717" strokeOpacity="0.08" />
-      <line x1="80" y1="14" x2="80" y2="206" stroke="#171717" strokeOpacity="0.08" />
-      <line x1="180" y1="14" x2="180" y2="206" stroke="#171717" strokeOpacity="0.08" />
-      <line x1="265" y1="14" x2="265" y2="206" stroke="#171717" strokeOpacity="0.08" />
+    <div className="neo-card w-full p-5">
+      <div className="flex items-center justify-between gap-2 border-b border-[#171717]/15 pb-3">
+        <span className="neo-kicker text-[#171717]">Live Attack Paths</span>
+        <span className="font-mono text-[13px] font-semibold text-[#52524E]">
+          {connected ? `${paths.length} active` : "—"}
+        </span>
+      </div>
 
-      {/* Outer perimeter arcs */}
-      <circle cx="170" cy="110" r="82" stroke="#171717" strokeOpacity="0.14" strokeDasharray="3 5" />
-
-      {/* Graph edges */}
-      <line x1="56" y1="158" x2="118" y2="78" stroke="#171717" strokeWidth="1.4" />
-      <line x1="118" y1="78" x2="210" y2="62" stroke="#354BFF" strokeWidth="1.8" />
-      <line x1="118" y1="78" x2="186" y2="148" stroke="#171717" strokeWidth="1.4" />
-      <line x1="210" y1="62" x2="268" y2="132" stroke="#C92A2A" strokeWidth="1.8" strokeDasharray="5 4" />
-      <line x1="186" y1="148" x2="268" y2="132" stroke="#171717" strokeWidth="1.4" strokeOpacity="0.45" />
-      <line x1="56" y1="158" x2="186" y2="148" stroke="#171717" strokeOpacity="0.2" strokeWidth="1.2" />
-
-      {/* Abstract nodes */}
-      <circle cx="56" cy="158" r="6" fill="#171717" />
-      <circle cx="118" cy="78" r="11" fill="#354BFF" />
-      <circle cx="118" cy="78" r="19" stroke="#354BFF" strokeOpacity="0.28" />
-      <rect x="199" y="51" width="22" height="22" fill="#D7F36A" stroke="#171717" strokeWidth="1.4" />
-      <circle cx="186" cy="148" r="7" fill="#FFFFFF" stroke="#171717" strokeWidth="1.6" />
-      <circle cx="268" cy="132" r="9" fill="#C92A2A" />
-
-      {/* Editorial figure labels */}
-      <text x="106" y="48" fill="#354BFF" fontSize="9" fontFamily="JetBrains Mono, monospace">AGENT_01</text>
-      <text x="234" y="160" fill="#C92A2A" fontSize="9" fontFamily="JetBrains Mono, monospace">CRITICAL</text>
-      <text x="22" y="182" fill="#52524E" fontSize="9" fontFamily="JetBrains Mono, monospace">FIG. 03</text>
-    </svg>
+      {!connected ? (
+        <p className="mt-4 text-[14px] leading-6 text-[#52524E]">
+          Connect to the local backend to display live attack paths.
+        </p>
+      ) : paths.length === 0 ? (
+        <div className="mt-4 flex items-center gap-2 border border-[#146C43]/30 bg-[#E6F4EC] p-3.5 text-[14px] font-medium text-[#146C43]">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          No active paths reach critical secrets.
+        </div>
+      ) : (
+        <div className="mt-3.5 space-y-2.5">
+          {paths.slice(0, 4).map((path, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => onNavigate("graph")}
+              className="flex w-full flex-wrap items-center gap-1.5 border border-[#C92A2A]/30 bg-[#FDECEC]/65 px-3 py-2.5 text-left font-mono text-[13px] text-[#171717] transition-colors hover:border-[#C92A2A] hover:bg-[#FDECEC]"
+            >
+              {path.map((hop, hopIdx) => (
+                <span key={`${hop}-${hopIdx}`} className="inline-flex items-center gap-1.5">
+                  <span
+                    className={
+                      criticalSet.has(hop)
+                        ? "font-bold text-[#C92A2A]"
+                        : hopIdx === 0
+                          ? "font-bold text-[#354BFF]"
+                          : "font-medium text-[#171717]"
+                    }
+                  >
+                    {hop}
+                  </span>
+                  {hopIdx < path.length - 1 && (
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#787872]" />
+                  )}
+                </span>
+              ))}
+            </button>
+          ))}
+          {paths.length > 4 && (
+            <button
+              type="button"
+              onClick={() => onNavigate("graph")}
+              className="inline-flex items-center gap-1 font-mono text-[13px] font-semibold text-[#354BFF] hover:underline"
+            >
+              View all {paths.length} paths in graph
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -243,7 +275,7 @@ export function OverviewView({
             ) : (
               <StatusBadge tone="rose" dot>Offline</StatusBadge>
             )}
-            <span className="font-mono text-[11px] text-[#787872]">
+            <span className="font-mono text-[13px] text-[#787872]">
               {lastRefresh ? formatDateTime(lastRefresh) : "No sync yet"}
             </span>
           </div>
@@ -260,9 +292,9 @@ export function OverviewView({
                 Backend proxy offline.
               </h1>
               <p className="mt-4 max-w-xl text-[15px] leading-6 text-[#52524E]">
-                Start Uvicorn on <span className="font-mono text-[#171717]">127.0.0.1:8000</span> to stream live permission paths, Guard decisions, and audit telemetry.
+                Start the local backend server to stream live permission paths, Guard decisions, and audit telemetry.
               </p>
-              {error && <p className="mt-2 font-mono text-[12px] text-[#C92A2A]">{error}</p>}
+              {error && <p className="mt-2 font-mono text-[13px] text-[#C92A2A]">{error}</p>}
               <button
                 type="button"
                 disabled={busy}
@@ -327,9 +359,9 @@ export function OverviewView({
                   <button
                     type="button"
                     onClick={() => onNavigate("revocation")}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 font-mono text-[12px] font-semibold text-[#C92A2A] hover:underline"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 font-mono text-[13px] font-semibold text-[#C92A2A] hover:underline"
                   >
-                    <Scissors className="h-3.5 w-3.5" />
+                    <Scissors className="h-4 w-4" />
                     Review {cutCount} recommended cut{cutCount === 1 ? "" : "s"}
                   </button>
                 )}
@@ -338,8 +370,12 @@ export function OverviewView({
           )}
         </div>
 
-        <div className="flex flex-col items-end justify-between lg:col-span-4">
-          <AbstractNetworkGraphic />
+        <div className="flex flex-col items-stretch justify-between lg:col-span-4">
+          <LiveAttackPathsPanel
+            connected={connected}
+            overview={overview}
+            onNavigate={onNavigate}
+          />
         </div>
       </section>
 
@@ -390,7 +426,7 @@ export function OverviewView({
           >
             <div className="flex items-center justify-between">
               <span className="neo-kicker">{kpi.label}</span>
-              <span className="font-mono text-[10px] text-[#787872]">{kpi.idx}</span>
+              <span className="font-mono text-[12.5px] text-[#787872]">{kpi.idx}</span>
             </div>
             {kpi.value === null ? (
               <Skeleton className="h-14 w-20" />
@@ -399,7 +435,7 @@ export function OverviewView({
                 <div className={`neo-display text-[52px] font-bold leading-none tabular-nums sm:text-[62px] ${kpi.accent}`}>
                   {kpi.value}
                 </div>
-                <div className="mt-3 truncate font-mono text-[11px] text-[#52524E]">
+                <div className="mt-3 truncate font-mono text-[13px] text-[#52524E]">
                   {kpi.note}
                 </div>
               </div>
@@ -409,7 +445,7 @@ export function OverviewView({
       </section>
 
       {/* Live Metadata Rule */}
-      <section className="flex flex-wrap items-center justify-between gap-4 border-y border-[#171717]/20 py-3 font-mono text-[11px] text-[#52524E]">
+      <section className="flex flex-wrap items-center justify-between gap-4 border-y border-[#171717]/20 py-3.5 font-mono text-[13px] text-[#52524E]">
         <span>
           GUARD:{" "}
           <strong className={guardOn ? "text-[#146C43]" : "text-[#9A5800]"}>
@@ -428,7 +464,7 @@ export function OverviewView({
           {connected && revokedCount > 0 ? ` · ${revokedCount} revoked` : ""}
         </span>
         <span>
-          ENDPOINT: <strong className="text-[#171717]">127.0.0.1:8000</strong>
+          MODE: <strong className="text-[#171717]">Local Proxy</strong>
         </span>
       </section>
 
@@ -444,11 +480,11 @@ export function OverviewView({
                   Decisions by Policy Rule
                 </h2>
               </div>
-              <span className="font-mono text-[11px] text-[#52524E]">{audit.length} events</span>
+              <span className="font-mono text-[13px] text-[#52524E]">{audit.length} events</span>
             </div>
 
             {ruleChartData.length === 0 ? (
-              <div className="py-12 text-center text-[13px] text-[#787872]">
+              <div className="py-12 text-center text-[14px] text-[#787872]">
                 No audit telemetry yet. Run a scenario in the Simulator to populate this chart.
               </div>
             ) : (
@@ -458,14 +494,14 @@ export function OverviewView({
                     <CartesianGrid strokeDasharray="2 4" stroke="rgba(23,23,23,0.1)" vertical={false} />
                     <XAxis
                       dataKey="rule"
-                      tick={{ fill: "#171717", fontSize: 11, fontFamily: "JetBrains Mono, monospace" }}
+                      tick={{ fill: "#171717", fontSize: 13, fontFamily: "JetBrains Mono, monospace" }}
                       axisLine={{ stroke: "#171717" }}
                       tickLine={false}
                       interval={0}
                     />
                     <YAxis
                       allowDecimals={false}
-                      tick={{ fill: "#52524E", fontSize: 10 }}
+                      tick={{ fill: "#52524E", fontSize: 13 }}
                       axisLine={false}
                       tickLine={false}
                     />
@@ -478,7 +514,7 @@ export function OverviewView({
                         backgroundColor: "#FFFFFF",
                         border: "1px solid #171717",
                         borderRadius: "2px",
-                        fontSize: "12px",
+                        fontSize: "13px",
                         color: "#171717",
                       }}
                     />
@@ -505,15 +541,15 @@ export function OverviewView({
               <button
                 type="button"
                 onClick={() => onNavigate("graph")}
-                className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#354BFF] hover:underline"
+                className="inline-flex items-center gap-1 font-mono text-[13px] font-semibold text-[#354BFF] hover:underline"
               >
                 Inspect Graph
-                <ArrowRight className="h-3.5 w-3.5" />
+                <ArrowRight className="h-4 w-4" />
               </button>
             </div>
 
             {agentStats.length === 0 ? (
-              <p className="mt-4 text-[13px] text-[#787872]">No agents loaded.</p>
+              <p className="mt-4 text-[14px] text-[#787872]">No agents loaded.</p>
             ) : (
               <div className="divide-y divide-[#171717]/12">
                 {agentStats.map((agent) => {
@@ -526,15 +562,15 @@ export function OverviewView({
                       className="flex w-full flex-wrap items-center justify-between gap-3 py-4 text-left transition-colors hover:bg-[#F7F7F2]"
                     >
                       <div className="min-w-0">
-                        <div className="neo-display text-[17px] font-semibold text-[#171717]">
+                        <div className="neo-display text-[18px] font-semibold text-[#171717]">
                           {agent.label}
                         </div>
-                        <div className="mt-0.5 font-mono text-[11px] text-[#52524E]">
+                        <div className="mt-0.5 font-mono text-[13px] text-[#52524E]">
                           {agent.id} · {agent.directEdges} direct links
                         </div>
                       </div>
                       <div className="flex items-center gap-3">
-                        <span className={`font-mono text-[11px] font-medium ${exposed ? "text-[#C92A2A]" : "text-[#146C43]"}`}>
+                        <span className={`font-mono text-[13px] font-medium ${exposed ? "text-[#C92A2A]" : "text-[#146C43]"}`}>
                           {exposed ? `${agent.reachableCritical.length} critical reachable` : "0 critical"}
                         </span>
                         <StatusBadge tone={exposed ? "rose" : "lime"}>
@@ -559,13 +595,13 @@ export function OverviewView({
                   Graph Composition
                 </h2>
               </div>
-              <span className="font-mono text-[11px] text-[#52524E]">
+              <span className="font-mono text-[13px] text-[#52524E]">
                 {graph ? `${graph.nodes.length} nodes` : "—"}
               </span>
             </div>
 
             {topologyPieData.length === 0 ? (
-              <p className="py-10 text-center text-[13px] text-[#787872]">No graph data.</p>
+              <p className="py-10 text-center text-[14px] text-[#787872]">No graph data.</p>
             ) : (
               <div className="mt-5 flex flex-col items-center gap-6 sm:flex-row">
                 <div className="h-44 w-44 shrink-0">
@@ -602,7 +638,7 @@ export function OverviewView({
                   {topologyPieData.map((item) => (
                     <div
                       key={item.name}
-                      className="flex items-center justify-between border-b border-[#171717]/10 pb-1.5 font-mono text-[11px]"
+                      className="flex items-center justify-between border-b border-[#171717]/10 pb-1.5 font-mono text-[13px]"
                     >
                       <span className="inline-flex items-center gap-2 text-[#52524E]">
                         <span
@@ -630,17 +666,17 @@ export function OverviewView({
               <button
                 type="button"
                 onClick={() => onNavigate("revocation")}
-                className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#354BFF] hover:underline"
+                className="inline-flex items-center gap-1 font-mono text-[13px] font-semibold text-[#354BFF] hover:underline"
               >
                 Analyze
-                <ArrowRight className="h-3.5 w-3.5" />
+                <ArrowRight className="h-4 w-4" />
               </button>
             </div>
 
             {!connected ? (
-              <p className="mt-4 text-[13px] text-[#787872]">Unavailable while offline.</p>
+              <p className="mt-4 text-[14px] text-[#787872]">Unavailable while offline.</p>
             ) : (overview?.revocations.length ?? 0) === 0 ? (
-              <div className="mt-4 flex items-center gap-2 border border-[#146C43]/30 bg-[#E6F4EC] p-3 text-[13px] text-[#146C43]">
+              <div className="mt-4 flex items-center gap-2 border border-[#146C43]/30 bg-[#E6F4EC] p-3 text-[14px] text-[#146C43]">
                 <Lock className="h-4 w-4 shrink-0" />
                 No revocable cuts needed right now.
               </div>
@@ -649,10 +685,10 @@ export function OverviewView({
                 {overview!.revocations.map(([u, v]) => (
                   <div
                     key={`${u}->${v}`}
-                    className="flex items-center justify-between gap-2 border border-[#C92A2A]/35 bg-[#FDECEC] px-3.5 py-2.5 font-mono text-[12px] text-[#C92A2A]"
+                    className="flex items-center justify-between gap-2 border border-[#C92A2A]/35 bg-[#FDECEC] px-3.5 py-2.5 font-mono text-[13px] text-[#C92A2A]"
                   >
                     <span className="inline-flex min-w-0 items-center gap-2 truncate">
-                      <Scissors className="h-3.5 w-3.5 shrink-0" />
+                      <Scissors className="h-4 w-4 shrink-0" />
                       <span className="truncate font-semibold">
                         {u} → {v}
                       </span>
@@ -664,8 +700,8 @@ export function OverviewView({
             )}
 
             {overview?.message && (
-              <p className="mt-3 flex items-center gap-1.5 text-[12px] text-[#9A5800]">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <p className="mt-3 flex items-center gap-1.5 text-[13.5px] text-[#9A5800]">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
                 {overview.message}
               </p>
             )}
@@ -685,15 +721,15 @@ export function OverviewView({
           <button
             type="button"
             onClick={() => onNavigate("audit")}
-            className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#354BFF] hover:underline"
+            className="inline-flex items-center gap-1 font-mono text-[13px] font-semibold text-[#354BFF] hover:underline"
           >
             View full ledger
-            <ArrowRight className="h-3.5 w-3.5" />
+            <ArrowRight className="h-4 w-4" />
           </button>
         </header>
 
         {recentActivity.length === 0 ? (
-          <div className="px-6 py-12 text-center text-[13px] text-[#787872]">
+          <div className="px-6 py-12 text-center text-[14px] text-[#787872]">
             {connected
               ? "No tool calls recorded yet. Run a scenario in the Simulator."
               : "Backend disconnected."}
@@ -707,22 +743,22 @@ export function OverviewView({
                   key={entry.id}
                   type="button"
                   onClick={() => onOpenAuditEntry(entry)}
-                  className="flex w-full items-center justify-between gap-4 px-6 py-3.5 text-left transition-colors hover:bg-[#F7F7F2]"
+                  className="flex w-full items-center justify-between gap-4 px-6 py-4 text-left transition-colors hover:bg-[#F7F7F2]"
                 >
                   <div className="flex min-w-0 items-center gap-4">
-                    <span className="hidden shrink-0 font-mono text-[11px] text-[#787872] tabular-nums sm:inline">
+                    <span className="hidden shrink-0 font-mono text-[13px] text-[#787872] tabular-nums sm:inline">
                       {formatUtcTime(entry.time)}
                     </span>
-                    <span className="truncate font-mono text-[12px] font-semibold text-[#171717]">
+                    <span className="truncate font-mono text-[13.5px] font-semibold text-[#171717]">
                       {entry.agent} <span className="text-[#787872]">→</span>{" "}
                       <span className="text-[#354BFF]">{entry.tool}</span>
                     </span>
-                    <span className="hidden truncate text-[12px] text-[#52524E] md:inline">
+                    <span className="hidden truncate text-[13.5px] text-[#52524E] md:inline">
                       {meta.label}
                     </span>
                   </div>
                   <div className="flex shrink-0 items-center gap-2.5">
-                    <span className="hidden font-mono text-[11px] text-[#787872] tabular-nums sm:inline">
+                    <span className="hidden font-mono text-[13px] text-[#787872] tabular-nums sm:inline">
                       {formatLatency(entry.latency_ms)}
                     </span>
                     <StatusBadge tone={entry.allowed ? "emerald" : "rose"}>

@@ -7,6 +7,7 @@ import {
   RotateCcw,
   Scissors,
   ShieldAlert,
+  X,
 } from "lucide-react";
 import type {
   GraphNode,
@@ -30,6 +31,7 @@ interface RevokePanelProps {
   onSimulate: (nodeId: string) => void;
   onApplyRevocation: (edges: [string, string][]) => Promise<void>;
   onReset: () => void;
+  onClose?: () => void;
 }
 
 function findReachableSecrets(graph: GraphResponse, startId: string): GraphNode[] {
@@ -68,6 +70,7 @@ export function RevokePanel({
   onSimulate,
   onApplyRevocation,
   onReset,
+  onClose,
 }: RevokePanelProps) {
   const [pendingEdges, setPendingEdges] = useState<[string, string][] | null>(null);
 
@@ -105,8 +108,20 @@ export function RevokePanel({
   return (
     <aside className="flex max-h-[42vh] w-full shrink-0 flex-col border-t border-[#171717] bg-[#FFFFFF] lg:h-full lg:max-h-none lg:w-[376px] lg:border-l lg:border-t-0">
       <header className="border-b border-[#171717] bg-[#F7F7F2] px-5 py-4">
-        <div className="neo-kicker">
-          {selectedEdge ? "Dossier / Edge" : selectedNode ? `Dossier / ${selectedNode.type}` : "Dossier / Inspector"}
+        <div className="flex items-center justify-between gap-2">
+          <div className="neo-kicker">
+            {selectedEdge ? "Dossier / Edge" : selectedNode ? `Dossier / ${selectedNode.type}` : "Dossier / Inspector"}
+          </div>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close inspector panel"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-sm border border-[#171717]/25 bg-[#FFFFFF] text-[#52524E] transition-colors hover:border-[#171717] hover:text-[#171717]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
         {selectedEdge ? (
           <div className="mt-1.5 flex items-center gap-1.5 font-mono text-[13px] font-semibold text-[#354BFF]">

@@ -304,6 +304,7 @@ interface BlastGraphInnerProps {
   busy: boolean;
   onSelectNode: (nodeId: string) => void;
   onSelectEdge: (edge: SelectedEdgeInfo) => void;
+  onClearSelection?: () => void;
   onRefresh: () => void;
   onOpenImport?: () => void;
 }
@@ -318,6 +319,7 @@ function BlastGraphInner({
   busy,
   onSelectNode,
   onSelectEdge,
+  onClearSelection,
   onRefresh,
   onOpenImport,
 }: BlastGraphInnerProps) {
@@ -404,9 +406,9 @@ function BlastGraphInner({
         recommendedCut: isCut,
       });
 
-      let stroke = edge.revocable ? "#354BFF" : "#52524E";
-      let strokeWidth = edge.revocable ? 1.8 : 1.4;
-      let strokeDasharray: string | undefined = edge.revocable ? "5 4" : undefined;
+      let stroke = edge.revocable ? "#1D32C9" : "#52524E";
+      let strokeWidth = edge.revocable ? 2.4 : 1.8;
+      let strokeDasharray: string | undefined = edge.revocable ? "7 4" : undefined;
       let label: string | undefined;
       let className: string | undefined;
 
@@ -447,7 +449,7 @@ function BlastGraphInner({
           stroke,
           strokeWidth,
           strokeDasharray,
-          opacity: isEdgeSelected || isAttack || isCut || !hasHighlight ? 1 : 0.25,
+          opacity: isEdgeSelected || isAttack || isCut || !hasHighlight ? 1 : 0.62,
           cursor: "pointer",
         },
         markerEnd: { type: MarkerType.ArrowClosed, color: stroke, width: 16, height: 16 },
@@ -510,7 +512,7 @@ function BlastGraphInner({
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void fitView({ padding: 0.22, duration: 280 });
+      void fitView({ padding: 0.06, duration: 280 });
     }, 50);
     return () => window.clearTimeout(timer);
   }, [graph.nodes.length, graph.edges.length, revokedEdges.length, fitView]);
@@ -531,8 +533,9 @@ function BlastGraphInner({
           const info = edgeLookup.get(edge.id);
           if (info) onSelectEdge(info);
         }}
+        onPaneClick={() => onClearSelection?.()}
         fitView
-        fitViewOptions={{ padding: 0.22 }}
+        fitViewOptions={{ padding: 0.06 }}
         minZoom={0.28}
         maxZoom={1.7}
         panOnDrag
@@ -598,7 +601,7 @@ function BlastGraphInner({
           )}
           <button
             type="button"
-            onClick={() => void fitView({ padding: 0.22, duration: 280 })}
+            onClick={() => void fitView({ padding: 0.06, duration: 280 })}
             aria-label="Fit graph to view"
             className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-[#171717] bg-[#FFFFFF] px-2.5 font-mono text-[11px] font-medium text-[#171717] transition-colors hover:bg-[#171717] hover:text-[#F7F7F2]"
           >
@@ -645,8 +648,8 @@ function BlastGraphInner({
         <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#171717]" />Tool</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#C92A2A]" />Critical</span>
         <span className="hidden text-[#171717]/25 sm:inline">|</span>
-        <span className="inline-flex items-center gap-1.5"><span className="h-0 w-4 border-t-2 border-dashed border-[#C92A2A]" />Attack / cut</span>
-        <span className="inline-flex items-center gap-1.5"><span className="h-0 w-4 border-t-2 border-dashed border-[#354BFF]" />Revocable</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-0 w-4 border-t-[2.5px] border-dashed border-[#C92A2A]" />Attack / cut</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-0 w-4 border-t-[2.5px] border-dashed border-[#1D32C9]" />Revocable</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-4 bg-[#52524E]" />Locked</span>
       </div>
     </div>

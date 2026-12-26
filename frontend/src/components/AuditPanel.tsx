@@ -105,8 +105,8 @@ export function AuditPanel({
               Audit Logs
             </h1>
           </div>
-          <span className="font-mono text-[11px] font-medium text-[#52524E]">
-            {filtered.length} / {entries.length} entries · <span className="text-[#171717]">GET /audit</span>
+          <span className="font-mono text-[12px] font-medium text-[#52524E]">
+            {filtered.length} / {entries.length} entries · live log
           </span>
         </div>
 
