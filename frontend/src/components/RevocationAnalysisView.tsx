@@ -132,7 +132,7 @@ export function RevocationAnalysisView({
 
         <div className="flex flex-wrap items-center gap-2.5">
           <select
-            aria-label="Choose starting node"
+            aria-label="Choose starting point"
             value={selectedStart}
             disabled={!connected || !graph}
             onChange={(e) => {

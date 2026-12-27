@@ -217,7 +217,7 @@ export function OverviewView({
                 className="text-[24px] font-semibold leading-8 tracking-[-0.6px] text-[#F4F4F5] sm:text-[28px] sm:leading-[36px]"
               >
                 Across <span className="font-mono text-[#E2B96F]">{overview?.sources.length ?? 0}</span>{" "}
-                starting nodes, paths still reach{" "}
+                entry points, paths still reach{" "}
                 {criticalCount > 3 ? (
                   <span className="font-mono text-[#FCA5A5]">
                     {criticalCount} critical secrets
@@ -265,7 +265,7 @@ export function OverviewView({
                   <>
                     Suggested fix removes{" "}
                     <span className="font-mono text-[#F4F4F5]">{cutCount}</span>{" "}
-                    connection{cutCount === 1 ? "" : "s"} to disconnect cuttable access
+                    connection{cutCount === 1 ? "" : "s"} to disconnect removable access
                     (when multiple secrets are combined, this may not be the fewest possible).
                   </>
                 )}

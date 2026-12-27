@@ -14,7 +14,7 @@ Imagine a support assistant that reads customer messages. One message hides an i
 
 **1. It draws a map of access.** People, assistants, keys, tools and secrets appear as dots joined by lines. You can see which paths lead to your most important secrets.
 
-**2. It suggests what to remove.** It finds a small set of connections to cut so cuttable access to those secrets is removed (when multiple secrets are combined, it may not always be the fewest possible). Connections marked as required are never suggested for removal — only other people's or assistants' cuttable access is removed, and the required path is reported as still reachable. If no safe cut exists, AegisGraph says so and names the blocking path. Before you confirm any cut, AegisGraph shows every person, device, assistant or token that will lose access to any tool or secret, and warns you if you try to remove a required connection by hand.
+**2. It suggests what to remove.** It finds a small set of connections to cut so removable access to those secrets is removed (when multiple secrets are combined, it may not always be the fewest possible). Connections marked as required are never suggested for removal — only other people's or assistants' removable access is removed, and the required path is reported as still reachable. If no safe cut exists, AegisGraph says so and names the blocking path. Before you confirm any cut, AegisGraph shows every person, device, assistant or token that will lose access to any tool or secret, and warns you if you try to remove a required connection by hand.
 
 **3. It guards each action.** Before the assistant uses a simulated tool, AegisGraph checks fixed rules. No AI makes this decision. For example:
 

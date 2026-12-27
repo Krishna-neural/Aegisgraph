@@ -1058,9 +1058,9 @@ class GraphEngine:
                 "target": v,
                 "status": "RECOMMENDED",
                 "reason": (
-                    "Part of the recommended revocable cut disconnecting cuttable "
-                    "access to reachable critical secrets (combined per-secret cuts; "
-                    "not guaranteed to be the single fewest globally)."
+                    "Part of the suggested fix disconnecting removable "
+                    "access to reachable critical secrets (combined per-secret fixes; "
+                    "not guaranteed to be the single fewest overall)."
                 ),
             }
             for u, v in exposure["revocations"]

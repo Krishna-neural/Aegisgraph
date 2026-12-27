@@ -623,6 +623,7 @@ export default function App() {
       {activeTab === "studio" && (
         <OrganisationStudioView
           connectionState={connectionState}
+          graphSource={graphSource}
           selectedOrgId={studioOrgId}
           selectedVersionId={studioVersionId}
           onSelectOrg={setStudioOrgId}

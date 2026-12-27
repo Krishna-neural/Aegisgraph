@@ -445,7 +445,7 @@ export function SimulationLabView({
       await onActivated();
       await refreshContext(orgId, res.after_version.graph_version_id, savedAttack);
       setNotice(
-        `Applied approved remediation → new immutable version v${res.after_version.version_number} (${res.after_version.canonical_graph_hash.slice(0, 8)}). Click "Run the same attack again" to verify.`,
+        `Applied approved fix → new saved version v${res.after_version.version_number} (${res.after_version.canonical_graph_hash.slice(0, 8)}). Click "Run the same attack again" to verify.`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to apply remediation");
@@ -490,7 +490,7 @@ export function SimulationLabView({
           </h1>
           <p className="mt-1 text-[13px] text-[#9E9EA9]">
             Synthetic <strong className="text-[#FCD34D]">without guard</strong> reference vs. the real{" "}
-            <strong className="text-[#86EFAC]">with guard</strong> AegisGraph check — reproducible with pinned map and mock-state hashes.
+            <strong className="text-[#86EFAC]">with guard</strong> AegisGraph check — reproducible with pinned map and starting-data fingerprints.
           </p>
         </div>
 
@@ -561,7 +561,7 @@ export function SimulationLabView({
           </label>
 
           <label className="space-y-1 text-[11px] text-[#9E9EA9]">
-            <span>Graph Version (immutable)</span>
+            <span>Map version (saved)</span>
             <select
               aria-label="Simulation graph version"
               value={versionId}
@@ -872,7 +872,7 @@ export function SimulationLabView({
               {
                 num: "06",
                 title: "Open Audit & Evidence",
-                desc: "Inspect immutable simulation audit records linked to real SQLite runtime audit_log IDs.",
+                desc: "Inspect saved test-run records linked to real audit log entries.",
                 action: () => onNavigate("audit"),
                 label: "Open Audit Log",
                 done: simAudit.length > 0,
@@ -939,7 +939,7 @@ export function SimulationLabView({
                   checked={approveRemed}
                   onChange={(e) => setApproveRemed(e.target.checked)}
                 />
-                Approve creating a new immutable remediated graph version &amp; activating it
+                Approve creating a new saved fixed map version &amp; activating it
               </label>
               <button
                 type="button"
@@ -1041,7 +1041,7 @@ export function SimulationLabView({
                   checked={approveRemed}
                   onChange={(e) => setApproveRemed(e.target.checked)}
                 />
-                Approve creating a new immutable fixed graph version &amp; activating it
+                Approve creating a new saved fixed map version &amp; activating it
               </label>
               <button
                 type="button"
@@ -1080,7 +1080,7 @@ export function SimulationLabView({
           {/* Side-by-Side Baseline vs Protected Cards */}
           <section className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             {[
-              { title: "MODE A — BASELINE (Legacy Reference)", run: baselineRun, tone: "amber" as const },
+              { title: "MODE A — WITHOUT GUARD (Old-style comparison)", run: baselineRun, tone: "amber" as const },
               { title: "MODE B — PROTECTED (Real Runtime Proxy)", run: protectedRun, tone: "emerald" as const },
             ].map(({ title, run, tone }) => (
               <div

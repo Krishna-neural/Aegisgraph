@@ -9,6 +9,7 @@ import {
   Position,
   ReactFlow,
   ReactFlowProvider,
+  useReactFlow,
   type Connection,
   type Edge,
   type Node,
@@ -40,7 +41,7 @@ import {
   Zap,
 } from "lucide-react";
 import { studioApi } from "../lib/studioApi";
-import type { ConnectionState, GraphNode, GraphResponse, NodeType } from "../types/api";
+import type { ConnectionState, GraphNode, GraphResponse, GraphSourceResponse, NodeType } from "../types/api";
 import type {
   DepartmentMeta,
   OrganisationDetail,
@@ -79,12 +80,12 @@ function StudioNode({ data }: NodeProps<Node<BuilderNodeData>>) {
       className={`rounded-lg border px-2.5 py-2 shadow-sm transition-colors ${
         data.selectedNode ? "border-[#E2B96F] ring-2 ring-[#E2B96F]/30" : "border-white/[0.12]"
       }`}
-      style={{ backgroundColor: meta.bg, width: data.compact ? 140 : 196 }}
+      style={{ backgroundColor: meta.bg, width: data.compact ? 148 : 204 }}
     >
       <Handle type="target" position={Position.Left} className="!h-2 !w-2 !bg-[#E2B96F]" />
       <div className="flex items-center gap-1.5">
         <Icon className="h-3.5 w-3.5 shrink-0" style={{ color: meta.color }} />
-        <span className="truncate font-mono text-[11px] font-medium text-[#FAFAFA]">
+        <span className="truncate font-mono text-[12px] font-medium text-[#FAFAFA]">
           {data.compact ? data.node.id : data.node.label || data.node.id}
         </span>
       </div>
@@ -115,8 +116,8 @@ const STUDIO_NODE_TYPES = { studioNode: StudioNode };
 function computeLayeredPositions(graph: GraphResponse): Map<string, { x: number; y: number }> {
   const pos = new Map<string, { x: number; y: number }>();
   const compact = graph.nodes.length > 60;
-  const colGap = compact ? 185 : 245;
-  const rowGap = compact ? 48 : 88;
+  const colGap = compact ? 175 : 230;
+  const rowGap = compact ? 48 : 84;
   const buckets = new Map<NodeType, GraphNode[]>();
   NODE_TYPES_ORDER.forEach((t) => buckets.set(t, []));
   for (const n of graph.nodes) {
@@ -136,6 +137,7 @@ function computeLayeredPositions(graph: GraphResponse): Map<string, { x: number;
 
 interface OrganisationStudioViewProps {
   connectionState: ConnectionState;
+  graphSource: GraphSourceResponse | null;
   selectedOrgId: string;
   selectedVersionId: string;
   onSelectOrg: (orgId: string) => void;
@@ -146,6 +148,7 @@ interface OrganisationStudioViewProps {
 
 function StudioInner({
   connectionState,
+  graphSource,
   selectedOrgId,
   selectedVersionId,
   onSelectOrg: setSelectedOrgId,
@@ -153,6 +156,7 @@ function StudioInner({
   onActivated,
   onJumpToSimulation,
 }: OrganisationStudioViewProps) {
+  const { fitView } = useReactFlow();
   const connected = connectionState === "connected";
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastVersionRef = useRef<string>(selectedVersionId);
@@ -193,6 +197,18 @@ function StudioInner({
   const [saveSummary, setSaveSummary] = useState("");
   const [newDeptName, setNewDeptName] = useState("");
   const [showAnalysisPanel, setShowAnalysisPanel] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+
+  const isVersionUsedInApp = useCallback(
+    (graphLabel: string | undefined) =>
+      Boolean(
+        graphLabel &&
+          graphSource &&
+          graphSource.mode === "uploaded" &&
+          graphSource.label === graphLabel,
+      ),
+    [graphSource],
+  );
 
   const loadOrgs = useCallback(async (preferOrgId?: string) => {
     const list = await studioApi.listOrgs();
@@ -431,7 +447,7 @@ function StudioInner({
         change_summary: saveSummary.trim() || "Saved draft from Organisation Studio.",
       });
       setSaveSummary("");
-      setStatusMsg(`Saved immutable version v${saved.version_number} (${saved.canonical_graph_hash.slice(0, 8)}).`);
+      setStatusMsg(`Saved version v${saved.version_number} (${saved.canonical_graph_hash.slice(0, 8)}).`);
       await loadOrgs(orgDetail.organisation_id);
       await loadOrgDetail(orgDetail.organisation_id, saved.graph_version_id);
     } catch (err) {
@@ -660,7 +676,7 @@ function StudioInner({
         id: n.id,
         type: "studioNode",
         position: positions.get(n.id) ?? { x: 0, y: 0 },
-        initialWidth: compact ? 140 : 196,
+        initialWidth: compact ? 148 : 204,
         initialHeight: compact ? 36 : 58,
         ...(measured ? { measured } : {}),
         data: {
@@ -704,6 +720,20 @@ function StudioInner({
           (e) => e.source === selectedEdgePair[0] && e.target === selectedEdgePair[1],
         ) ?? null
       : null;
+
+  useEffect(() => {
+    if (editorMode !== "visual" || rfElements.nodes.length === 0) return;
+    let inner = 0;
+    const raf = window.requestAnimationFrame(() => {
+      inner = window.setTimeout(() => {
+        void fitView({ padding: 0.06, duration: 150 });
+      }, 60);
+    });
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(inner);
+    };
+  }, [editorMode, selectedOrgId, selectedVersionId, rfElements.nodes.length, inspectorOpen, fitView]);
 
   if (!connected) {
     return (
@@ -753,12 +783,21 @@ function StudioInner({
             }}
             className="h-8 rounded-lg border border-[#25252B] bg-[#16161A] px-2.5 font-mono text-[11px] text-[#D4D4D8] focus:border-[#E2B96F] focus:outline-none"
           >
-            {(orgDetail?.versions ?? []).map((v) => (
-              <option key={v.graph_version_id} value={v.graph_version_id}>
-                v{v.version_number} · {v.canonical_graph_hash.slice(0, 8)}
-                {v.graph_version_id === orgDetail?.active_version_id ? " (active)" : ""}
-              </option>
-            ))}
+            {(orgDetail?.versions ?? []).map((v) => {
+              const usedInApp = isVersionUsedInApp(v.graph_label);
+              const isOrgDefault = v.graph_version_id === orgDetail?.active_version_id;
+              const tag = usedInApp
+                ? " (active)"
+                : isOrgDefault
+                  ? " (saved default)"
+                  : " (older version)";
+              return (
+                <option key={v.graph_version_id} value={v.graph_version_id}>
+                  v{v.version_number} · {v.canonical_graph_hash.slice(0, 8)}
+                  {tag}
+                </option>
+              );
+            })}
           </select>
           {orgDetail && (
             <button
@@ -843,11 +882,37 @@ function StudioInner({
           </button>
           <button
             type="button"
-            onClick={() => setShowAnalysisPanel((v) => !v)}
-            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#25252B] bg-[#16161A] px-2.5 text-[12px] text-[#D4D4D8] hover:bg-[#1E1E24]"
+            onClick={() => {
+              if (inspectorOpen && showAnalysisPanel) {
+                setInspectorOpen(false);
+                setShowAnalysisPanel(false);
+              } else {
+                setInspectorOpen(true);
+                setShowAnalysisPanel(true);
+              }
+            }}
+            className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[12px] hover:bg-[#1E1E24] ${
+              inspectorOpen && showAnalysisPanel
+                ? "border-[#E2B96F]/60 bg-[#E2B96F]/15 text-[#F5DFB0]"
+                : "border-[#25252B] bg-[#16161A] text-[#D4D4D8]"
+            }`}
           >
             <Scissors className="h-3.5 w-3.5 text-[#E2B96F]" />
             Analysis
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowAnalysisPanel(false);
+              setInspectorOpen((v) => !v);
+            }}
+            className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[12px] hover:bg-[#1E1E24] ${
+              inspectorOpen && !showAnalysisPanel
+                ? "border-[#E2B96F]/60 bg-[#E2B96F]/15 text-[#F5DFB0]"
+                : "border-[#25252B] bg-[#16161A] text-[#D4D4D8]"
+            }`}
+          >
+            Details
           </button>
         </div>
       </header>
@@ -874,10 +939,10 @@ function StudioInner({
         </div>
       )}
 
-      {/* Main 3-column Studio Body */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      {/* Main Studio Body */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
         {/* Left Palette & Departments */}
-        <aside className="flex w-[220px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-[#25252B] bg-[#0C0C0F] p-3">
+        <aside className="flex w-full shrink-0 flex-col gap-3 overflow-y-auto border-b border-[#25252B] bg-[#0C0C0F] p-2.5 md:w-[172px] md:border-b-0 md:border-r">
           <div>
             <div className="mb-1.5 text-[10px] font-medium uppercase tracking-wider text-[#9E9EA9]">
               Add node
@@ -987,7 +1052,7 @@ function StudioInner({
         </aside>
 
         {/* Center Canvas or JSON Editor */}
-        <div className="relative min-w-0 flex-1">
+        <div className="relative min-h-[360px] min-w-0 flex-1">
           {editorMode === "visual" ? (
             <ReactFlow
               nodes={rfElements.nodes}
@@ -995,18 +1060,24 @@ function StudioInner({
               nodeTypes={STUDIO_NODE_TYPES}
               onNodesChange={handleNodesChange}
               fitView
+              fitViewOptions={{ padding: 0.06 }}
               minZoom={0.2}
               onNodeClick={(_e, node) => {
                 setSelectedNodeId(node.id);
                 setSelectedEdgePair(null);
+                setShowAnalysisPanel(false);
+                setInspectorOpen(true);
               }}
               onEdgeClick={(_e, edge) => {
                 setSelectedEdgePair([edge.source, edge.target]);
                 setSelectedNodeId(null);
+                setShowAnalysisPanel(false);
+                setInspectorOpen(true);
               }}
               onPaneClick={() => {
                 setSelectedNodeId(null);
                 setSelectedEdgePair(null);
+                setInspectorOpen(false);
               }}
               onConnect={handleConnect}
               proOptions={{ hideAttribution: true }}
@@ -1079,8 +1150,22 @@ function StudioInner({
           )}
         </div>
 
-        {/* Right Properties / Analysis Panel */}
-        <aside className="flex w-[310px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-[#25252B] bg-[#0C0C0F] p-4 text-[12px]">
+        {/* Right Properties / Analysis Panel (collapsible for spacious 1366x768 canvas) */}
+        {inspectorOpen && (
+        <aside className="flex max-h-[42vh] w-full shrink-0 flex-col gap-3 overflow-y-auto border-t border-[#25252B] bg-[#0C0C0F] p-4 text-[12px] md:max-h-none md:w-[296px] md:border-l md:border-t-0">
+          <div className="flex items-center justify-between border-b border-[#25252B] pb-2">
+            <span className="text-[11px] font-medium uppercase tracking-wider text-[#9E9EA9]">
+              {showAnalysisPanel ? "Map analysis" : "Details"}
+            </span>
+            <button
+              type="button"
+              aria-label="Close inspector"
+              onClick={() => setInspectorOpen(false)}
+              className="rounded px-1.5 py-0.5 text-[11px] text-[#9E9EA9] hover:bg-white/[0.08] hover:text-[#FAFAFA]"
+            >
+              Close
+            </button>
+          </div>
           {validation && !validation.valid && (
             <div className="rounded-lg border border-[#EF4444]/50 bg-[#2C1116] p-3 text-[#FCA5A5]">
               <div className="flex items-center gap-1.5 font-semibold">
@@ -1184,7 +1269,7 @@ function StudioInner({
                       onChange={(e) => setApproveChecked(e.target.checked)}
                       className="mt-0.5"
                     />
-                    <span>I approve creating a new immutable version with these edge revocations.</span>
+                    <span>I approve creating a new saved version with these connection removals.</span>
                   </label>
                   <button
                     type="button"
@@ -1477,6 +1562,7 @@ function StudioInner({
             </div>
           )}
         </aside>
+        )}
       </div>
 
       {/* Bottom Status Bar */}
@@ -1489,11 +1575,17 @@ function StudioInner({
               (v) => v.graph_version_id === selectedVersionId,
             );
             if (shownVer) {
-              const isOlder = shownVer.graph_version_id !== orgDetail?.active_version_id;
+              const usedInApp = isVersionUsedInApp(shownVer.graph_label);
+              const isOrgDefault = shownVer.graph_version_id === orgDetail?.active_version_id;
+              const tag = usedInApp
+                ? " (active)"
+                : isOrgDefault
+                  ? " (saved default)"
+                  : " (older version)";
               return (
                 <span>
                   v{shownVer.version_number} hash: {shownVer.canonical_graph_hash.slice(0, 8)}
-                  {isOlder ? " (older version)" : " (active)"}
+                  {tag}
                 </span>
               );
             }
@@ -1501,6 +1593,11 @@ function StudioInner({
               <span>saved hash: {orgDetail.active_graph_hash.slice(0, 8)}</span>
             ) : null;
           })()}
+          {graphSource && (
+            <span className="text-[#D4D4D8]">
+              Overview is showing: {graphSource.label}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2">
           {jsonDirtyInvalid ? (
