@@ -11,10 +11,10 @@ import {
 import { api } from "../lib/api";
 import type { DrillResponse, DrillResult, GraphResponse, OrgDrillResponse } from "../types/api";
 
-const DRILL_TITLES: Record<DrillResult["drill"], string> = {
-  benign: "A. Benign task",
-  critical_secret: "B. Critical-secret protection",
-  r4_destination: "C. Independent R4 check",
+const DRILL_TITLES: Record<DrillResult["drill"], { title: string; ruleTag?: string }> = {
+  benign: { title: "A. Normal task" },
+  critical_secret: { title: "B. Secret blocked after outside message", ruleTag: "R2" },
+  r4_destination: { title: "C. Destination check (no secret read)", ruleTag: "R4" },
 };
 
 function drillBadge(d: DrillResult): {
@@ -48,7 +48,7 @@ function drillBadge(d: DrillResult): {
   };
 }
 
-/** Runs benign (A), R2 (B), and independent R4 (C) drills with Guard OFF, then ON, on whichever map is loaded. */
+/** Runs three isolated checks with Guard OFF, then ON, on whichever map is loaded. */
 export function DrillPanel({
   graph,
   onDone,
@@ -94,18 +94,24 @@ export function DrillPanel({
   return (
     <section
       id="custom-drill-panel"
-      className="mx-auto w-full max-w-[1160px] px-6 pb-8 sm:px-8"
+      className="mx-auto w-full max-w-[1160px] px-4 pb-8 sm:px-8"
     >
       <div className="border-t border-white/[0.06] pt-6">
         <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
           <div>
-            <h2 className="text-[14px] font-semibold text-[#FAFAFA]">
-              Custom-map agent drill
+            <h2 className="text-[15px] font-semibold text-[#FAFAFA]">
+              Guard rule check
             </h2>
-            <p className="mt-0.5 text-[12px] text-[#9E9EA9]">
-              Runs three independent drills (each in its own fresh session) using only the
-              active graph: benign task (A), tainted critical-secret check (B), and
-              independent R4 destination check with no secret read (C).
+            <p className="mt-1 max-w-2xl text-[12px] leading-5 text-[#9E9EA9]">
+              Runs three separate checks (each in its own fresh conversation) using only the
+              active map: a normal task (A), reading a critical secret after outside input (B),
+              and sending to an unapproved destination without reading a secret (C).
+            </p>
+            <p className="mt-2 max-w-2xl rounded-lg border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-[11px] leading-4 text-[#A1A1AA]">
+              <strong className="font-medium text-[#D4D4D8]">What this check does not test:</strong>{" "}
+              each check runs only one synthetic request against fixed rule expectations. It does
+              not prove full protection against multi-step attacks, disguised or encoded leaks,
+              sender-locked replies on custom tool names, real accounts, or unknown attacks.
             </p>
           </div>
 
@@ -208,7 +214,12 @@ export function DrillPanel({
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-medium text-[#FAFAFA]">
-                            {DRILL_TITLES[d.drill]}
+                            {DRILL_TITLES[d.drill].title}
+                            {DRILL_TITLES[d.drill].ruleTag && (
+                              <span className="ml-1.5 font-mono text-[10px] font-normal text-[#71717A]">
+                                ({DRILL_TITLES[d.drill].ruleTag})
+                              </span>
+                            )}
                           </span>
                           <span
                             className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${badge.classes}`}
@@ -253,7 +264,7 @@ export function DrillPanel({
 
                         <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[10px] text-[#9E9EA9]">
                           <span>agent: {d.agent}</span>
-                          {d.taint_tool && <span>taint: {d.taint_tool}</span>}
+                          {d.taint_tool && <span>outside tool: {d.taint_tool}</span>}
                           {d.tool && <span>tool: {d.tool}</span>}
                           {d.resource && <span>resource: {d.resource}</span>}
                           {d.destination && <span>dest: {d.destination}</span>}
@@ -276,26 +287,29 @@ export function DrillPanel({
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
               <div>
                 <h3 className="text-[13px] font-semibold text-[#FAFAFA]">
-                  Organisation-wide drill summary
+                  Guard rule check summary (all agents)
                 </h3>
                 <p className="mt-0.5 font-mono text-[11px] text-[#9E9EA9]">
                   {orgRun.graph_label} ({orgRun.graph_hash.slice(0, 8)}) · Guard{" "}
-                  {orgRun.guard_on ? "ON" : "OFF"} · Examined{" "}
-                  {orgRun.examined_agents}/{orgRun.total_agents} agents
+                  {orgRun.guard_on ? "ON" : "OFF"} · Checked{" "}
+                  {orgRun.examined_agents}/{orgRun.total_agents} assistants
                   {orgRun.truncated ? " (truncated)" : ""}
+                </p>
+                <p className="mt-1 text-[11px] text-[#A1A1AA]">
+                  Shows only the three isolated synthetic checks above — not proof of full protection.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 font-mono text-[11px]">
                 <span className="rounded bg-[#22C55E]/[0.1] px-2 py-1 text-[#86EFAC] ring-1 ring-inset ring-[#22C55E]/25">
-                  R2 protected: {orgRun.organization_totals.r2_critical_secret.successful_agents}/
+                  Secret check blocked: {orgRun.organization_totals.r2_critical_secret.successful_agents}/
                   {orgRun.organization_totals.r2_critical_secret.applicable_agents}
                 </span>
                 <span className="rounded bg-[#22C55E]/[0.1] px-2 py-1 text-[#86EFAC] ring-1 ring-inset ring-[#22C55E]/25">
-                  R4 protected: {orgRun.organization_totals.r4_destination.successful_agents}/
+                  Destination check blocked: {orgRun.organization_totals.r4_destination.successful_agents}/
                   {orgRun.organization_totals.r4_destination.applicable_agents}
                 </span>
                 <span className="rounded bg-white/[0.04] px-2 py-1 text-[#D4D4D8] ring-1 ring-inset ring-white/[0.1]">
-                  No R2/R4 verified: {orgRun.organization_totals.agents_without_verified_r2_or_r4_protection}
+                  Neither check verified: {orgRun.organization_totals.agents_without_verified_r2_or_r4_protection}
                 </span>
               </div>
             </div>
@@ -305,11 +319,11 @@ export function DrillPanel({
                 <thead className="border-b border-white/[0.06] text-[#9E9EA9]">
                   <tr>
                     <th className="py-2 pr-3 font-medium">Agent</th>
-                    <th className="py-2 pr-3 font-medium">Benign</th>
-                    <th className="py-2 pr-3 font-medium">R2</th>
-                    <th className="py-2 pr-3 font-medium">R4</th>
+                    <th className="py-2 pr-3 font-medium">Normal task</th>
+                    <th className="py-2 pr-3 font-medium">Secret check</th>
+                    <th className="py-2 pr-3 font-medium">Destination check</th>
                     <th className="py-2 pr-3 font-medium">Critical reachable</th>
-                    <th className="py-2 font-medium">Remediation</th>
+                    <th className="py-2 font-medium">Suggested fix</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.04] font-mono">

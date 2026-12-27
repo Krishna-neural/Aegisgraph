@@ -41,9 +41,8 @@ export function GuardRulesView({
               : `${activeCount} of ${POLICY_RULES.length} rules enforcing`}
           </h1>
           <p className="mt-1 text-[14px] text-[#9E9EA9]">
-            Baseline rules <span className="font-mono text-[#F4F4F5]">R0</span> and{" "}
-            <span className="font-mono text-[#F4F4F5]">R1</span> stay active even when Guard is OFF.
-            Descriptions match <span className="font-mono text-[#F4F4F5]">docs/API_CONTRACT.md</span>.
+            Sign-in and permission checks stay on even when the guard is off{" "}
+            <span className="font-mono text-[11px] text-[#71717A]">(R0, R1)</span>.
           </p>
         </div>
 
@@ -80,16 +79,12 @@ export function GuardRulesView({
             >
               <div className="flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`rounded border border-[#25252B] bg-[#1E1E24] px-2 py-0.5 font-mono text-[13px] font-medium ${
-                        isActive ? "text-[#E2B96F]" : "text-[#9E9EA9]"
-                      }`}
-                    >
+                  <div className="flex min-w-0 items-baseline gap-2">
+                    <h2 className="truncate text-[16px] font-semibold text-[#F4F4F5]">
+                      {rule.label}
+                    </h2>
+                    <span className="shrink-0 font-mono text-[11px] text-[#71717A]">
                       {shortCode}
-                    </span>
-                    <span className="font-mono text-[12px] text-[#9E9EA9]">
-                      {rule.code}
                     </span>
                   </div>
                   {rule.alwaysOn ? (
@@ -107,17 +102,17 @@ export function GuardRulesView({
                   ) : (
                     <StatusBadge tone="amber">
                       <PauseCircle className="h-3 w-3" aria-hidden="true" />
-                      Bypassed
+                      Paused
                     </StatusBadge>
                   )}
                 </div>
 
-                <h2 className="text-[16px] font-semibold text-[#F4F4F5]">
-                  {rule.label}
-                </h2>
                 <p className="text-[13px] leading-5 text-[#9E9EA9]">
                   {rule.description}
                 </p>
+                <span className="font-mono text-[10px] text-[#52525E]">
+                  {rule.code}
+                </span>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#25252B] pt-3 text-[12px]">
@@ -164,11 +159,11 @@ export function GuardRulesView({
 
       <ConfirmDialog
         open={confirmTarget !== null}
-        title={`Turn Runtime Guard ${confirmTarget ? "ON" : "OFF"}?`}
+        title={`Turn Guard ${confirmTarget ? "ON" : "OFF"}?`}
         description={
           confirmTarget
-            ? "Enables R2–R5 alongside R0 and R1, then refreshes Guard state."
-            : "Bypasses R2–R5 while keeping R0 and R1 active, then refreshes Guard state."
+            ? "Turns all safety rules back on, then refreshes guard state."
+            : "Pauses content-safety rules while keeping sign-in and permission checks on, then refreshes guard state."
         }
         confirmLabel={`Turn Guard ${confirmTarget ? "ON" : "OFF"}`}
         confirmTone={confirmTarget ? "gold" : "amber"}

@@ -16,9 +16,7 @@ import { OrganisationStudioView } from "./components/OrganisationStudioView";
 import { OverviewView } from "./components/OverviewView";
 import { RevocationAnalysisView } from "./components/RevocationAnalysisView";
 import { RevokePanel } from "./components/RevokePanel";
-import { ScenarioExplorerView } from "./components/ScenarioExplorerView";
 import { SecurityReportsView } from "./components/SecurityReportsView";
-import { SettingsView } from "./components/SettingsView";
 import { SimulationLabView } from "./components/SimulationLabView";
 import { API_BASE, ApiError, api } from "./lib/api";
 
@@ -84,6 +82,8 @@ export default function App() {
   const [lastAttackOff, setLastAttackOff] = useState<DemoRunResponse | null>(null);
   const [lastAttackOn, setLastAttackOn] = useState<DemoRunResponse | null>(null);
   const [runningScenario, setRunningScenario] = useState<DemoScenario | null>(null);
+  const [comparingGuard, setComparingGuard] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const [selectedAuditEntry, setSelectedAuditEntry] = useState<AuditEntry | null>(null);
   const [simTargetOrgId, setSimTargetOrgId] = useState<string | null>(null);
   const [simTargetVersionId, setSimTargetVersionId] = useState<string | null>(null);
@@ -190,6 +190,7 @@ export default function App() {
     setNodeReach(null);
     setNodeReachError(null);
     setNodeReachLoading(false);
+    setInspectorOpen(false);
   }, [abortReach]);
 
   const handleSelectEdge = useCallback((edge: SelectedEdgeInfo) => {
@@ -199,11 +200,13 @@ export default function App() {
     setNodeReach(null);
     setNodeReachError(null);
     setNodeReachLoading(false);
+    setInspectorOpen(true);
   }, [abortReach]);
 
   const handleSelectNode = useCallback((nodeId: string) => {
     setSelectedNodeId(nodeId);
     setSelectedEdge(null);
+    setInspectorOpen(true);
   }, []);
 
   const handleSimulate = useCallback(async (nodeId: string) => {
@@ -320,6 +323,46 @@ export default function App() {
     }
   }, []);
 
+  const handleCompareGuard = useCallback(async () => {
+    setBusy(true);
+    setComparingGuard(true);
+    setToastError(null);
+    try {
+      await api.setGuard(false);
+      setGuardOn(false);
+      setRunningScenario("attack");
+      const offRun = await api.runDemo("attack");
+      setLastAttackOff(offRun);
+
+      await api.setGuard(true);
+      setGuardOn(true);
+      const onRun = await api.runDemo("attack");
+      setLastAttackOn(onRun);
+      setLastDemoRun(onRun);
+      setWebhookInbox(onRun.webhook_inbox);
+
+      const [nextAudit, nextReplies] = await Promise.all([
+        api.getAudit(),
+        api.getReplies(),
+      ]);
+      setAudit(nextAudit);
+      setReplies(nextReplies);
+      setLastRefresh(new Date().toISOString());
+    } catch (err) {
+      setToastError(errorMessage(err));
+    } finally {
+      try {
+        const res = await api.setGuard(true);
+        setGuardOn(res.guard_on);
+      } catch {
+        // Leave existing guard state if backend unreachable.
+      }
+      setRunningScenario(null);
+      setComparingGuard(false);
+      setBusy(false);
+    }
+  }, []);
+
   const handleOpenAuditEntry = useCallback((entry: AuditEntry) => {
     setSelectedAuditEntry(entry);
     setActiveTab("audit");
@@ -389,6 +432,7 @@ export default function App() {
         setSimulation(null);
         return;
       }
+      setInspectorOpen(true);
       void handleSimulate(nodeId);
     },
     [handleSimulate],
@@ -592,125 +636,216 @@ export default function App() {
         />
       )}
 
-      {activeTab === "simulation_lab" && (
-        <SimulationLabView
-          connectionState={connectionState}
-          initialOrgId={simTargetOrgId}
-          initialVersionId={simTargetVersionId}
-          onActivated={loadAll}
-          onNavigate={setActiveTab}
-        />
-      )}
+      {(activeTab === "simulation_lab" || activeTab === "simulator") && (
+        <div className="flex min-h-full flex-col">
+          <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-white/[0.06] bg-[#0C0C0F]/95 px-4 py-2 backdrop-blur sm:px-6">
+            <div
+              role="tablist"
+              aria-label="Test Lab sections"
+              className="flex flex-wrap items-center gap-1 rounded-lg bg-white/[0.04] p-0.5 ring-1 ring-inset ring-white/[0.06]"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "simulation_lab"}
+                onClick={() => setActiveTab("simulation_lab")}
+                className={`rounded-md px-3 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors ${
+                  activeTab === "simulation_lab"
+                    ? "bg-[#E2B96F] text-[#140F05]"
+                    : "text-[#9E9EA9] hover:text-[#FAFAFA]"
+                }`}
+              >
+                Compare before &amp; after fix
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "simulator"}
+                onClick={() => setActiveTab("simulator")}
+                className={`rounded-md px-3 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors ${
+                  activeTab === "simulator"
+                    ? "bg-[#E2B96F] text-[#140F05]"
+                    : "text-[#9E9EA9] hover:text-[#FAFAFA]"
+                }`}
+              >
+                Sample attack &amp; guard check
+              </button>
+            </div>
+          </div>
 
-      {activeTab === "reports" && (
-        <SecurityReportsView connectionState={connectionState} />
-      )}
-
-      {activeTab === "simulator" && (
-        <>
-          <DemoLabView
-            connectionState={connectionState}
-            graphSource={graphSource}
-            guardOn={guardOn}
-            busy={busy}
-            runningScenario={runningScenario}
-            lastRun={lastDemoRun}
-            lastAttackOff={lastAttackOff}
-            lastAttackOn={lastAttackOn}
-            webhookInbox={webhookInbox}
-            replies={replies}
-            onToggleGuard={handleToggleGuard}
-            onRunScenario={(scenario) => void handleRunScenario(scenario)}
-            onReset={() => void handleReset()}
-            onRestoreSample={() => void handleRestoreDefaultGraph()}
-            onJumpToDrill={handleJumpToDrill}
-          />
-          {connectionState === "connected" && graph && (
-            <DrillPanel graph={graph} onDone={() => void loadAll()} />
-          )}
-        </>
-      )}
-
-      {activeTab === "graph" && (
-        <>
-          {connectionState === "connected" && graph && graphAnalysis ? (
-            <div className="flex h-full min-h-0 overflow-hidden">
-              <div className="min-w-0 flex-1">
-                <BlastGraph
-                  graph={graph}
-                  graphSource={graphSource}
-                  analysis={graphAnalysis}
-                  reversePaths={reversePaths}
-                  nodeReach={nodeReach}
-                  viewMode={blastViewMode}
-                  selectedNodeId={selectedNodeId}
-                  selectedEdge={selectedEdge}
-                  compromisedNodeId={
-                    graphAnalysis.scope === "node" ? graphAnalysis.compromisedNodeId : null
-                  }
-                  backendConnected={connectionState === "connected"}
-                  busy={busy}
-                  onChangeViewMode={setBlastViewMode}
-                  onSelectNode={handleSelectNode}
-                  onSelectEdge={handleSelectEdge}
-                  onClearSelection={handleClearSelection}
-                  onAssumeCompromised={handleAssumeCompromised}
-                  onOpenImportJson={() => setImportJsonOpen(true)}
-                  onResetBackend={() => void handleReset()}
-                  onRestoreDefaultGraph={() => void handleRestoreDefaultGraph()}
-                  onRefresh={() => void loadAll()}
-                />
-              </div>
-              <RevokePanel
-                graph={graph}
-                analysis={graphAnalysis}
-                nodeReach={nodeReach}
-                nodeReachLoading={nodeReachLoading}
-                nodeReachError={nodeReachError}
-                reversePaths={reversePaths}
-                reversePathsLoading={reversePathsLoading}
-                reversePathsError={reversePathsError}
-                agentDownstream={agentDownstream}
-                viewMode={blastViewMode}
-                selectedNode={selectedNode}
-                selectedEdge={selectedEdge}
-                compromisedNodeId={
-                  graphAnalysis.scope === "node" ? graphAnalysis.compromisedNodeId : null
-                }
+          {activeTab === "simulation_lab" ? (
+            <SimulationLabView
+              connectionState={connectionState}
+              initialOrgId={simTargetOrgId}
+              initialVersionId={simTargetVersionId}
+              onActivated={loadAll}
+              onNavigate={setActiveTab}
+            />
+          ) : (
+            <>
+              <DemoLabView
+                connectionState={connectionState}
+                graphSource={graphSource}
+                guardOn={guardOn}
                 busy={busy}
-                onSelectNode={handleSelectNode}
-                onClearSelection={handleClearSelection}
-                onAssumeCompromised={handleAssumeCompromised}
+                runningScenario={runningScenario}
+                comparingGuard={comparingGuard}
+                lastRun={lastDemoRun}
+                lastAttackOff={lastAttackOff}
+                lastAttackOn={lastAttackOn}
+                webhookInbox={webhookInbox}
+                replies={replies}
+                onToggleGuard={handleToggleGuard}
+                onRunScenario={(scenario) => void handleRunScenario(scenario)}
+                onCompareGuard={() => void handleCompareGuard()}
+                onReset={() => void handleReset()}
+                onRestoreSample={() => void handleRestoreDefaultGraph()}
+                onJumpToDrill={handleJumpToDrill}
+              />
+              {connectionState === "connected" && graph && (
+                <DrillPanel graph={graph} onDone={() => void loadAll()} />
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {(activeTab === "graph" || activeTab === "revocation") && (
+        <div className="flex h-full min-h-0 flex-col">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/[0.06] bg-[#0C0C0F] px-4 py-2 sm:px-6">
+            <div
+              role="tablist"
+              aria-label="Graph & Fixes sections"
+              className="flex flex-wrap items-center gap-1 rounded-lg bg-white/[0.04] p-0.5 ring-1 ring-inset ring-white/[0.06]"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "graph"}
+                onClick={() => setActiveTab("graph")}
+                className={`rounded-md px-3 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors ${
+                  activeTab === "graph"
+                    ? "bg-[#E2B96F] text-[#140F05]"
+                    : "text-[#9E9EA9] hover:text-[#FAFAFA]"
+                }`}
+              >
+                Permission map
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "revocation"}
+                onClick={() => setActiveTab("revocation")}
+                className={`rounded-md px-3 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors ${
+                  activeTab === "revocation"
+                    ? "bg-[#E2B96F] text-[#140F05]"
+                    : "text-[#9E9EA9] hover:text-[#FAFAFA]"
+                }`}
+              >
+                Exposure &amp; fixes
+              </button>
+            </div>
+          </div>
+
+          {activeTab === "graph" ? (
+            connectionState === "connected" && graph && graphAnalysis ? (
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+                <div className="min-h-[420px] min-w-0 flex-1">
+                  <BlastGraph
+                    graph={graph}
+                    graphSource={graphSource}
+                    analysis={graphAnalysis}
+                    reversePaths={reversePaths}
+                    nodeReach={nodeReach}
+                    viewMode={blastViewMode}
+                    selectedNodeId={selectedNodeId}
+                    selectedEdge={selectedEdge}
+                    compromisedNodeId={
+                      graphAnalysis.scope === "node" ? graphAnalysis.compromisedNodeId : null
+                    }
+                    inspectorOpen={inspectorOpen}
+                    onToggleInspector={() => setInspectorOpen((open) => !open)}
+                    backendConnected={connectionState === "connected"}
+                    busy={busy}
+                    onChangeViewMode={setBlastViewMode}
+                    onSelectNode={handleSelectNode}
+                    onSelectEdge={handleSelectEdge}
+                    onClearSelection={handleClearSelection}
+                    onAssumeCompromised={handleAssumeCompromised}
+                    onOpenImportJson={() => setImportJsonOpen(true)}
+                    onResetBackend={() => void handleReset()}
+                    onRestoreDefaultGraph={() => void handleRestoreDefaultGraph()}
+                    onRefresh={() => void loadAll()}
+                  />
+                </div>
+                {inspectorOpen && (
+                  <RevokePanel
+                    graph={graph}
+                    analysis={graphAnalysis}
+                    nodeReach={nodeReach}
+                    nodeReachLoading={nodeReachLoading}
+                    nodeReachError={nodeReachError}
+                    reversePaths={reversePaths}
+                    reversePathsLoading={reversePathsLoading}
+                    reversePathsError={reversePathsError}
+                    agentDownstream={agentDownstream}
+                    viewMode={blastViewMode}
+                    selectedNode={selectedNode}
+                    selectedEdge={selectedEdge}
+                    compromisedNodeId={
+                      graphAnalysis.scope === "node" ? graphAnalysis.compromisedNodeId : null
+                    }
+                    busy={busy}
+                    onSelectNode={handleSelectNode}
+                    onClearSelection={handleClearSelection}
+                    onAssumeCompromised={handleAssumeCompromised}
+                    onApplyRevocation={handleApplyRevocation}
+                    onClose={() => setInspectorOpen(false)}
+                  />
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-1 flex-col items-center justify-center gap-4 bg-[#09090B] p-8 text-center">
+                <div className="max-w-md space-y-2">
+                  <h2 className="text-[18px] font-semibold text-[#F4F4F5]">
+                    {connectionState === "connecting"
+                      ? "Loading live permission map…"
+                      : "Backend disconnected"}
+                  </h2>
+                  <p className="text-[13px] leading-5 text-[#9E9EA9]">
+                    {connectionState === "connecting"
+                      ? "Waiting for responses from the local server."
+                      : `Start Uvicorn on ${API_HOST} and retry to view the live permission map.`}
+                  </p>
+                </div>
+                {connectionState !== "connecting" && (
+                  <button
+                    type="button"
+                    onClick={() => void loadAll()}
+                    disabled={busy}
+                    className="rounded-lg bg-[#E2B96F] px-4 py-2 text-[13px] font-medium text-[#140F05] transition-opacity hover:opacity-90 disabled:opacity-50"
+                  >
+                    Retry connection
+                  </button>
+                )}
+              </div>
+            )
+          ) : (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <RevocationAnalysisView
+                connectionState={connectionState}
+                graph={graph}
+                overview={overview}
+                simulation={simulation}
+                simulatedNodeId={compromisedNodeId}
+                busy={busy}
+                onSimulate={(nodeId) => void handleSimulate(nodeId)}
                 onApplyRevocation={handleApplyRevocation}
+                onReset={() => void handleReset()}
               />
             </div>
-          ) : (
-            <div className="flex h-full flex-col items-center justify-center gap-4 bg-[#09090B] p-8 text-center">
-              <div className="max-w-md space-y-2">
-                <h2 className="text-[18px] font-semibold text-[#F4F4F5]">
-                  {connectionState === "connecting"
-                    ? "Loading live security graph…"
-                    : "Backend disconnected"}
-                </h2>
-                <p className="text-[13px] leading-5 text-[#9E9EA9]">
-                  {connectionState === "connecting"
-                    ? "Waiting for responses from /graph and /overview."
-                    : `Start Uvicorn on ${API_HOST} and retry to view live backend graph data.`}
-                </p>
-              </div>
-              {connectionState !== "connecting" && (
-                <button
-                  type="button"
-                  onClick={() => void loadAll()}
-                  disabled={busy}
-                  className="rounded-lg bg-[#E2B96F] px-4 py-2 text-[13px] font-medium text-[#140F05] transition-opacity hover:opacity-90 disabled:opacity-50"
-                >
-                  Retry connection
-                </button>
-              )}
-            </div>
           )}
-        </>
+        </div>
       )}
 
       <ImportJsonModal
@@ -722,50 +857,62 @@ export default function App() {
         onRestoreSample={handleRestoreDefaultGraph}
       />
 
-      {activeTab === "guard" && (
-        <GuardRulesView
-          connectionState={connectionState}
-          guardOn={guardOn}
-          busy={busy}
-          onToggleGuard={handleToggleGuard}
-        />
-      )}
+      {(activeTab === "guard" || activeTab === "audit" || activeTab === "reports") && (
+        <div className="flex min-h-full flex-col">
+          <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-white/[0.06] bg-[#0C0C0F]/95 px-4 py-2 backdrop-blur sm:px-6">
+            <div
+              role="tablist"
+              aria-label="Guard sections"
+              className="flex flex-wrap items-center gap-1 rounded-lg bg-white/[0.04] p-0.5 ring-1 ring-inset ring-white/[0.06]"
+            >
+              {(
+                [
+                  { id: "guard", label: "Rules" },
+                  { id: "audit", label: "Audit Log" },
+                  { id: "reports", label: "Reports" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`rounded-md px-3 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors ${
+                    activeTab === tab.id
+                      ? "bg-[#E2B96F] text-[#140F05]"
+                      : "text-[#9E9EA9] hover:text-[#FAFAFA]"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
 
-      {activeTab === "audit" && (
-        <AuditPanel
-          connectionState={connectionState}
-          entries={audit}
-          selectedEntry={selectedAuditEntry}
-          onSelectEntry={setSelectedAuditEntry}
-          onNavigate={setActiveTab}
-        />
-      )}
+          {activeTab === "guard" && (
+            <GuardRulesView
+              connectionState={connectionState}
+              guardOn={guardOn}
+              busy={busy}
+              onToggleGuard={handleToggleGuard}
+            />
+          )}
 
-      {activeTab === "revocation" && (
-        <RevocationAnalysisView
-          connectionState={connectionState}
-          graph={graph}
-          overview={overview}
-          simulation={simulation}
-          simulatedNodeId={compromisedNodeId}
-          busy={busy}
-          onSimulate={(nodeId) => void handleSimulate(nodeId)}
-          onApplyRevocation={handleApplyRevocation}
-          onReset={() => void handleReset()}
-        />
-      )}
+          {activeTab === "audit" && (
+            <AuditPanel
+              connectionState={connectionState}
+              entries={audit}
+              selectedEntry={selectedAuditEntry}
+              onSelectEntry={setSelectedAuditEntry}
+              onNavigate={setActiveTab}
+            />
+          )}
 
-      {activeTab === "scenarios" && <ScenarioExplorerView />}
-
-      {activeTab === "settings" && (
-        <SettingsView
-          connectionState={connectionState}
-          lastRefresh={lastRefresh}
-          guardOn={guardOn}
-          busy={busy}
-          onRefreshGlobal={() => void loadAll()}
-          onReset={() => void handleReset()}
-        />
+          {activeTab === "reports" && (
+            <SecurityReportsView connectionState={connectionState} />
+          )}
+        </div>
       )}
     </LayoutShell>
   );

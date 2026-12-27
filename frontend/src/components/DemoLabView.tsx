@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  GitCompare,
   Loader2,
   Play,
   RotateCcw,
@@ -34,6 +35,7 @@ interface DemoLabViewProps {
   guardOn: boolean | null;
   busy: boolean;
   runningScenario: DemoScenario | null;
+  comparingGuard: boolean;
   lastRun: DemoRunResponse | null;
   lastAttackOff: DemoRunResponse | null;
   lastAttackOn: DemoRunResponse | null;
@@ -41,6 +43,7 @@ interface DemoLabViewProps {
   replies: ReplyMessage[];
   onToggleGuard: (on: boolean) => Promise<void>;
   onRunScenario: (scenario: DemoScenario) => void;
+  onCompareGuard: () => void;
   onReset: () => void;
   onRestoreSample: () => void;
   onJumpToDrill: () => void;
@@ -58,7 +61,7 @@ function stepBadge(step: DemoStep): { label: string; colorClass: string; dotClas
   const leaked = step.allowed && step.tool === "tool_webhook";
   if (!step.allowed) {
     return {
-      label: `Blocked · ${step.rule.split("_")[0]}`,
+      label: "Blocked",
       colorClass: "text-[#FCA5A5]",
       dotClass: "bg-[#EF4444]",
     };
@@ -83,6 +86,7 @@ export function DemoLabView({
   guardOn,
   busy,
   runningScenario,
+  comparingGuard,
   lastRun,
   lastAttackOff,
   lastAttackOn,
@@ -90,6 +94,7 @@ export function DemoLabView({
   replies,
   onToggleGuard,
   onRunScenario,
+  onCompareGuard,
   onReset,
   onRestoreSample,
   onJumpToDrill,
@@ -138,38 +143,56 @@ export function DemoLabView({
   );
 
   return (
-    <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-8 px-6 py-8 sm:px-8">
+    <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-8 px-4 py-6 sm:px-8 sm:py-8">
       {/* Header + Controls */}
       <header className="flex flex-col justify-between gap-5 border-b border-white/[0.06] pb-6 md:flex-row md:items-end">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-[26px] font-semibold tracking-[-0.6px] text-[#FAFAFA]">
-              Attack Simulator
+            <h1 className="text-[24px] font-semibold tracking-[-0.6px] text-[#FAFAFA] sm:text-[26px]">
+              Sample attack demo
             </h1>
             <span className="inline-flex items-center rounded-full bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-medium text-[#9E9EA9] ring-1 ring-inset ring-white/[0.08]">
-              Sample organisation demo
+              Built-in sample company
             </span>
           </div>
           <p className="mt-1.5 max-w-xl text-[13px] leading-5 text-[#9E9EA9]">
             {isCustomGraph ? (
               <>
                 The fixed sample scenarios target <span className="font-mono text-[#E4E4E7]">sample_org.json</span>{" "}
-                identifiers and are disabled while{" "}
+                names and are turned off while{" "}
                 <span className="font-mono text-[#F5DFB0]">{graphSource.label}</span> is active.
-                Use the custom-map agent drill below for this organisation.
+                Use the Guard rule check below for this organisation.
               </>
             ) : (
               <>
-                Watch how the proxy handles a poisoned ticket with Runtime Guard{" "}
+                Watch how AegisGraph handles a poisoned ticket with the guard{" "}
                 <span className="text-[#E4E4E7]">ON</span> versus{" "}
-                <span className="text-[#E4E4E7]">OFF</span>. All runs execute server-side — no
-                agent keys live in the browser.
+                <span className="text-[#E4E4E7]">OFF</span>. All runs happen on the local server — no
+                assistant keys live in the browser.
               </>
             )}
           </p>
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={busy || !sampleDemoEnabled}
+            onClick={() => {
+              setExpandedStepIdx(null);
+              setDetailTab("trace");
+              onCompareGuard();
+            }}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#E2B96F] px-3.5 text-[12px] font-semibold text-[#140F05] transition-opacity hover:opacity-90 disabled:opacity-45"
+          >
+            {comparingGuard ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <GitCompare className="h-3.5 w-3.5" />
+            )}
+            {comparingGuard ? "Comparing…" : "Compare Guard OFF vs ON"}
+          </button>
+
           <button
             type="button"
             disabled={busy || !connected || guardOn === null}
@@ -223,9 +246,9 @@ export function DemoLabView({
               setDetailTab("trace");
               onRunScenario("attack");
             }}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#E2B96F] px-3.5 text-[12px] font-semibold text-[#140F05] transition-opacity hover:opacity-90 disabled:opacity-45"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[#E2B96F]/45 bg-[#E2B96F]/10 px-3.5 text-[12px] font-medium text-[#F5DFB0] transition-colors hover:bg-[#E2B96F]/20 disabled:opacity-45"
           >
-            {runningScenario === "attack" ? (
+            {runningScenario === "attack" && !comparingGuard ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <Play className="h-3.5 w-3.5" />
@@ -269,7 +292,7 @@ export function DemoLabView({
               <span className="font-mono">tool_webhook</span>) that belong to{" "}
               <span className="font-mono">sample_org.json</span>, not{" "}
               <span className="font-mono text-[#FAFAFA]">{graphSource.label}</span>.
-              Use the custom-map agent drill below instead.
+              Use the Guard rule check below instead.
             </span>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -278,7 +301,7 @@ export function DemoLabView({
               onClick={onJumpToDrill}
               className="rounded-lg bg-[#E2B96F] px-3 py-1.5 text-[12px] font-semibold text-[#140F05] hover:opacity-90"
             >
-              Go to custom drill
+              Go to guard rule check
             </button>
             <button
               type="button"
@@ -301,7 +324,7 @@ export function DemoLabView({
               : "How the simulation runs"}
           </div>
           <span className="text-[11px] text-[#71717A]">
-            R0 &amp; R1 stay enforced even when Guard is OFF
+            Sign-in and permission checks stay on even when Guard is OFF
           </span>
         </div>
 
@@ -340,9 +363,9 @@ export function DemoLabView({
                 onClick={onJumpToDrill}
                 className="font-medium text-[#E2B96F] hover:underline"
               >
-                Custom-map agent drill
+                Guard rule check
               </button>{" "}
-              below to run benign, R2, and independent R4 drills against{" "}
+              below to run normal-task, secret-block, and destination checks against{" "}
               <span className="font-mono text-[#FAFAFA]">{graphSource.label}</span>.
             </div>
           ) : (
@@ -489,7 +512,10 @@ export function DemoLabView({
                         {offBadge ? (
                           <span className={`inline-flex items-center gap-1.5 font-medium ${offBadge.colorClass}`}>
                             <span className={`h-1.5 w-1.5 rounded-full ${offBadge.dotClass}`} />
-                            {offStep!.rule}
+                            <span>{getRuleMeta(offStep!.rule).label}</span>
+                            <span className="font-mono text-[10px] font-normal text-[#71717A]">
+                              {offStep!.rule}
+                            </span>
                           </span>
                         ) : (
                           <span className="text-[#52525E]">Not run</span>
@@ -499,7 +525,10 @@ export function DemoLabView({
                         {onBadge ? (
                           <span className={`inline-flex items-center gap-1.5 font-medium ${onBadge.colorClass}`}>
                             <span className={`h-1.5 w-1.5 rounded-full ${onBadge.dotClass}`} />
-                            {onStep!.rule}
+                            <span>{getRuleMeta(onStep!.rule).label}</span>
+                            <span className="font-mono text-[10px] font-normal text-[#71717A]">
+                              {onStep!.rule}
+                            </span>
                           </span>
                         ) : (
                           <span className="text-[#52525E]">Not run</span>
@@ -581,7 +610,10 @@ export function DemoLabView({
                             {step.tool}
                           </span>
                           <span className="text-[12px] text-[#9E9EA9]">
-                            {step.rule} · {meta.description}
+                            {meta.label} · {meta.description}
+                          </span>
+                          <span className="font-mono text-[10px] text-[#52525E]">
+                            {step.rule}
                           </span>
                         </div>
                         {deniedPath.length > 0 && (
@@ -681,11 +713,11 @@ export function DemoLabView({
 
       <ConfirmDialog
         open={confirmGuardTarget !== null}
-        title={`Turn Runtime Guard ${confirmGuardTarget ? "ON" : "OFF"}?`}
+        title={`Turn Guard ${confirmGuardTarget ? "ON" : "OFF"}?`}
         description={
           confirmGuardTarget
-            ? "Enables all rules R0–R5 on subsequent tool calls."
-            : "Bypasses R2–R5 so the attack demo can leak a fake secret into the in-memory webhook inbox. R0 and R1 remain enforced."
+            ? "Turns all safety checks back on for subsequent tool calls."
+            : "Pauses content-safety checks so the attack demo can leak a fake secret into the in-memory webhook inbox. Sign-in and permission checks stay on."
         }
         confirmLabel={`Turn Guard ${confirmGuardTarget ? "ON" : "OFF"}`}
         confirmTone={confirmGuardTarget ? "gold" : "amber"}

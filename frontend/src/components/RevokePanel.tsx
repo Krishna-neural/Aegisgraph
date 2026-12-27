@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Scissors,
   ShieldAlert,
+  X,
 } from "lucide-react";
 import { api } from "../lib/api";
 import type {
@@ -54,6 +55,7 @@ interface RevokePanelProps {
   onClearSelection: () => void;
   onAssumeCompromised: (nodeId: string | null) => void;
   onApplyRevocation: (edges: [string, string][]) => Promise<void>;
+  onClose?: () => void;
 }
 
 /**
@@ -79,6 +81,7 @@ export function RevokePanel({
   onClearSelection,
   onAssumeCompromised,
   onApplyRevocation,
+  onClose,
 }: RevokePanelProps) {
   const [pendingEdges, setPendingEdges] = useState<[string, string][] | null>(null);
   const [cutImpact, setCutImpact] = useState<CutImpactResponse | null>(null);
@@ -147,12 +150,12 @@ export function RevokePanel({
       ? "All critical secrets are isolated"
       : viewMode === "after"
         ? cutsCount > 0
-          ? "Preview: recommended cut shown on graph"
-          : "No revocable cut available"
+          ? "Preview: suggested fix shown on map"
+          : "No removable connection breaks this path"
         : `${critCount} critical secret${critCount === 1 ? "" : "s"} can be reached`;
 
   return (
-    <aside className="flex h-full w-[320px] shrink-0 flex-col border-l border-white/[0.06] bg-[#0C0C0F] xl:w-[348px]">
+    <aside className="flex max-h-[46vh] w-full shrink-0 flex-col border-t border-white/[0.06] bg-[#0C0C0F] lg:h-full lg:max-h-none lg:w-[320px] lg:border-l lg:border-t-0 xl:w-[348px]">
       {!hasSelection ? (
         <div className="flex-1 overflow-y-auto">
           <section className="border-b border-white/[0.06] px-5 py-5">
@@ -162,7 +165,19 @@ export function RevokePanel({
                   ? "Simulated compromise"
                   : "Exposure summary"}
               </span>
-              <span>Backend live</span>
+              <div className="flex items-center gap-2">
+                <span>Live map</span>
+                {onClose && (
+                  <button
+                    type="button"
+                    aria-label="Close details panel"
+                    onClick={onClose}
+                    className="rounded p-0.5 text-[#9E9EA9] hover:bg-white/[0.08] hover:text-[#FAFAFA]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
 
             <h2 className="mt-2.5 text-[18px] font-semibold leading-6 tracking-[-0.3px] text-[#FAFAFA]">
@@ -233,8 +248,8 @@ export function RevokePanel({
             {analysis.revocations.length === 0 ? (
               <p className="mt-2.5 text-[12px] text-[#71717A]">
                 {critCount > 0
-                  ? "No revocable permissions can break the remaining path."
-                  : "No permissions need to be revoked."}
+                  ? "No removable connections can break the remaining path."
+                  : "No connections need to be removed."}
               </p>
             ) : (
               <div className="mt-3 space-y-3">
@@ -336,7 +351,7 @@ export function RevokePanel({
         </div>
       ) : (
         <div className="flex h-full flex-col">
-          <div className="border-b border-white/[0.06] px-5 py-3.5">
+          <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
             <button
               type="button"
               onClick={onClearSelection}
@@ -345,6 +360,16 @@ export function RevokePanel({
               <ArrowLeft className="h-3.5 w-3.5" />
               Exposure summary
             </button>
+            {onClose && (
+              <button
+                type="button"
+                aria-label="Close details panel"
+                onClick={onClose}
+                className="rounded p-0.5 text-[#9E9EA9] hover:bg-white/[0.08] hover:text-[#FAFAFA]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
 
           <div className="flex-1 overflow-y-auto px-5 py-5">
@@ -369,7 +394,7 @@ export function RevokePanel({
                     </dd>
                   </div>
                   <div className="flex justify-between py-2.5">
-                    <dt className="text-[#71717A]">Revocable</dt>
+                    <dt className="text-[#71717A]">Can remove</dt>
                     <dd className={selectedEdge.revocable ? "text-[#F5DFB0]" : "text-[#9E9EA9]"}>
                       {selectedEdge.revocable ? "Yes" : "Locked"}
                     </dd>
@@ -780,7 +805,7 @@ export function RevokePanel({
                                   edge.revocable ? "text-[#E2B96F]" : "text-[#52525E]"
                                 }
                               >
-                                {edge.revocable ? "revocable" : "locked"}
+                                {edge.revocable ? "can remove" : "locked"}
                               </span>
                             </button>
                           </li>
@@ -810,7 +835,7 @@ export function RevokePanel({
                                   edge.revocable ? "text-[#E2B96F]" : "text-[#52525E]"
                                 }
                               >
-                                {edge.revocable ? "revocable" : "locked"}
+                                {edge.revocable ? "can remove" : "locked"}
                               </span>
                             </button>
                           </li>

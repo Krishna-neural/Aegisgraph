@@ -480,6 +480,8 @@ interface BlastGraphInnerProps {
   selectedNodeId: string | null;
   selectedEdge: SelectedEdgeInfo | null;
   compromisedNodeId: string | null;
+  inspectorOpen: boolean;
+  onToggleInspector: () => void;
   backendConnected: boolean;
   busy: boolean;
   onChangeViewMode: (mode: FixViewMode) => void;
@@ -503,6 +505,8 @@ function BlastGraphInner({
   selectedNodeId,
   selectedEdge,
   compromisedNodeId,
+  inspectorOpen,
+  onToggleInspector,
   backendConnected,
   busy,
   onChangeViewMode,
@@ -914,16 +918,16 @@ function BlastGraphInner({
         selectedEdge.target === edge.target;
 
       // Dense large graphs use thinner edges with lower base alpha so areas stay readable;
-      // hover, selection, route, attack path, or cut edges raise alpha and width.
+      // normal graphs use bolder, sharper lines (hand-ported from puspita-Aegisgraph).
       let stroke = isLargeGraph
         ? edge.revocable
-          ? "rgba(226,185,111,0.28)"
-          : "rgba(148,163,184,0.20)"
+          ? "rgba(226,185,111,0.34)"
+          : "rgba(148,163,184,0.24)"
         : edge.revocable
-          ? "rgba(226,185,111,0.55)"
-          : "rgba(113,113,122,0.45)";
-      let strokeWidth = isLargeGraph ? 0.95 : 1.5;
-      let strokeDasharray: string | undefined = edge.revocable ? "5 4" : undefined;
+          ? "#E2B96F"
+          : "#8E8E99";
+      let strokeWidth = isLargeGraph ? 1.15 : edge.revocable ? 2.2 : 1.7;
+      let strokeDasharray: string | undefined = edge.revocable ? "7 4" : undefined;
       let label: string | undefined;
       let labelStyle = { fill: "#FCA5A5", fontSize: 10, fontWeight: 500 };
       let labelBgStyle = {
@@ -935,18 +939,18 @@ function BlastGraphInner({
       let animated = false;
       let className: string | undefined;
       let zIndex = 0;
-      let markerSize = isLargeGraph ? 10 : 14;
+      let markerSize = isLargeGraph ? 11 : 16;
 
       // Opacity rule:
       // - Default (dimUnrelated OFF): never below 0.4; full 1.0 when nothing is selected.
-      // - Toggle ON (dimUnrelated ON): old stronger dimming (0.2 in reach, 0.35 otherwise).
+      // - Toggle ON (dimUnrelated ON): keep background edges legible (0.62 outside active reach).
       let opacity = 1;
       if (isEdgeSelected || isHovered || isAttack || isCut || inDown || inUp) {
         opacity = 1;
       } else if (dimUnrelated) {
-        opacity = activeReach ? 0.2 : hasHighlight && !useFocused ? 0.35 : 1;
+        opacity = activeReach ? 0.25 : hasHighlight && !useFocused ? 0.62 : 1;
       } else if (activeReach) {
-        opacity = 0.4;
+        opacity = 0.45;
       }
 
       if (isEdgeSelected) {
@@ -1079,7 +1083,7 @@ function BlastGraphInner({
   }, [layout, isLargeGraph, hoveredEdgeId, selectedEdge, dimUnrelated, viewMode]);
 
   const visibleNodeKey = layout.visibleNodes.map((n) => n.id).join(",");
-  const fitPadding = isLargeGraph ? 0.08 : 0.22;
+  const fitPadding = isLargeGraph ? 0.08 : 0.06;
   const positionsRef = useRef(layout.positions);
   positionsRef.current = layout.positions;
 
@@ -1313,8 +1317,29 @@ function BlastGraphInner({
           )}
         </div>
 
-        {/* Right: Upload JSON + Assume compromised + Overflow Menu */}
+        {/* Right: Fixes & details + Upload JSON + Assume compromised + Overflow Menu */}
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-pressed={inspectorOpen}
+            onClick={onToggleInspector}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium whitespace-nowrap transition-colors ${
+              inspectorOpen
+                ? "border-[#E2B96F]/70 bg-[#E2B96F]/15 text-[#F5DFB0]"
+                : "border-white/[0.1] bg-white/[0.04] text-[#FAFAFA] hover:border-[#E2B96F]/60 hover:bg-white/[0.08]"
+            }`}
+          >
+            <Info className="h-3.5 w-3.5 text-[#E2B96F]" />
+            <span>Fixes &amp; details</span>
+            {(analysis.critical.length > 0 || analysis.revocations.length > 0) && (
+              <span className="rounded-full bg-[#EF4444]/20 px-1.5 py-0.2 font-mono text-[10px] text-[#FCA5A5]">
+                {analysis.revocations.length > 0
+                  ? `${analysis.revocations.length} fix${analysis.revocations.length === 1 ? "" : "es"}`
+                  : `${analysis.critical.length}`}
+              </span>
+            )}
+          </button>
+
           <button
             type="button"
             onClick={onOpenImportJson}
@@ -1560,7 +1585,7 @@ function BlastGraphInner({
           fitView
           fitViewOptions={{ padding: fitPadding }}
           minZoom={0.05}
-          maxZoom={1.6}
+          maxZoom={1.7}
           panOnDrag
           zoomOnScroll
         >
@@ -1592,10 +1617,10 @@ function BlastGraphInner({
           )}
         </div>
 
-        {/* Compact / Expandable Floating Legend (DEF-09) */}
-        <div className="absolute bottom-3 left-[60px] z-10 flex max-w-[calc(100%-236px)] flex-col items-start">
+        {/* Compact / Expandable Floating Legend */}
+        <div className="absolute bottom-3 left-[56px] z-10 flex max-w-[calc(100%-70px)] flex-col items-start sm:left-[60px] sm:max-w-[calc(100%-236px)]">
           {legendOpen && (
-            <div className="mb-1.5 flex w-[min(640px,calc(100vw-320px))] max-w-full flex-col gap-1.5 rounded-xl border border-white/[0.1] bg-[#111114]/95 px-3.5 py-2 text-[10px] text-[#D4D4D8] shadow-xl backdrop-blur">
+            <div className="mb-1.5 flex w-[min(640px,calc(100vw-88px))] max-w-full flex-col gap-1.5 rounded-xl border border-white/[0.1] bg-[#111114]/95 px-3.5 py-2 text-[10px] text-[#D4D4D8] shadow-xl backdrop-blur sm:w-[min(640px,calc(100vw-320px))]">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full bg-[#E2B96F]" />
@@ -1647,7 +1672,7 @@ function BlastGraphInner({
                 )}
               </div>
               <div className="text-[10px] text-[#9E9EA9]">
-                Priority: Selected &gt; Both &gt; Downstream &gt; Upstream · Dashed = revocable, Solid = locked · Compact chips &gt;60 nodes &amp; &lt;60% zoom
+                Priority: Selected &gt; Both &gt; Downstream &gt; Upstream · Dashed = can remove, Solid = locked · Compact chips &gt;60 nodes &amp; &lt;60% zoom
               </div>
             </div>
           )}

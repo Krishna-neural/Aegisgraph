@@ -1132,7 +1132,7 @@ function StudioInner({
                   <span className="text-[#FCA5A5]">{analysis.reachable_critical_count}</span>
                 </div>
                 <div className="rounded border border-[#25252B] bg-[#16161A] px-2 py-1 flex justify-between">
-                  <span className="text-[#9E9EA9]">revocable</span>
+                  <span className="text-[#9E9EA9]">can remove</span>
                   <span className="text-[#E2B96F]">{analysis.revocable_edge_count}</span>
                 </div>
                 <div className="rounded border border-[#25252B] bg-[#16161A] px-2 py-1 flex justify-between">
@@ -1174,7 +1174,7 @@ function StudioInner({
                   {preview.impact && <CutImpactList impact={preview.impact} />}
                   {preview.after.remaining_unfixable_paths.length > 0 && (
                     <div className="rounded border border-[#F59E0B]/40 bg-[#2B1F0B] p-2 text-[#FCD34D]">
-                      {preview.after.remaining_unfixable_paths.length} non-revocable path(s) remain unfixable automatically.
+                      {preview.after.remaining_unfixable_paths.length} locked or required path(s) cannot be removed automatically.
                     </div>
                   )}
                   <label className="flex items-start gap-2 text-[#E4E4E7]">
@@ -1200,7 +1200,7 @@ function StudioInner({
               {analysis.unfixable_paths.length > 0 && (
                 <div className="space-y-1.5">
                   <div className="text-[10px] font-medium uppercase tracking-wider text-[#FCD34D]">
-                    Non-revocable paths
+                    Locked paths
                   </div>
                   {analysis.unfixable_paths.map((u, idx) => (
                     <div key={idx} className="rounded border border-[#F59E0B]/40 bg-[#2B1F0B] p-2 font-mono text-[10px] text-[#FCD34D]">
@@ -1431,7 +1431,7 @@ function StudioInner({
                     })
                   }
                 />
-                <span>Revocable permission edge</span>
+                <span>Connection can be removed</span>
               </label>
               <label className="flex items-start gap-2 text-[12px] text-[#E4E4E7]">
                 <input
@@ -1445,16 +1445,16 @@ function StudioInner({
                   }
                 />
                 <span>
-                  <span>Required edge</span>
+                  <span>Required connection</span>
                   <span className="block text-[10px] leading-4 text-[#9E9EA9]">
-                    Recommended cuts never remove this edge. Manual revocation shows an explicit warning.
+                    Suggested fixes never remove this connection. Removing it by hand shows a warning.
                   </span>
                 </span>
               </label>
               {!selectedEdge.revocable && (
                 <div className="flex items-center gap-1.5 text-[11px] text-[#FCD34D]">
                   <Lock className="h-3.5 w-3.5" />
-                  Locked — minimum-cut treats capacity as infinite.
+                  Locked — suggested fixes will not remove this connection.
                 </div>
               )}
             </div>
@@ -1484,9 +1484,23 @@ function StudioInner({
         <div className="flex flex-wrap items-center gap-3">
           <span>{draftGraph.nodes.length} nodes</span>
           <span>{draftGraph.edges.length} edges</span>
-          {orgDetail?.active_graph_hash && (
-            <span>saved hash: {orgDetail.active_graph_hash.slice(0, 8)}</span>
-          )}
+          {(() => {
+            const shownVer = orgDetail?.versions.find(
+              (v) => v.graph_version_id === selectedVersionId,
+            );
+            if (shownVer) {
+              const isOlder = shownVer.graph_version_id !== orgDetail?.active_version_id;
+              return (
+                <span>
+                  v{shownVer.version_number} hash: {shownVer.canonical_graph_hash.slice(0, 8)}
+                  {isOlder ? " (older version)" : " (active)"}
+                </span>
+              );
+            }
+            return orgDetail?.active_graph_hash ? (
+              <span>saved hash: {orgDetail.active_graph_hash.slice(0, 8)}</span>
+            ) : null;
+          })()}
         </div>
         <div className="flex items-center gap-2">
           {jsonDirtyInvalid ? (

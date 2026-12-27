@@ -101,6 +101,12 @@ body,
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
 }
 
+@media (max-width: 639px) {
+  .react-flow__minimap {
+    display: none;
+  }
+}
+
 /* Subtle scrollbars */
 * {
   scrollbar-width: thin;

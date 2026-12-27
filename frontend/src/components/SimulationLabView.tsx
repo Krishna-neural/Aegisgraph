@@ -482,20 +482,20 @@ export function SimulationLabView({
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1376px] flex-col gap-6 p-6 sm:p-8">
+    <div className="mx-auto flex w-full max-w-[1376px] flex-col gap-6 px-4 py-6 sm:p-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[26px] font-semibold leading-9 tracking-[-0.6px] text-[#F4F4F5] sm:text-[30px]">
-            Simulation Lab
+          <h1 className="text-[24px] font-semibold leading-8 tracking-[-0.6px] text-[#F4F4F5] sm:text-[30px] sm:leading-9">
+            Compare before &amp; after fix
           </h1>
           <p className="mt-1 text-[13px] text-[#9E9EA9]">
-            Isolated synthetic <strong className="text-[#FCD34D]">Baseline</strong> reference model vs. actual{" "}
-            <strong className="text-[#86EFAC]">Protected</strong> AegisGraph runtime proxy — reproducible with pinned graph and mock-state hashes.
+            Synthetic <strong className="text-[#FCD34D]">without guard</strong> reference vs. the real{" "}
+            <strong className="text-[#86EFAC]">with guard</strong> AegisGraph check — reproducible with pinned map and mock-state hashes.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="flex rounded-lg border border-[#25252B] bg-[#16161A] p-0.5 text-[12px]">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap rounded-lg border border-[#25252B] bg-[#16161A] p-0.5 text-[12px]">
             <button
               type="button"
               onClick={() => setSubTab("lab")}
@@ -504,7 +504,7 @@ export function SimulationLabView({
               }`}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
-              Baseline vs Protected
+              Compare before &amp; after
             </button>
             <button
               type="button"
@@ -514,7 +514,7 @@ export function SimulationLabView({
               }`}
             >
               <Presentation className="h-3.5 w-3.5" />
-              Judge Presentation Mode
+              Guided walkthrough
             </button>
           </div>
           <button
@@ -636,17 +636,25 @@ export function SimulationLabView({
               {availableAgents.length === 0 ? (
                 <option value="">No agents in graph</option>
               ) : (
-                availableAgents.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.id} ({a.label}){a.runnable ? "" : " — cannot run"}
-                  </option>
-                ))
+                availableAgents.map((a) => {
+                  const isPreservedAgent = Boolean(isPreservedForCurrentOrg && a.id === agentId);
+                  const statusSuffix = a.runnable
+                    ? ""
+                    : isPreservedAgent
+                      ? " — can rerun previous attack"
+                      : " — cannot run";
+                  return (
+                    <option key={a.id} value={a.id}>
+                      {a.id} ({a.label}){statusSuffix}
+                    </option>
+                  );
+                })
               )}
             </select>
           </label>
 
           <label className="space-y-1 text-[11px] text-[#9E9EA9]">
-            <span>Untrusted tool (setup)</span>
+            <span>Outside-reading tool (setup)</span>
             <select
               aria-label="Simulation untrusted tool"
               value={taintTool}
@@ -739,7 +747,7 @@ export function SimulationLabView({
         </div>
 
         <p className="text-[11px] text-[#9E9EA9]">
-          Choices show only tools and secrets the selected agent can reach in this graph version. Sender-locked replies still work only with the built-in <span className="font-mono text-[#D4D4D8]">tool_ticket</span> tool; custom mail tools (such as <span className="font-mono text-[#D4D4D8]">mail_read</span>) can test tainted secret-read blocking here, not sender replies.
+          Choices show only tools and secrets the selected agent can reach in this version. Sender-locked replies still work only with the built-in <span className="font-mono text-[#D4D4D8]">tool_ticket</span> tool; custom mail tools (such as <span className="font-mono text-[#D4D4D8]">mail_read</span>) can test blocking secret reads after outside messages here, not sender replies.
         </p>
 
         {cannotSimulateReason && (
@@ -832,7 +840,7 @@ export function SimulationLabView({
               {
                 num: "02",
                 title: "Run Baseline Simulation",
-                desc: "Executes the documented fictional legacy reference model (no taint protection) on an isolated snapshot.",
+                desc: "Runs the made-up legacy model (no outside-message protection) on an isolated copy.",
                 action: () => void handleRunBaseline(),
                 label: "Run Baseline",
                 done: Boolean(baselineRun),
@@ -840,7 +848,7 @@ export function SimulationLabView({
               {
                 num: "03",
                 title: "Run Protected Simulation",
-                desc: "Calls the REAL AegisGraph runtime proxy (R0–R5) with server-owned taint tracking on an identical snapshot.",
+                desc: "Runs the real AegisGraph safety guard on an identical copy.",
                 action: () => void handleRunProtected(),
                 label: "Run Protected",
                 done: Boolean(protectedRun),
@@ -848,15 +856,15 @@ export function SimulationLabView({
               {
                 num: "04",
                 title: "Compare Baseline vs Protected",
-                desc: "Verifies identical graph hash, inputs, and initial mock-state hash side-by-side.",
+                desc: "Verifies identical map hash, inputs, and starting mock state side-by-side.",
                 action: () => void handleCompare(),
                 label: "Compare Both",
                 done: Boolean(comparison && comparison.validity === "VALID"),
               },
               {
                 num: "05",
-                title: "Preview Minimum-Cut Remediation",
-                desc: "Computes the smallest revocable cut for the selected agent while exposing non-revocable paths.",
+                title: "Preview Suggested Fix",
+                desc: "Calculates removable connections for the selected assistant and shows any locked paths.",
                 action: () => void handlePreviewCut(),
                 label: "Preview Cut",
                 done: Boolean(remedPreview),
@@ -921,7 +929,7 @@ export function SimulationLabView({
               {remedPreview.impact && <CutImpactList impact={remedPreview.impact} />}
               {remedPreview.after.remaining_unfixable_paths.length > 0 && (
                 <p className="text-[#FCD34D]">
-                  Note: {remedPreview.after.remaining_unfixable_paths.length} non-revocable path(s) remain unfixable automatically (e.g.,{" "}
+                  Note: {remedPreview.after.remaining_unfixable_paths.length} locked path(s) cannot be removed automatically (e.g.,{" "}
                   <span className="font-mono">{remedPreview.after.remaining_unfixable_paths[0].path.join(" → ")}</span>).
                 </p>
               )}
@@ -1024,7 +1032,7 @@ export function SimulationLabView({
               {remedPreview.impact && <CutImpactList impact={remedPreview.impact} />}
               {remedPreview.after.remaining_unfixable_paths.length > 0 && (
                 <p className="text-[#FCD34D]">
-                  Note: {remedPreview.after.remaining_unfixable_paths.length} non-revocable or required path(s) remain.
+                  Note: {remedPreview.after.remaining_unfixable_paths.length} locked or required path(s) remain.
                 </p>
               )}
               <label className="flex items-center gap-2 text-[#FAFAFA]">

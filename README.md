@@ -26,11 +26,11 @@ Imagine a support assistant that reads customer messages. One message hides an i
 
 Every decision is written to a log, including the reason when an action is blocked.
 
-**4. Organisation Studio.** Build a made-up company map, edit it, and check it for mistakes. Save versions so you can compare before and after changes. It starts with an example company called Nexora Technologies.
+**4. My Organisation.** Build a made-up company map, edit it, and check it for mistakes. Save versions so you can compare before and after changes. It starts with an example company called Nexora Technologies.
 
-**5. Simulation Lab.** Run a pretend attack on any saved version of any company, both without protection and with AegisGraph turned on. You pick the assistant, the outside-reading tool, the target tool and the secret from that company's own map, and compare the two results side by side. If setup fails or the attack is not blocked, it shows as a failure.
+**5. Test Lab.** Run a pretend attack on any saved version of any company, both without protection and with AegisGraph turned on. You pick the assistant, the outside-reading tool, the target tool and the secret from that company's own map, and compare the two results side by side. You can also compare the sample attack with the guard off versus on, and run quick single-step rule checks. If setup fails or the attack is not blocked, it shows as a failure.
 
-**6. Security Reports.** Look back at past test runs, applied fixes and saved outcomes in one place.
+**6. Guard.** Review active safety rules, read the audit log of past decisions, and open **Reports** to look back at saved outcomes and export summaries.
 
 ## Try it
 
@@ -53,11 +53,10 @@ Every time you restart it, it prints a new link with a fresh access code.
 ## A two-minute tour
 
 1. **Overview:** see which secrets can be reached in the sample company.
-2. **Attack Simulator:** turn the guard off and run the attack. A fake secret gets out.
-3. Turn the guard on and run it again. The attack is blocked.
-4. Run the normal task to see ordinary work go through.
-5. **Security Analysis:** apply the suggested cut and see the exposure drop.
-6. **Organisation Studio:** explore or edit Nexora Technologies, then test a saved version in **Simulation Lab** and review the result in **Security Reports**.
+2. **My Organisation:** explore or edit Nexora Technologies, or build a company map of your own and save versions.
+3. **Graph & Fixes:** open **Permission map** to inspect the enlarged map, or **Exposure & fixes** to review and apply suggested connection removals.
+4. **Test Lab:** open **Compare before & after fix** to test a saved version of any company, or **Sample attack & guard check** to compare the guard turned off versus on and run single-step rule checks.
+5. **Guard:** check **Rules** to see what is active (and toggle the guard for demos), **Audit Log** to inspect past decisions, and **Reports** to export summaries.
 
 You can also upload a map of your own as a JSON file. Start from [the sample](demo_sandbox/sample_org.json) or [Nexora Technologies](demo_sandbox/nexora_org.json). Every tool in a map must say three things: whether it reads outside messages, whether it sends data out, and whether it reads stored customer or personal records. Reading the incoming message itself does not count as stored personal records. Incomplete maps are rejected and name each missing tool and label.
 

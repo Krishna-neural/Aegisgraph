@@ -259,13 +259,13 @@ export function OverviewView({
               )}
               <p className="text-[14px] leading-[22px] text-[#9E9EA9]">
                 {guardOn
-                  ? "Runtime Guard is active and enforcing R0–R5."
-                  : "Runtime Guard is OFF (only R0 and R1 remain active)."}{" "}
+                  ? "The guard is on and enforcing all safety rules."
+                  : "The guard is off. Only sign-in and permission checks remain on."}{" "}
                 {cutCount > 0 && (
                   <>
-                    Recommended revocable cut removes{" "}
+                    Suggested fix removes{" "}
                     <span className="font-mono text-[#F4F4F5]">{cutCount}</span>{" "}
-                    edge{cutCount === 1 ? "" : "s"} to disconnect cuttable access
+                    connection{cutCount === 1 ? "" : "s"} to disconnect cuttable access
                     (when multiple secrets are combined, this may not be the fewest possible).
                   </>
                 )}
@@ -387,9 +387,11 @@ export function OverviewView({
               </h1>
               <p className="text-[14px] leading-[22px] text-[#9E9EA9]">
                 {revokedCount > 0
-                  ? `${revokedCount} revocable edge${revokedCount === 1 ? " is" : "s are"} currently revoked in the live graph.`
+                  ? `${revokedCount} cuttable connection${revokedCount === 1 ? " is" : "s are"} currently removed on the live map.`
                   : "All critical exposure paths are currently isolated."}{" "}
-                {guardOn ? "Runtime Guard is active." : "Runtime Guard is OFF (R0/R1 remain active)."}
+                {guardOn
+                  ? "The guard is on."
+                  : "The guard is off. Sign-in and permission checks stay on."}
               </p>
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2.5">
@@ -467,7 +469,7 @@ export function OverviewView({
         <article className="flex flex-col justify-between gap-6 p-7">
           <header className="flex items-center justify-between gap-2">
             <h2 className="text-[12px] font-medium tracking-[0.25px] text-[#9E9EA9]">
-              Active graph edges
+              Active connections
             </h2>
             <GitBranch className="h-[18px] w-[18px] text-[#E2B96F]" aria-hidden="true" />
           </header>
@@ -568,7 +570,7 @@ export function OverviewView({
         </div>
 
         <div className="rounded-lg border border-[#25252B] bg-[#101013] px-4 py-3">
-          <div className="text-[11px] text-[#9E9EA9]">Revocations rec.</div>
+          <div className="text-[11px] text-[#9E9EA9]">Fixes suggested</div>
           <div className="mt-1 font-mono text-[18px] font-semibold text-[#E2B96F] tabular-nums">
             {connected ? pad2(cutCount) : "—"}
           </div>
@@ -603,7 +605,7 @@ export function OverviewView({
           ) : (overview?.revocations.length ?? 0) === 0 ? (
             <p className="mt-4 flex items-center gap-2 text-[13px] text-[#86EFAC]">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
-              No revocable cuts needed right now.
+              No connections need to be removed right now.
             </p>
           ) : (
             <div className="mt-4 space-y-2">
@@ -616,7 +618,7 @@ export function OverviewView({
                     <Scissors className="h-3.5 w-3.5 shrink-0 text-[#EF4444]" />
                     {u} → {v}
                   </span>
-                  <StatusBadge tone="gold">Revocable</StatusBadge>
+                  <StatusBadge tone="gold">Can remove</StatusBadge>
                 </div>
               ))}
             </div>
@@ -639,9 +641,12 @@ export function OverviewView({
                     onClick={() => onOpenAuditEntry(entry)}
                     className="flex w-full items-center justify-between gap-2 rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-left text-[12px] transition-colors duration-150 hover:bg-[#1E1E24]"
                   >
-                    <span className="inline-flex min-w-0 items-center gap-2 font-mono text-[#E2B96F]">
+                    <span className="inline-flex min-w-0 items-center gap-2 text-[#E2B96F]">
                       <ShieldOff className="h-3.5 w-3.5 shrink-0 text-[#EF4444]" />
-                      <span className="truncate">{entry.rule}</span>
+                      <span className="truncate">{getRuleMeta(entry.rule).label}</span>
+                      <span className="hidden shrink-0 font-mono text-[10px] text-[#71717A] sm:inline">
+                        {entry.rule}
+                      </span>
                     </span>
                     <span className="shrink-0 font-mono text-[#9E9EA9]">
                       {entry.tool}

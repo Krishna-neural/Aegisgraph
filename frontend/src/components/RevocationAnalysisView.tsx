@@ -121,12 +121,12 @@ export function RevocationAnalysisView({
     <div className="mx-auto flex w-full max-w-[1376px] flex-col gap-6 p-6 sm:p-8">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-[26px] font-semibold leading-9 tracking-[-0.6px] text-[#F4F4F5] sm:text-[30px] sm:leading-[38px]">
-            Revocation analysis
+          <h1 className="text-[24px] font-semibold leading-8 tracking-[-0.6px] text-[#F4F4F5] sm:text-[30px] sm:leading-[38px]">
+            Exposure &amp; fixes
           </h1>
           <p className="mt-1 text-[13px] text-[#9E9EA9]">
-            Choose a starting node (or organization-wide) to inspect reachable critical
-            secrets, shortest paths, recommended revocable cuts (combined per secret, not guaranteed fewest globally), and revocable edges.
+            Choose a starting point (or the whole organisation) to see reachable critical
+            secrets, shortest paths, and suggested connections to remove (combined per secret, not guaranteed fewest overall).
           </p>
         </div>
 
@@ -196,7 +196,7 @@ export function RevocationAnalysisView({
             <div className="rounded-xl border border-[#25252B] bg-[#101013] p-6 lg:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-[12px] font-medium tracking-[0.25px] text-[#9E9EA9]">
-                  Recommended revocable cut
+                  Suggested fix
                 </div>
                 {activeData && activeData.revocations.length > 0 && (
                   <button
@@ -221,7 +221,7 @@ export function RevocationAnalysisView({
               {!activeData ? (
                 <p className="mt-3 text-[13px] text-[#9E9EA9]">Loading cut…</p>
               ) : activeData.revocations.length === 0 ? (
-                <p className="mt-3 text-[13px] text-[#86EFAC]">No revocable cut required.</p>
+                <p className="mt-3 text-[13px] text-[#86EFAC]">No connections need to be removed.</p>
               ) : (
                 <div className="mt-3 flex flex-wrap gap-2">
                   {activeData.revocations.map(([u, v]) => (
@@ -290,23 +290,23 @@ export function RevocationAnalysisView({
                     {remediation.graph_label} ({remediation.graph_hash.slice(0, 8)}) ·{" "}
                     {remediation.agents_examined} agents ·{" "}
                     {remediation.critical_resources_examined} critical secrets ·{" "}
-                    {remediation.revocable_paths_count} revocable ·{" "}
-                    {remediation.unfixable_paths_count} non-revocable
+                    {remediation.revocable_paths_count} can remove ·{" "}
+                    {remediation.unfixable_paths_count} locked
                   </p>
                 </div>
                 <StatusBadge
                   tone={remediation.unfixable_paths_count > 0 ? "amber" : "emerald"}
                 >
                   {remediation.unfixable_paths_count > 0
-                    ? `${remediation.unfixable_paths_count} unfixable path${remediation.unfixable_paths_count === 1 ? "" : "s"}`
-                    : "All paths revocable"}
+                    ? `${remediation.unfixable_paths_count} locked path${remediation.unfixable_paths_count === 1 ? "" : "s"}`
+                    : "All paths can be removed"}
                 </StatusBadge>
               </div>
 
               {remediation.unfixable_paths.length > 0 && (
                 <div className="mt-4 space-y-3">
                   <div className="text-[11px] font-medium uppercase tracking-wider text-[#FCD34D]">
-                    Non-revocable paths (cannot be cut automatically)
+                    Locked paths (cannot be removed automatically)
                   </div>
                   {remediation.unfixable_paths.map((item, idx) => (
                     <div
@@ -410,7 +410,7 @@ export function RevocationAnalysisView({
                         <td className="px-6 py-3">
                           <div className="flex flex-wrap gap-1.5">
                             {edge.revocable ? (
-                              <StatusBadge tone="gold">Revocable</StatusBadge>
+                              <StatusBadge tone="gold">Can remove</StatusBadge>
                             ) : (
                               <StatusBadge tone="slate">
                                 <Lock className="h-3 w-3" />

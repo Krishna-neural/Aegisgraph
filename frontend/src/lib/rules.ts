@@ -15,16 +15,16 @@ export const RULE_META: Record<string, RuleMeta> = {
   ALLOW: {
     code: "ALLOW",
     label: "Allowed",
-    description: "Permitted by graph permissions and active policy rules.",
+    description: "Allowed by the map permissions and active safety rules.",
     typicalStatus: "200",
     alwaysOn: true,
     category: "outcome",
   },
   R0_BAD_SESSION: {
     code: "R0_BAD_SESSION",
-    label: "Bad session",
+    label: "Invalid session",
     description:
-      "Session is missing, forged, malformed, or bound to a different agent.",
+      "The session is missing, invalid, or belongs to a different assistant.",
     typicalStatus: "403",
     alwaysOn: true,
     category: "policy",
@@ -33,25 +33,25 @@ export const RULE_META: Record<string, RuleMeta> = {
     code: "R1_NO_PERMISSION",
     label: "No permission",
     description:
-      "Tool is unknown, unreachable from the agent in the graph, or missing/mismatched resource edge (including secret-reaching tools called without a resource).",
+      "The tool is unknown, not reachable by this assistant on the map, or missing a required resource.",
     typicalStatus: "403 / 400",
     alwaysOn: true,
     category: "policy",
   },
   R2_TAINTED_CRITICAL_READ: {
     code: "R2_TAINTED_CRITICAL_READ",
-    label: "Tainted critical read",
+    label: "Secret blocked after outside message",
     description:
-      "Blocked: untrusted input tainted this session before a critical secret read.",
+      "Blocked: after reading outside content in this conversation, the assistant cannot open a critical secret.",
     typicalStatus: "403",
     alwaysOn: false,
     category: "policy",
   },
   R3_SECRET_TO_EXTERNAL: {
     code: "R3_SECRET_TO_EXTERNAL",
-    label: "Secret to external",
+    label: "Outgoing blocked after secret read",
     description:
-      "Blocked: this session holds secret data and cannot call external tools (regardless of payload encoding or allowlist).",
+      "Blocked: after opening a secret in this conversation, the assistant cannot send anything out.",
     typicalStatus: "403",
     alwaysOn: false,
     category: "policy",
@@ -60,25 +60,25 @@ export const RULE_META: Record<string, RuleMeta> = {
     code: "R4_DESTINATION_NOT_ALLOWED",
     label: "Destination blocked",
     description:
-      "Blocked: tainted session tried to call an external destination not on the tool's allowlist.",
+      "Blocked: after reading outside content, the assistant tried to send to a destination that is not approved.",
     typicalStatus: "403",
     alwaysOn: false,
     category: "policy",
   },
   R5_SECRET_REGEX_BLOCK: {
     code: "R5_SECRET_REGEX_BLOCK",
-    label: "Secret regex backup",
+    label: "Backup secret check",
     description:
-      "Blocked (backup rule): outbound payload matched a secret-like pattern.",
+      "Blocked by backup check: outgoing text matched a secret-like pattern.",
     typicalStatus: "403",
     alwaysOn: false,
     category: "policy",
   },
   INVALID_PAYLOAD: {
     code: "INVALID_PAYLOAD",
-    label: "Invalid payload",
+    label: "Invalid request",
     description:
-      "Rejected: payload did not match the tool schema (e.g., extra routing/destination field on an outbound tool).",
+      "Rejected: the request did not match what the tool expects (for example, an extra destination inside message text).",
     typicalStatus: "400",
     alwaysOn: true,
     category: "error",
@@ -87,7 +87,7 @@ export const RULE_META: Record<string, RuleMeta> = {
     code: "TOOL_ERROR",
     label: "Tool error",
     description:
-      "Tool execution failed (e.g., unknown mock repo file); session state was not updated.",
+      "The simulated tool could not finish (for example, an unknown file); conversation state was not changed.",
     typicalStatus: "400",
     alwaysOn: true,
     category: "error",

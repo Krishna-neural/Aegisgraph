@@ -70,7 +70,7 @@ export function SecurityReportsView({ connectionState }: { connectionState: Conn
       `- Nodes: ${analysis?.node_count ?? 0} | Edges: ${analysis?.edge_count ?? 0}`,
       `- Critical Secrets: ${analysis?.critical_resource_count ?? 0} (${analysis?.reachable_critical_count ?? 0} reachable)`,
       `- Recommended Cut Edges: ${analysis?.min_cut_edges.length ?? 0}`,
-      `- Non-Revocable Paths: ${analysis?.unfixable_paths.length ?? 0}`,
+      `- Locked Paths: ${analysis?.unfixable_paths.length ?? 0}`,
       `- Reproducible Comparisons: ${comparisons.length}`,
       `- Simulation Audit Events: ${auditEvents.length}`,
     ];
@@ -99,7 +99,7 @@ export function SecurityReportsView({ connectionState }: { connectionState: Conn
             Security reports
           </h1>
           <p className="mt-1 text-[13px] text-[#9E9EA9]">
-            Export verifiable synthetic organisation analysis, recommended revocable cut findings, comparisons, and audit evidence.
+            Export synthetic organisation analysis, suggested connection removals, before-and-after comparisons, and audit records.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -177,7 +177,7 @@ export function SecurityReportsView({ connectionState }: { connectionState: Conn
         </h2>
         {comparisons.length === 0 ? (
           <p className="mt-2 text-[12px] text-[#9E9EA9]">
-            No comparisons executed yet for this organisation. Run a comparison in Simulation Lab.
+            No comparisons executed yet for this organisation. Run a comparison in Test Lab.
           </p>
         ) : (
           <div className="mt-3 overflow-x-auto">
