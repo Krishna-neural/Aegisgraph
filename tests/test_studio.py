@@ -19,7 +19,10 @@ NEXORA_PATH = Path(__file__).resolve().parent.parent / "demo_sandbox" / "nexora_
 
 
 def _client(tmp_path: Path) -> TestClient:
-    return TestClient(create_app(db_path=tmp_path / "studio.db"))
+    app = create_app(db_path=tmp_path / "studio.db")
+    client = TestClient(app)
+    client.headers["X-Admin-Token"] = app.state.admin_token
+    return client
 
 
 def _minimal_graph() -> dict[str, Any]:

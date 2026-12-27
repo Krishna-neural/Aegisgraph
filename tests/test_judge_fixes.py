@@ -22,7 +22,10 @@ MAP = {
 
 
 def client(tmp_path):
-    return TestClient(create_app(db_path=tmp_path / "a.db"))
+    app = create_app(db_path=tmp_path / "a.db")
+    c = TestClient(app)
+    c.headers["X-Admin-Token"] = app.state.admin_token
+    return c
 
 
 def test_uploaded_map_is_enforced_by_the_guard(tmp_path):

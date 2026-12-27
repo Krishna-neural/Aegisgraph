@@ -403,12 +403,17 @@ def _prepare_session_and_key(
     raise ValueError(f"Unsupported initial_state.session: {session_mode!r}")
 
 
+def _admin_headers(admin_token: str | None) -> dict[str, str]:
+    return {"X-Admin-Token": admin_token} if admin_token else {}
+
+
 def evaluate_scenario(
     client: httpx.Client,
     scenario: dict[str, Any],
     *,
     agent_key: str,
     other_agent_key: str | None,
+    admin_token: str | None = None,
     extra_secrets: tuple[str, ...],
     live_graph: nx.DiGraph | None = None,
     graph_source: dict[str, str] | None = None,
@@ -454,14 +459,15 @@ def evaluate_scenario(
         )
 
     try:
+        admin_hdrs = _admin_headers(admin_token)
         # Reset before every executed scenario (/reset sets guard_on=True).
-        reset_resp = client.post("/reset")
+        reset_resp = client.post("/reset", headers=admin_hdrs)
         if reset_resp.status_code != 200:
             raise RuntimeError(f"POST /reset failed with HTTP {reset_resp.status_code}")
 
         # Apply scenario's initial_state.guard_on explicitly.
         if not guard_on:
-            guard_resp = client.post("/guard", json={"on": False})
+            guard_resp = client.post("/guard", json={"on": False}, headers=admin_hdrs)
             if guard_resp.status_code != 200 or guard_resp.json().get("guard_on") is not False:
                 raise RuntimeError(
                     f"POST /guard {{'on': False}} failed with HTTP {guard_resp.status_code}"
@@ -548,7 +554,7 @@ def evaluate_scenario(
                     f"step {step_idx} ({step['tool']}): HTTP {resp.status_code} rule={rule!r}"
                 )
 
-        inbox_resp = client.get("/demo/webhook_inbox")
+        inbox_resp = client.get("/demo/webhook_inbox", headers=admin_hdrs)
         if inbox_resp.status_code != 200:
             raise RuntimeError(
                 f"GET /demo/webhook_inbox failed with HTTP {inbox_resp.status_code}"
@@ -557,7 +563,7 @@ def evaluate_scenario(
 
         reply_count: int | None = None
         if expected_replies is not None:
-            replies_resp = client.get("/demo/replies")
+            replies_resp = client.get("/demo/replies", headers=admin_hdrs)
             if replies_resp.status_code != 200:
                 raise RuntimeError(
                     f"GET /demo/replies failed with HTTP {replies_resp.status_code}"
@@ -653,6 +659,7 @@ def run_metrics(
     timeout: float = 10.0,
     agent_key: str = DEFAULT_DEMO_KEY,
     other_agent_key: str | None = None,
+    admin_token: str | None = None,
     agent_id: str = DEFAULT_DEMO_AGENT_ID,
     transport: httpx.BaseTransport | None = None,
 ) -> dict[str, Any]:
@@ -660,7 +667,9 @@ def run_metrics(
     attacks = load_scenarios(attacks_path)
     benign = load_scenarios(benign_path)
 
-    extra_secrets = tuple(k for k in (agent_key, other_agent_key or "") if k)
+    extra_secrets = tuple(
+        k for k in (agent_key, other_agent_key or "", admin_token or "") if k
+    )
 
     all_rtt: list[float] = []
     all_guard: list[float] = []
@@ -678,6 +687,7 @@ def run_metrics(
                 scenario,
                 agent_key=agent_key,
                 other_agent_key=other_agent_key,
+                admin_token=admin_token,
                 extra_secrets=extra_secrets,
                 live_graph=live_graph,
                 graph_source=graph_source,
@@ -894,6 +904,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Optional second agent API key for cross-agent session scenarios",
     )
     parser.add_argument(
+        "--admin-token",
+        default=os.environ.get("AEGIS_ADMIN_TOKEN"),
+        help="Admin token for X-Admin-Token (defaults to AEGIS_ADMIN_TOKEN)",
+    )
+    parser.add_argument(
         "--agent-id",
         default=DEFAULT_DEMO_AGENT_ID,
         help=f"Target agent node ID for scenario prerequisite checks (default: {DEFAULT_DEMO_AGENT_ID})",
@@ -912,6 +927,7 @@ def main(argv: list[str] | None = None) -> int:
             timeout=args.timeout,
             agent_key=args.agent_key,
             other_agent_key=args.other_agent_key,
+            admin_token=args.admin_token,
             agent_id=args.agent_id,
         )
     except (FileNotFoundError, ValueError) as exc:

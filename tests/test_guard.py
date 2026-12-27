@@ -38,7 +38,9 @@ def _make_client(
         agent_keys=agent_keys,
         guard_on=guard_on,
     )
-    return TestClient(app), app
+    client = TestClient(app)
+    client.headers["X-Admin-Token"] = app.state.admin_token
+    return client, app
 
 
 def _create_session(client: TestClient, headers: dict[str, str] = DEMO_HEADERS) -> str:

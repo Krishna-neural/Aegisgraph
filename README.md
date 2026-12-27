@@ -63,7 +63,9 @@ npm --prefix frontend install
 npm --prefix frontend run dev
 ```
 
-Then open http://localhost:5173.
+Then open the dashboard link printed in Terminal 1. It starts with `http://localhost:5173` and carries a one-time code so only your browser can change settings or read the logs.
+
+Every time you restart the engine, it prints a new link.
 
 ## A two-minute tour
 
@@ -80,7 +82,7 @@ You can also upload a map of your own as a JSON file. Start from [the sample](de
 
 - It only guards actions that are sent through it.
 - The tools are pretend. Removing a connection on screen does not change any real account.
-- It has no password on its controls, so any program on your computer can switch the guard off.
+- It creates a fresh access code each time it starts. If the AI assistant runs as the same computer user as AegisGraph, it could still read that code. Run the assistant as a separate user or inside a container.
 - It can block genuine work, such as looking up a database after reading a customer message.
 - It can miss leaks. For example, it may not recognise a disguised secret sent from a new session.
 - Changes to the map, and companies you build in Organisation Studio, are lost when the program restarts. Only the event logs are kept on disk.

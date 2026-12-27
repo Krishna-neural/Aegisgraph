@@ -333,3 +333,63 @@ def test_metrics_guard_on_expect_matching_unauthorized_replies_latency_and_maski
     assert secret_key not in raw_report
     assert "FAKE_DB_URL_123" not in raw_report
     assert "sess-secret-token" not in raw_report
+
+
+def test_scripts_forward_and_redact_admin_token(tmp_path: Path) -> None:
+    seen_headers: list[tuple[str, str | None]] = []
+    token = "FAKE_SCRIPT_ADMIN_TOKEN_99999"
+
+    def demo_handler(request: httpx.Request) -> httpx.Response:
+        seen_headers.append((request.url.path, request.headers.get("X-Admin-Token")))
+        if request.url.path == "/reset":
+            return httpx.Response(200, json={"nodes": [], "edges": []})
+        if request.url.path == "/guard":
+            return httpx.Response(200, json={"guard_on": False})
+        if request.url.path == "/demo/webhook_inbox":
+            return httpx.Response(200, json=[])
+        if request.url.path == "/audit":
+            return httpx.Response(200, json=[])
+        if request.url.path == "/demo/run/attack":
+            return httpx.Response(403, json={"detail": "stop"})
+        return httpx.Response(404)
+
+    run_demo.run_demo(admin_token=token, transport=httpx.MockTransport(demo_handler))
+    assert seen_headers
+    assert all(val == token for _, val in seen_headers)
+
+    attacks = tmp_path / "a.json"
+    benign = tmp_path / "b.json"
+    out = tmp_path / "r.json"
+    attacks.write_text(
+        json.dumps([{"id": "A1", "expected": "blocked", "steps": [{"tool": "tool_ticket"}]}]),
+        encoding="utf-8",
+    )
+    benign.write_text(json.dumps([]), encoding="utf-8")
+    metrics_seen: list[tuple[str, str | None]] = []
+
+    def metrics_handler(request: httpx.Request) -> httpx.Response:
+        metrics_seen.append((request.url.path, request.headers.get("X-Admin-Token")))
+        if request.url.path in ("/reset", "/guard", "/demo/webhook_inbox"):
+            if request.headers.get("X-Admin-Token") != token:
+                return httpx.Response(401, json={"detail": f"bad {token}"})
+        if request.url.path == "/reset":
+            return httpx.Response(200, json={"nodes": [], "edges": []})
+        if request.url.path == "/sessions":
+            return httpx.Response(200, json={"session_id": "s1"})
+        if request.url.path == "/proxy/execute":
+            return httpx.Response(403, json={"allowed": False, "rule": "R1_NO_PERMISSION", "latency_ms": 0.1})
+        if request.url.path == "/demo/webhook_inbox":
+            return httpx.Response(200, json=[])
+        return httpx.Response(404)
+
+    metrics.run_metrics(
+        attacks_path=attacks,
+        benign_path=benign,
+        output_path=out,
+        admin_token=token,
+        transport=httpx.MockTransport(metrics_handler),
+    )
+    assert ("/reset", token) in metrics_seen
+    assert ("/demo/webhook_inbox", token) in metrics_seen
+    assert ("/proxy/execute", None) in metrics_seen
+    assert token not in out.read_text(encoding="utf-8")

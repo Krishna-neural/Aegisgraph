@@ -20,7 +20,9 @@ def _make_app_client(
     guard_on: bool = True,
 ) -> tuple[TestClient, object]:
     app = create_app(db_path=tmp_path / "api_audit.db", guard_on=guard_on)
-    return TestClient(app), app
+    client = TestClient(app)
+    client.headers["X-Admin-Token"] = app.state.admin_token
+    return client, app
 
 
 def _new_session(client: TestClient) -> str:

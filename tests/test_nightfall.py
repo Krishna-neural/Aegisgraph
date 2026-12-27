@@ -99,6 +99,7 @@ def test_r5_hardening_benign_non_fp_guard_off_masking_and_double_b64_limit(
     double_b64 = base64.b64encode(once_b64.encode("ascii")).decode("ascii")
 
     with TestClient(app) as client:
+        client.headers["X-Admin-Token"] = app.state.admin_token
         sid = client.post("/sessions", headers=hdrs).json()["session_id"]
 
         # Benign prose and benign base64 must NOT trigger false positives.

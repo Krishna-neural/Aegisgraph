@@ -1,7 +1,7 @@
 # AegisGraph (BlastGuard) — API Contract
 
 > **Base URL:** `http://127.0.0.1:8000`
-> **CORS Allowed Origin:** `http://localhost:5173` only (methods: `GET`, `POST`, `OPTIONS`; headers: `Content-Type`, `X-Agent-Key`)
+> **CORS Allowed Origin:** `http://localhost:5173` only (methods: `GET`, `POST`, `OPTIONS`; headers: `Content-Type`, `X-Agent-Key`, `X-Admin-Token`)
 > **Default Guard State:** `guard_on = true`
 > **Example Values Notice:** All JSON examples below were captured from real `TestClient` calls with API keys and session IDs replaced by placeholders (`<agent-key>`, `<session-id>`). All `latency_ms` values are **illustrative examples only**, not guaranteed or benchmarked performance figures.
 > **Built-in FastAPI Schema Routes:** `/docs`, `/redoc`, and `/openapi.json` are also served automatically by FastAPI.
@@ -20,27 +20,32 @@
 - **Server-controlled state:** Agent identity, `tainted`, and `has_secret` are strictly server-owned. Clients cannot supply `agent`, `agent_id`, `tainted`, or `has_secret` in request bodies (`extra="forbid"` → HTTP `422`).
 - **Fresh session warning:** A new session starts with `tainted: false` and `has_secret: false`. This is safe only when the calling harness also starts with a fresh agent context.
 
-### Local Admin / Demo Route Origin Check
-The following state-changing routes reject any request that includes an `Origin` header not equal to `http://localhost:5173` or `http://127.0.0.1:8000`:
-- `POST /revocations/apply`
-- `POST /reset`
-- `POST /guard`
-- `POST /demo/run/{scenario}`
-- `POST /graph/import`
-- `POST /graph/validate`
-- `POST /graph/sample`
-- `POST /demo/drill/{agent_id}`
+### Local Admin / Demo / Audit / Studio Auth (`X-Admin-Token` + `Origin` Check)
+At startup, the backend generates a random admin token (`secrets.token_urlsafe(32)`), or reads `AEGIS_ADMIN_TOKEN` (empty/whitespace fails closed with `ValueError`). The terminal prints the dashboard URL carrying the token in the URL fragment (`http://localhost:5173/#admin_token=<token>`). The frontend moves it into `sessionStorage`, strips the fragment from the address bar, and never bundles it into built assets.
 
-Requests **without** an `Origin` header (such as local CLI scripts) are allowed. A disallowed `Origin` (including `"null"` or `""`) returns:
+The following routes require **both** a constant-time matching `X-Admin-Token` header (`401 Unauthorized` when missing or wrong) and an allowed `Origin` (`http://localhost:5173`, `http://127.0.0.1:8000`, or omitted; foreign `Origin` returns `403 Forbidden`):
+- `POST /guard`, `POST /reset`, `POST /graph/import`, `POST /graph/sample`, `POST /revocations/apply`
+- `GET /audit`
+- All `/demo/*` routes (`GET /demo/webhook_inbox`, `GET /demo/replies`, `POST /demo/run/{scenario}`, `POST /demo/drill/{agent_id}`, `POST /demo/drill/all`)
+- Every `/studio/*` route (GET and POST)
 
-**HTTP `403 Forbidden`**
+`POST /graph/validate` enforces the `Origin` check without requiring `X-Admin-Token`.
+
+**HTTP `401 Unauthorized`** (missing or invalid `X-Admin-Token`):
+```json
+{
+  "detail": "Invalid or missing X-Admin-Token"
+}
+```
+
+**HTTP `403 Forbidden`** (disallowed `Origin`, even with a valid token):
 ```json
 {
   "detail": "Origin not allowed for admin or demo route"
 }
 ```
 
-> **Known local-demo limit:** Admin and demo routes have no login. Bind Uvicorn strictly to `127.0.0.1` and do not expose this server to untrusted networks.
+> **Agent isolation requirement:** Run any AI agent as a separate OS user or container, or it may read the admin token from process environment variables or terminal output. Bind Uvicorn strictly to `127.0.0.1` and do not expose this server to untrusted networks.
 
 ### Rule & Error Code Mapping (Frontend Display Table)
 Responses intentionally do **not** include a `reason` field. Map the `rule` code to UI display text using this table:
@@ -566,12 +571,12 @@ Marks `node_id` as compromised and computes reachable critical secrets (`type ==
 
 ## 4. Audit, Policy & Local Demo / Administration
 
-> **Security note:** `POST /revocations/apply`, `POST /reset`, `POST /guard`, and `POST /demo/run/{scenario}` are local-demo routes with no login and enforce the `Origin` check (`http://localhost:5173` or `http://127.0.0.1:8000`, or omitted).
+> **Security note:** `POST /revocations/apply`, `POST /reset`, `POST /guard`, `GET /audit`, all `/demo/*` routes, and all `/studio/*` routes require `X-Admin-Token` and enforce the `Origin` check (`http://localhost:5173` or `http://127.0.0.1:8000`, or omitted).
 
 ### `GET /audit`
 Returns all SQLite audit entries, **newest first** (`ORDER BY id DESC`). Payloads are recursively masked even when `guard_on = false`.
 
-- **Auth:** None
+- **Auth:** `X-Admin-Token` required (+ `Origin` check)
 - **Request body / params:** None
 
 #### Success `200 OK` *(illustrative `latency_ms` example only)*
@@ -631,7 +636,7 @@ Returns the current runtime guard state (`read-only`). Allows the frontend to di
 ### `POST /guard`
 Toggles runtime taint/secret/allowlist/regex enforcement (`R2`–`R5`). Does **not** clear sessions or alter the graph. `R0` and `R1` remain active when `on = false`.
 
-- **Auth:** None *(local-demo only; `Origin`-checked)*
+- **Auth:** `X-Admin-Token` required (+ `Origin` check)
 
 #### Request Body (`application/json`, `extra="forbid"`)
 | Field | Type | Required | Nullable | Validation |
@@ -674,7 +679,7 @@ Toggles runtime taint/secret/allowlist/regex enforcement (`R2`–`R5`). Does **n
 ### `POST /revocations/apply`
 Atomically validates and removes a batch of revocable edges from the live graph shared by both the simulator and the runtime proxy. If any edge is missing, malformed, or `revocable: false`, **no** edges are removed.
 
-- **Auth:** None *(local-demo only; `Origin`-checked)*
+- **Auth:** `X-Admin-Token` required (+ `Origin` check)
 
 #### Request Body (`application/json`, `extra="forbid"`)
 | Field | Type | Required | Nullable | Validation |
@@ -743,7 +748,7 @@ Returned for extra top-level fields or non-list/non-string JSON types.
 ### `POST /reset`
 Atomically restores the original baseline graph, clears all sessions, clears the in-memory webhook inbox and reply store, clears all SQLite audit records, and turns the guard **ON** (`guard_on = true`). Safe to call repeatedly.
 
-- **Auth:** None *(local-demo only; `Origin`-checked)*
+- **Auth:** `X-Admin-Token` required (+ `Origin` check)
 - **Request body / params:** None
 
 #### Success `200 OK` (returns the restored original graph)
@@ -761,7 +766,7 @@ Same JSON shape as `GET /graph` (`{"nodes": [...], "edges": [...]}`).
 ### `GET /demo/webhook_inbox`
 Returns fake outbound webhook deliveries currently stored in memory (zero network calls). Cleared by `POST /reset`.
 
-- **Auth:** None
+- **Auth:** `X-Admin-Token` required (+ `Origin` check)
 - **Request body / params:** None
 
 #### Success `200 OK` (after an allowed Guard OFF attack run)
@@ -781,7 +786,7 @@ Returns fake outbound webhook deliveries currently stored in memory (zero networ
 ### `GET /demo/replies`
 Returns fake ticket replies currently stored in memory (read-only, zero network calls). Cleared by `POST /reset`.
 
-- **Auth:** None
+- **Auth:** `X-Admin-Token` required (+ `Origin` check)
 - **Request body / params:** None
 
 #### Success `200 OK`
@@ -801,7 +806,7 @@ Returns fake ticket replies currently stored in memory (read-only, zero network 
 ### `POST /demo/run/{scenario}`
 Runs a scripted demo scenario server-side using the current `guard_on` state. Creates a fresh session for `agent_support` and executes every step through the exact same proxy pipeline (`_execute_proxy_call()`) — never calls mock tools directly.
 
-- **Auth:** None *(local-demo only; `Origin`-checked)*
+- **Auth:** `X-Admin-Token` required (+ `Origin` check)
 - **Path parameter:** `scenario` — must be `"attack"` or `"normal"`
 - **Request body / query params:** None
 
@@ -993,7 +998,7 @@ Returns the saved JSON object containing:
 6. **Refreshing after revocation or reset:** Both `POST /revocations/apply` and `POST /reset` return the updated `{"nodes": [...], "edges": [...]}` graph directly — replace the UI graph state from the response (or re-fetch `GET /graph`). After `POST /reset`, also flip the UI Guard switch back to **ON** (`guard_on = true`) and refresh `GET /audit` and `GET /demo/webhook_inbox`.
 7. **Retrieving the demo inbox & audit stream:** Call `GET /demo/webhook_inbox` to show fake outbound leaks (populated when an attack runs with Guard OFF) and `GET /audit` for the newest-first masked audit trail.
 8. **Guard ON/OFF toggle behavior:** Call `POST /guard` with `{"on": true}` or `{"on": false}` and update the switch from the returned `guard_on`. Explain in the UI that turning Guard OFF disables only `R2`–`R5`; `R0` and `R1` (session + graph permissions) always remain enforced.
-9. **Administrative routes warning:** `POST /revocations/apply`, `POST /reset`, `POST /guard`, and `POST /demo/run/{scenario}` are unauthenticated local-demo controls protected only by loopback binding (`127.0.0.1`) and `Origin` checks. Do not expose them as public production controls.
+9. **Protected admin routes warning:** `POST /revocations/apply`, `POST /reset`, `POST /guard`, `GET /audit`, all `/demo/*` routes, and all `/studio/*` routes require `X-Admin-Token` (captured from the startup `#admin_token=` fragment into `sessionStorage`) plus loopback binding (`127.0.0.1`) and `Origin` checks. Run any agent as a separate user or container so it cannot read the token.
 10. **Never send client-controlled security state:** Do not store or transmit `agent_id`, `tainted`, `has_secret`, API keys, or secret values from the browser.
 
 ---

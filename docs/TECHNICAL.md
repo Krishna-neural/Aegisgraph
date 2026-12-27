@@ -184,7 +184,7 @@ python3 -m venv .venv
 npm --prefix frontend install
 ```
 
-> `.env` files are **not** loaded automatically. If you want to override defaults (`AEGIS_AGENT_KEYS`, `AEGIS_GRAPH_PATH`, `AEGIS_DB_PATH`, `AEGIS_NIGHTFALL_REPORT_PATH`), export environment variables in your shell before starting the server. See [.env.example](../.env.example).
+> `.env` files are **not** loaded automatically. If you want to override defaults (`AEGIS_AGENT_KEYS`, `AEGIS_ADMIN_TOKEN`, `AEGIS_DASHBOARD_URL`, `AEGIS_GRAPH_PATH`, `AEGIS_DB_PATH`, `AEGIS_NIGHTFALL_REPORT_PATH`), export environment variables in your shell before starting the server. See [.env.example](../.env.example).
 
 ---
 
@@ -221,7 +221,11 @@ npm --prefix frontend run dev
 VITE_API_URL=http://127.0.0.1:8000 npm --prefix frontend run dev
 ```
 
-Open `http://localhost:5173`. The backend CORS and `Origin` allowlists specifically expect `http://localhost:5173` (and `http://127.0.0.1:8000` for admin/demo/studio `Origin` checks).
+Open the dashboard URL printed in the backend terminal (`http://localhost:5173/#admin_token=<token>`). On load, the frontend moves the token from the `#fragment` into `sessionStorage`, strips the fragment from the address bar with `history.replaceState()`, and sends it as `X-Admin-Token` on protected requests. The token is never bundled into the frontend build.
+
+The backend CORS (`http://localhost:5173`, headers `Content-Type`, `X-Agent-Key`, `X-Admin-Token`) and `Origin` allowlists specifically expect `http://localhost:5173` (and `http://127.0.0.1:8000` for admin/demo/studio `Origin` checks).
+
+> **Agent isolation requirement:** If the AI agent runs under the same OS user or inside the same container as the backend, it may be able to read `AEGIS_ADMIN_TOKEN` from the process environment, startup logs, or terminal output. Run the agent as a separate user or container.
 
 ### 3. Check That the Backend Is Connected
 
@@ -252,10 +256,10 @@ npm --prefix frontend run build
 
 ### 6-Stage Demo Script (`run_demo.py`)
 
-With the backend already running:
+With the backend already running (set `AEGIS_ADMIN_TOKEN` or pass `--admin-token` to match the startup token printed in Terminal 1):
 
 ```powershell
-.venv\Scripts\python.exe run_demo.py --base-url http://127.0.0.1:8000
+.venv\Scripts\python.exe run_demo.py --base-url http://127.0.0.1:8000 --admin-token <token>
 ```
 
 Runs `Reset → Attack (Guard OFF) → Reset → Attack (Guard ON) → Reset → Normal Task`, reading `GET /audit` before each reset and checking `GET /demo/webhook_inbox`.
@@ -265,7 +269,7 @@ Runs `Reset → Attack (Guard OFF) → Reset → Attack (Guard ON) → Reset →
 #### Single-key fallback mode
 
 ```powershell
-.venv\Scripts\python.exe metrics.py --base-url http://127.0.0.1:8000
+.venv\Scripts\python.exe metrics.py --base-url http://127.0.0.1:8000 --admin-token <token>
 ```
 
 In default single-key mode, 39 of 40 scenarios can run; `ATK-17` (cross-agent session test) reports a `failure` because no second agent key is configured.
@@ -288,6 +292,7 @@ Then run `metrics.py` from a second terminal with both fake keys:
   --base-url http://127.0.0.1:8000 `
   --agent-key FAKE_KEY_SUPPORT_LOCAL `
   --other-agent-key FAKE_KEY_DEPLOY_LOCAL `
+  --admin-token <token> `
   --output reports/metrics_report.json
 ```
 
@@ -301,10 +306,11 @@ AEGIS_AGENT_KEYS='{"FAKE_KEY_SUPPORT_LOCAL":"agent_support","FAKE_KEY_DEPLOY_LOC
   --base-url http://127.0.0.1:8000 \
   --agent-key FAKE_KEY_SUPPORT_LOCAL \
   --other-agent-key FAKE_KEY_DEPLOY_LOCAL \
+  --admin-token <token> \
   --output reports/metrics_report.json
 ```
 
-*(You can also set `AEGIS_AGENT_KEY` and `AEGIS_OTHER_AGENT_KEY` instead of passing CLI flags.)*
+*(You can also set `AEGIS_AGENT_KEY`, `AEGIS_OTHER_AGENT_KEY`, and `AEGIS_ADMIN_TOKEN` instead of passing CLI flags.)*
 
 > **Important caveat on scenario results:** The scripted scenarios in `tests/attacks.json` and `tests/benign.json` are written directly from the guard's own rules (`R0`–`R5`, payload validation, and auth rules) rather than by independent red-teaming. Passing results demonstrate rule conformance on the bundled test suite — they are only claimed when verified by an actual run against the running backend, and they do not represent real-world adversarial immunity.
 
@@ -435,9 +441,9 @@ Formerly branded as NIGHTFALL, these are a separate, deterministic, **synthetic-
 
 Full core contract and response examples: [API_CONTRACT.md](API_CONTRACT.md).
 
-- **Read / Dashboard:** `GET /graph`, `GET /graph/source`, `GET /graph/reach/{node_id}`, `GET /graph/paths/to/{node_id}?limit=10`, `GET /overview`, `GET /remediation`, `GET /guard`, `GET /audit`, `GET /demo/webhook_inbox`, `GET /demo/replies`, `GET /eval/nightfall`
-- **Simulation & Admin *(local-only, `Origin`-checked on POST)*:** `POST /simulate/compromise/{node_id}`, `POST /graph/validate`, `POST /graph/import`, `POST /graph/sample`, `POST /revocations/apply`, `POST /reset`, `POST /guard`, `POST /demo/run/{scenario}` *(HTTP `409` on custom/uploaded graphs)*, `POST /demo/drill/{agent_id}`, `POST /demo/drill/all` (`?max_agents=50`)
-- **Organisation Studio (`/studio`, `Origin`-checked on POST):**
+- **Public Read / Simulation *(loopback)*:** `GET /graph`, `GET /graph/source`, `GET /graph/reach/{node_id}`, `GET /graph/paths/to/{node_id}?limit=10`, `GET /overview`, `GET /remediation`, `GET /guard`, `GET /eval/nightfall`, `POST /simulate/compromise/{node_id}`, `POST /graph/validate` *(`Origin`-checked)*
+- **Protected Admin, Demo & Audit *(`X-Admin-Token` + `Origin` check)*:** `GET /audit`, `GET /demo/webhook_inbox`, `GET /demo/replies`, `POST /graph/import`, `POST /graph/sample`, `POST /revocations/apply`, `POST /reset`, `POST /guard`, `POST /demo/run/{scenario}` *(HTTP `409` on custom/uploaded graphs)*, `POST /demo/drill/{agent_id}`, `POST /demo/drill/all` (`?max_agents=50`)
+- **Organisation Studio (`/studio`, `X-Admin-Token` + `Origin` check on every route):**
   - Read: `GET /studio/organisations`, `GET /studio/organisations/{org_id}`, `GET /studio/organisations/{org_id}/versions/{version_id}`, `GET /studio/organisations/{org_id}/versions/{version_id}/analysis`, `GET /studio/scenarios`, `GET /studio/runs`, `GET /studio/comparisons`, `GET /studio/audit`
   - Write: `POST /studio/organisations`, `POST /studio/organisations/{org_id}/metadata`, `POST /studio/organisations/{org_id}/delete`, `POST /studio/validate`, `POST /studio/organisations/{org_id}/versions`, `POST /studio/organisations/{org_id}/activate/{version_id}`, `POST /studio/organisations/{org_id}/versions/{version_id}/remediation/preview`, `POST /studio/organisations/{org_id}/versions/{version_id}/remediation/apply`, `POST /studio/simulations/baseline`, `POST /studio/simulations/protected`, `POST /studio/simulations/compare`, `POST /studio/demo/reset`
 - **Agent-only *(`X-Agent-Key` required — never called by browser)*:** `POST /sessions`, `POST /proxy/execute`
@@ -461,7 +467,8 @@ Read-only endpoint (run under the shared `threading.RLock()`) returning the full
 
 - Only calls through `POST /proxy/execute` are guarded.
 - Tools and Organisation Studio resources (`demo_sandbox/nexora_org.json`, `backend/mock_resources.py`) are synthetic in-memory mocks: no real files, environments, OAuth or network.
-- Admin, demo, and `/studio/*` write routes have no login yet; they rely on loopback binding and an `Origin` check. Any local program can switch the guard off or modify Studio state.
+- Admin, demo, audit (`GET /audit`), and all `/studio/*` routes require `X-Admin-Token` (compared in constant time via `secrets.compare_digest`) plus loopback binding and an `Origin` check. A random token is generated at startup unless `AEGIS_ADMIN_TOKEN` is set (empty values fail closed). **The agent must run as a separate user or container, or it may read the token** from logs or environment variables.
+- Public read-only endpoints (`GET /graph`, `GET /overview`, `GET /guard`, `GET /remediation`, etc.) and `POST /graph/validate` remain accessible without `X-Admin-Token` on loopback.
 - A clean session can post to any URL. R4 applies to tainted sessions only.
 - A tainted session can send repository content to the ticket author, because repository files are not marked secret.
 - A new session needs a fresh agent context, or taint does not carry over.

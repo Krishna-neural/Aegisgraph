@@ -210,7 +210,7 @@ export function SettingsView({
         </div>
         <ul className="list-disc space-y-1 pl-5 text-[#FCD34D]/95">
           <li>Only calls that pass through <span className="font-mono text-[#FAFAFA]">POST /proxy/execute</span> are guarded.</li>
-          <li>Admin routes (<span className="font-mono text-[#FAFAFA]">/guard</span>, <span className="font-mono text-[#FAFAFA]">/revocations/apply</span>, <span className="font-mono text-[#FAFAFA]">/reset</span>, <span className="font-mono text-[#FAFAFA]">/demo/run</span>) have no login and are local-only (<span className="font-mono text-[#FAFAFA]">127.0.0.1</span>, <span className="font-mono text-[#FAFAFA]">Origin</span> checked).</li>
+          <li>Admin, demo, audit, and <span className="font-mono text-[#FAFAFA]">/studio/*</span> routes require the startup <span className="font-mono text-[#FAFAFA]">X-Admin-Token</span> (from the backend terminal dashboard link) and are local-only (<span className="font-mono text-[#FAFAFA]">127.0.0.1</span>, <span className="font-mono text-[#FAFAFA]">Origin</span> checked).</li>
           <li>Browser never holds an agent key and never calls <span className="font-mono text-[#FAFAFA]">/sessions</span> or <span className="font-mono text-[#FAFAFA]">/proxy/execute</span>.</li>
           <li>Frontend URL must be <span className="font-mono text-[#FAFAFA]">http://localhost:5173</span> to match backend CORS/Origin allowlists.</li>
         </ul>

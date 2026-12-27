@@ -10,7 +10,10 @@ from backend.main import create_app
 
 
 def _client(tmp_path: Path) -> TestClient:
-    return TestClient(create_app(db_path=tmp_path / "reach.db"))
+    app = create_app(db_path=tmp_path / "reach.db")
+    client = TestClient(app)
+    client.headers["X-Admin-Token"] = app.state.admin_token
+    return client
 
 
 def _assert_contract_invariants(body: dict) -> None:

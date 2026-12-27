@@ -17,7 +17,10 @@ SMALL = {
 
 
 def make(tmp_path: Path) -> TestClient:
-    return TestClient(create_app(db_path=str(tmp_path / "t.db")))
+    app = create_app(db_path=str(tmp_path / "t.db"))
+    client = TestClient(app)
+    client.headers["X-Admin-Token"] = app.state.admin_token
+    return client
 
 
 def one_call(c: TestClient) -> None:

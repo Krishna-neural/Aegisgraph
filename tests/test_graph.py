@@ -441,6 +441,7 @@ def test_apply_revocations_blocks_proxy_with_r1_then_reset_restores(
 ) -> None:
     app = create_app(db_path=tmp_path / "shared_audit.db", guard_on=True)
     with TestClient(app) as client:
+        client.headers["X-Admin-Token"] = app.state.admin_token
         session_id = client.post("/sessions", headers=DEMO_HEADERS).json()["session_id"]
 
         # Shared graph engine: apply revocation directly via Python API.

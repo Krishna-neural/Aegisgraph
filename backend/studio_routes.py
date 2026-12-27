@@ -82,10 +82,15 @@ class RunSimulationRequest(BaseModel):
 def build_studio_router(
     *,
     verify_local_origin: Callable[..., None],
+    require_admin: Callable[..., None],
     execute_proxy_fn: Callable[..., tuple[int, dict[str, Any]]],
 ) -> APIRouter:
     """Create the /studio API router wired to the shared app lock and proxy."""
-    router = APIRouter(prefix="/studio", tags=["studio"])
+    router = APIRouter(
+        prefix="/studio",
+        tags=["studio"],
+        dependencies=[Depends(verify_local_origin), Depends(require_admin)],
+    )
 
     @router.get("/organisations")
     def list_organisations(request: Request) -> list[dict[str, Any]]:

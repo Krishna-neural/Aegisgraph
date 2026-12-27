@@ -41,6 +41,9 @@ import type {
 } from "./types/api";
 
 function errorMessage(err: unknown): string {
+  if (err instanceof ApiError && err.status === 401) {
+    return "HTTP 401: Missing or invalid admin token. Open the dashboard URL printed in the backend terminal.";
+  }
   if (err instanceof ApiError) return `HTTP ${err.status}: ${err.detail}`;
   if (err instanceof Error) return err.message;
   return "Request failed";

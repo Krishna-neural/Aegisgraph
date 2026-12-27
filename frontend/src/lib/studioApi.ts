@@ -1,4 +1,4 @@
-import { API_BASE } from "./api";
+import { API_BASE, getAdminHeaders } from "./api";
 import type {
   DepartmentMeta,
   GraphResponse,
@@ -19,6 +19,7 @@ async function studioRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: {
+      ...getAdminHeaders(),
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
       ...(init?.headers ?? {}),
     },

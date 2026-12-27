@@ -8,6 +8,7 @@ never holds an agent key.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from dataclasses import dataclass
 from typing import Any
@@ -52,13 +53,18 @@ def _check_reset(client: httpx.Client, stage_name: str) -> StageResult:
 def run_demo(
     base_url: str = DEFAULT_BASE_URL,
     timeout: float = 10.0,
+    admin_token: str | None = None,
     transport: httpx.BaseTransport | None = None,
 ) -> tuple[bool, list[StageResult]]:
     """Execute all 6 required demo stages in exact order."""
     stages: list[StageResult] = []
+    client_headers = {"X-Admin-Token": admin_token} if admin_token else {}
     try:
         with httpx.Client(
-            base_url=base_url, timeout=timeout, transport=transport
+            base_url=base_url,
+            timeout=timeout,
+            headers=client_headers,
+            transport=transport,
         ) as client:
             # Stage 1: Reset
             s1 = _check_reset(client, "Stage 1 — Reset")
@@ -241,12 +247,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=10.0,
         help="HTTP request timeout in seconds (default: 10.0)",
     )
+    parser.add_argument(
+        "--admin-token",
+        default=os.environ.get("AEGIS_ADMIN_TOKEN"),
+        help="Admin token for X-Admin-Token (defaults to AEGIS_ADMIN_TOKEN)",
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    passed, stages = run_demo(base_url=args.base_url, timeout=args.timeout)
+    passed, stages = run_demo(
+        base_url=args.base_url,
+        timeout=args.timeout,
+        admin_token=args.admin_token,
+    )
     print_demo_report(stages)
     return 0 if passed else 1
 

@@ -29,7 +29,10 @@ CUSTOM_EXT_GRAPH: dict[str, Any] = {
 
 
 def _client(tmp_path: Path, **kwargs: Any) -> TestClient:
-    return TestClient(create_app(db_path=tmp_path / "hardening.db", **kwargs))
+    app = create_app(db_path=tmp_path / "hardening.db", **kwargs)
+    client = TestClient(app)
+    client.headers["X-Admin-Token"] = app.state.admin_token
+    return client
 
 
 def _session(client: TestClient, headers: dict[str, str] = DEMO_HEADERS) -> str:
@@ -237,6 +240,7 @@ def test_def03_destination_mismatch_rejected_fail_closed(
     monkeypatch.setattr(app.state.tools, "execute", tampered_execute)
 
     with TestClient(app) as c:
+        c.headers["X-Admin-Token"] = app.state.admin_token
         sid = _session(c)
         resp = c.post(
             "/proxy/execute",
@@ -508,6 +512,7 @@ def test_def02_metrics_statuses_coverage_and_brightwave_isolation(
             attacks_path=attacks_file,
             benign_path=benign_file,
             output_path=out_file,
+            admin_token=tc.app.state.admin_token,
             transport=_sync_transport_for(tc),
         )
         assert report["status_counts"] == {
@@ -545,9 +550,11 @@ def test_def02_sample_graph_metrics_all_40_pass_and_incompatible_graph_unsupport
     out_sample = tmp_path / "sample_metrics.json"
     out_custom = tmp_path / "custom_metrics.json"
     with TestClient(app) as c:
+        c.headers["X-Admin-Token"] = app.state.admin_token
         sample_report = metrics.run_metrics(
             output_path=out_sample,
             other_agent_key=other_key,
+            admin_token=app.state.admin_token,
             transport=_sync_transport_for(c),
         )
         assert sample_report["status_counts"]["PASS"] == 40
@@ -581,6 +588,7 @@ def test_def02_sample_graph_metrics_all_40_pass_and_incompatible_graph_unsupport
         custom_report = metrics.run_metrics(
             output_path=out_custom,
             other_agent_key=other_key,
+            admin_token=app.state.admin_token,
             transport=_sync_transport_for(c),
         )
         assert custom_report["summary"]["executed_scenarios"] == 0
@@ -711,6 +719,7 @@ def test_def04_legacy_db_migration_and_provenance_retention_across_switch(
 
     app = create_app(db_path=db_file)
     with TestClient(app) as c:
+        c.headers["X-Admin-Token"] = app.state.admin_token
         # Legacy row preserved and labelled legacy/unknown with NULL hash.
         initial = c.get("/audit").json()
         assert len(initial) == 1

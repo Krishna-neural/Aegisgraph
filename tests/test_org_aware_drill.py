@@ -25,7 +25,10 @@ SAMPLE_IDS = {
 
 
 def _client(tmp_path: Path) -> TestClient:
-    return TestClient(create_app(db_path=tmp_path / "drill.db"))
+    app = create_app(db_path=tmp_path / "drill.db")
+    client = TestClient(app)
+    client.headers["X-Admin-Token"] = app.state.admin_token
+    return client
 
 
 def _drill_by_name(body: dict) -> dict[str, dict]:
