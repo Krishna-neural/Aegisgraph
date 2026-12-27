@@ -940,3 +940,35 @@ def test_import_graph_source_and_restore_sample(tmp_path: Path) -> None:
             "mode": "default",
             "label": "sample_org.json",
         }
+
+
+def test_demo_run_clears_inbox_and_replies_without_clearing_audit_log(
+    tmp_path: Path,
+) -> None:
+    """Guard OFF then Guard ON demo runs must start with empty inbox/replies while keeping audit."""
+    client, _ = _make_app_client(tmp_path)
+    with client:
+        # Normal task creates 1 reply and audit entries.
+        norm = client.post("/demo/run/normal")
+        assert norm.status_code == 200
+        assert len(client.get("/demo/replies").json()) == 1
+        audit_after_normal = len(client.get("/audit").json())
+        assert audit_after_normal == 2
+
+        # Guard OFF attack clears prior replies, leaks 1 payload into inbox, keeps audit.
+        assert client.post("/guard", json={"on": False}).status_code == 200
+        off_data = client.post("/demo/run/attack").json()
+        assert off_data["guard_on"] is False
+        assert len(off_data["webhook_inbox"]) == 1
+        assert client.get("/demo/replies").json() == []
+        audit_after_off = len(client.get("/audit").json())
+        assert audit_after_off == audit_after_normal + 3
+
+        # Guard ON attack (without /reset) starts with empty inbox/replies -> 0 messages, audit intact.
+        assert client.post("/guard", json={"on": True}).status_code == 200
+        on_data = client.post("/demo/run/attack").json()
+        assert on_data["guard_on"] is True
+        assert on_data["webhook_inbox"] == []
+        assert client.get("/demo/webhook_inbox").json() == []
+        assert client.get("/demo/replies").json() == []
+        assert len(client.get("/audit").json()) == audit_after_off + 3
