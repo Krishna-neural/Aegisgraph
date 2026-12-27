@@ -142,9 +142,11 @@ export function LayoutShell({
               className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                 connectionState === "connected"
                   ? "bg-[#22C55E]"
-                  : connectionState === "connecting"
-                    ? "bg-[#9E9EA9]"
-                    : "bg-[#EF4444]"
+                  : connectionState === "unauthorized"
+                    ? "bg-[#F59E0B]"
+                    : connectionState === "connecting"
+                      ? "bg-[#9E9EA9]"
+                      : "bg-[#EF4444]"
               }`}
               aria-hidden="true"
             />
@@ -194,6 +196,12 @@ export function LayoutShell({
                   <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E]" aria-hidden="true" />
                   <span className="hidden sm:inline">Connected</span>
                   <span className="sm:hidden">Live</span>
+                </>
+              ) : connectionState === "unauthorized" ? (
+                <>
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B]" aria-hidden="true" />
+                  <span className="hidden text-[#FCD34D] sm:inline">No access code</span>
+                  <span className="text-[#FCD34D] sm:hidden">No code</span>
                 </>
               ) : (
                 <>

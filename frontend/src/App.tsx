@@ -18,9 +18,11 @@ import { RevocationAnalysisView } from "./components/RevocationAnalysisView";
 import { RevokePanel } from "./components/RevokePanel";
 import { SecurityReportsView } from "./components/SecurityReportsView";
 import { SimulationLabView } from "./components/SimulationLabView";
-import { API_BASE, ApiError, api } from "./lib/api";
+import { API_BASE, ApiError, api, captureAdminTokenFromHash } from "./lib/api";
 
 const API_HOST = API_BASE.replace(/^https?:\/\//, "");
+const NO_ACCESS_CODE_MSG =
+  "AegisGraph is running, but this tab has no access code. Open the link shown in the terminal where you ran python start.py.";
 import type {
   AuditEntry,
   ConnectionState,
@@ -40,7 +42,7 @@ import type {
 
 function errorMessage(err: unknown): string {
   if (err instanceof ApiError && err.status === 401) {
-    return "HTTP 401: Missing or invalid admin token. Open the dashboard URL printed in the backend terminal.";
+    return NO_ACCESS_CODE_MSG;
   }
   if (err instanceof ApiError) return `HTTP ${err.status}: ${err.detail}`;
   if (err instanceof Error) return err.message;
@@ -170,7 +172,9 @@ export default function App() {
       setLastAttackOff(null);
       setLastAttackOn(null);
       setSelectedAuditEntry(null);
-      setConnectionState("disconnected");
+      setConnectionState(
+        err instanceof ApiError && err.status === 401 ? "unauthorized" : "disconnected",
+      );
       setConnectionError(errorMessage(err));
     } finally {
       if (seq === loadSeqRef.current) {
@@ -181,6 +185,16 @@ export default function App() {
 
   useEffect(() => {
     void loadAll();
+  }, [loadAll]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      if (captureAdminTokenFromHash()) {
+        void loadAll();
+      }
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
   }, [loadAll]);
 
   const handleClearSelection = useCallback(() => {
@@ -811,12 +825,16 @@ export default function App() {
                   <h2 className="text-[18px] font-semibold text-[#F4F4F5]">
                     {connectionState === "connecting"
                       ? "Loading live permission map…"
-                      : "Backend disconnected"}
+                      : connectionState === "unauthorized"
+                        ? "No access code"
+                        : "Backend disconnected"}
                   </h2>
                   <p className="text-[13px] leading-5 text-[#9E9EA9]">
                     {connectionState === "connecting"
                       ? "Waiting for responses from the local server."
-                      : `Start Uvicorn on ${API_HOST} and retry to view the live permission map.`}
+                      : connectionState === "unauthorized"
+                        ? NO_ACCESS_CODE_MSG
+                        : `Start Uvicorn on ${API_HOST} and retry to view the live permission map.`}
                   </p>
                 </div>
                 {connectionState !== "connecting" && (

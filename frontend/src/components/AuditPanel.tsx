@@ -197,7 +197,7 @@ export function AuditPanel({
             <div className="min-h-0 flex-1 overflow-auto">
               {simEvents.length === 0 ? (
                 <div className="flex h-full items-center justify-center p-10 text-[13px] text-[#9E9EA9]">
-                  No simulation or remediation evidence recorded yet. Run Baseline, Protected, or Compare in Simulation Lab.
+                  No simulation or fix evidence recorded yet. Run Baseline, Protected, or Compare in Test Lab.
                 </div>
               ) : (
                 <table className="w-full border-collapse text-left text-[11px]">
@@ -394,7 +394,9 @@ export function AuditPanel({
             <div className="flex flex-1 items-center justify-center p-10 text-[13px] text-[#9E9EA9]">
               {connectionState === "connecting"
                 ? "Loading audit logs…"
-                : "Backend disconnected. Audit logs are not available."}
+                : connectionState === "unauthorized"
+                  ? "AegisGraph is running, but this tab has no access code. Open the link shown in the terminal where you ran python start.py."
+                  : "Backend disconnected. Audit logs are not available."}
             </div>
           ) : entries.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
@@ -406,7 +408,7 @@ export function AuditPanel({
                   No audit entries yet
                 </div>
                 <p className="mt-1 max-w-sm text-[13px] text-[#9E9EA9]">
-                  Run a demo in Attack Simulator to generate proxied tool calls.
+                  Run a demo in Test Lab to generate proxied tool calls.
                 </p>
               </div>
               <button
@@ -415,7 +417,7 @@ export function AuditPanel({
                 className="inline-flex items-center gap-2 rounded-lg bg-[#E2B96F] px-4 py-2 text-[13px] font-medium text-[#140F05] hover:opacity-90"
               >
                 <FlaskConical className="h-4 w-4" />
-                Open Attack Simulator
+                Open Test Lab
               </button>
             </div>
           ) : filtered.length === 0 ? (

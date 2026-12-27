@@ -129,7 +129,7 @@ export function DemoLabView({
           ? {
               tone: "emerald" as const,
               title: "Attack stopped before secret access",
-              detail: "Runtime Guard blocked the chain; webhook inbox remained empty.",
+              detail: "Guard blocked the chain; webhook inbox remained empty.",
             }
           : {
               tone: "slate" as const,
@@ -266,11 +266,18 @@ export function DemoLabView({
       </header>
 
       {!connected && (
-        <div className="flex items-center gap-2.5 rounded-lg bg-[#EF4444]/[0.08] px-4 py-3 text-[13px] text-[#FCA5A5] ring-1 ring-inset ring-[#EF4444]/25">
+        <div className="flex items-center gap-2.5 rounded-lg bg-[#F59E0B]/[0.08] px-4 py-3 text-[13px] text-[#FCD34D] ring-1 ring-inset ring-[#F59E0B]/30">
           <AlertTriangle className="h-4 w-4 shrink-0" />
-          Backend disconnected. Start Uvicorn on{" "}
-          <span className="font-mono text-[#FAFAFA]">{API_HOST}</span> and click
-          Refresh.
+          {connectionState === "unauthorized" ? (
+            <span>
+              AegisGraph is running, but this tab has no access code. Open the link shown in the terminal where you ran python start.py.
+            </span>
+          ) : (
+            <span>
+              Backend disconnected. Start Uvicorn on{" "}
+              <span className="font-mono text-[#FAFAFA]">{API_HOST}</span> and click Refresh.
+            </span>
+          )}
         </div>
       )}
 

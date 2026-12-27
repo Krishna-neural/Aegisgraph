@@ -29,13 +29,14 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 /**
  * Capture #admin_token=... from the URL fragment into sessionStorage and strip
  * it from the address bar so it never stays in browser history or the bundle.
+ * Returns true when an admin_token fragment was present.
  */
-function captureAdminTokenFromHash(): void {
-  if (typeof window === "undefined") return;
+export function captureAdminTokenFromHash(): boolean {
+  if (typeof window === "undefined") return false;
   const hash = window.location.hash;
-  if (!hash || hash.length < 2) return;
+  if (!hash || hash.length < 2) return false;
   const params = new URLSearchParams(hash.slice(1));
-  if (!params.has("admin_token")) return;
+  if (!params.has("admin_token")) return false;
   const token = (params.get("admin_token") ?? "").trim();
   if (token) {
     try {
@@ -51,6 +52,7 @@ function captureAdminTokenFromHash(): void {
     window.location.search +
     (remaining ? `#${remaining}` : "");
   window.history.replaceState(null, "", nextUrl);
+  return true;
 }
 
 captureAdminTokenFromHash();

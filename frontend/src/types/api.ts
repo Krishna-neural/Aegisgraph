@@ -364,7 +364,7 @@ export interface ScenarioDef {
   expected_reply_count?: number;
 }
 
-export type ConnectionState = "connecting" | "connected" | "disconnected";
+export type ConnectionState = "connecting" | "connected" | "unauthorized" | "disconnected";
 
 export type NavTab =
   | "overview"
