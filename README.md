@@ -16,10 +16,10 @@ Imagine a support assistant that reads customer messages. One message hides an i
 
 **2. It suggests what to remove.** It finds the fewest connections to cut so those secrets can no longer be reached. Check each suggestion, because a cut can also remove access that someone needs.
 
-**3. It guards each action.** Before the assistant uses a tool, AegisGraph checks fixed rules. No AI makes this decision. For example:
+**3. It guards each action.** Before the assistant uses a simulated tool, AegisGraph checks fixed rules. No AI makes this decision. For example:
 
 - After reading a message from outside, the assistant cannot open a critical secret.
-- After opening a secret, it cannot send anything out.
+- After opening a secret, the assistant cannot send anything out.
 
 Every decision is written to a log.
 
@@ -33,39 +33,19 @@ Every decision is written to a log.
 
 You need [Python](https://www.python.org/) 3.11 or newer and [Node.js](https://nodejs.org/) 20 or newer.
 
-Get the code and open its folder:
+Get the code, open its folder, and run one command:
 
 ```bash
 git clone https://github.com/Krishna-neural/Aegisgraph.git
 cd Aegisgraph
+python start.py
 ```
 
-**Terminal 1, the engine (macOS or Linux):**
+On macOS or Linux, use `python3 start.py` if `python` is not available.
 
-```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
-```
+This sets up what is missing, starts both servers, and prints a dashboard link at the bottom. Open that link in your browser. Press `Ctrl+C` to stop both servers.
 
-**Terminal 1, the engine (Windows PowerShell):**
-
-```powershell
-python -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
-.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
-```
-
-**Terminal 2, the screen:**
-
-```bash
-npm --prefix frontend install
-npm --prefix frontend run dev
-```
-
-Then open the dashboard link printed in Terminal 1. It starts with `http://localhost:5173` and carries a one-time code so only your browser can change settings or read the logs.
-
-Every time you restart the engine, it prints a new link.
+Every time you restart it, it prints a new link with a fresh access code.
 
 ## A two-minute tour
 
@@ -88,7 +68,7 @@ The overview also shows high-importance secrets separately from critical ones.
 - It can block genuine work, such as looking up a database after reading a customer message.
 - It can miss leaks. For example, it may not recognise a disguised secret sent from a new session.
 - Changes to the map, and companies you build in Organisation Studio, are lost when the program restarts. Only the event logs are kept on disk.
-- The built-in test cases were written to match the rules, so passing them does not prove it stops unknown attacks.
+- The built-in test cases are scripted cases written to match the rules, so passing them does not prove it stops unknown attacks.
 
 ## For developers
 

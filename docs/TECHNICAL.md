@@ -141,6 +141,7 @@ R2 applies to critical secrets only; R3 applies to any secret. Reading the mediu
 │   └── nightfall_metrics.json   # Generated extended regression metrics output
 ├── requirements.txt
 ├── run_demo.py                  # 6-stage demo automation script
+├── start.py                     # Cross-platform one-command launcher (stdlib-only)
 └── tests/
     ├── attacks.json             # 20 expected-blocked scenarios (ATK-01..ATK-20)
     ├── benign.json              # 20 expected-allowed scenarios (BEN-01..BEN-20)
@@ -155,12 +156,23 @@ R2 applies to critical secrets only; R3 applies to any secret. Reading the mediu
     ├── test_node_reach.py
     ├── test_org_aware_drill.py
     ├── test_scripts.py
+    ├── test_start.py
     └── test_studio.py
 ```
 
 ---
 
-## Setup
+## Quick Start (One Command)
+
+```bash
+python start.py     # or python3 start.py on macOS / Linux
+```
+
+`start.py` uses only the Python standard library, checks Python 3.11+, Node.js 20+, and ports `8000` / `5173` (without killing other processes), creates `.venv` and installs missing Python/npm packages, starts both servers, prints the `http://localhost:5173/#admin_token=<token>` link after startup output settles, and stops both process trees cleanly on `Ctrl+C`.
+
+---
+
+## Setup (Manual)
 
 ### Backend (Python 3.11+)
 
@@ -188,7 +200,7 @@ npm --prefix frontend install
 
 ---
 
-## Running Locally
+## Running Locally (Manual Two-Terminal Mode)
 
 ### 1. Start the Backend (`127.0.0.1:8000`)
 
