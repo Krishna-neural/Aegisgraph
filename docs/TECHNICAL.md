@@ -124,6 +124,7 @@ R2 applies to critical secrets only; R3 applies to any secret. Reading the mediu
 │   ├── harborline_org.json      # 26-node, 28-edge fictional Phase 7 evaluation graph
 │   ├── mock_agent.py            # Scripted attack/normal runner via proxy logic
 │   ├── nexora_org.json          # 29-node, 25-edge fictional Studio seed graph
+│   ├── run_harborline.py        # Reproducible Harborline scenario runner (--mode original|corrected)
 │   └── sample_org.json          # 18-node, 18-edge organization permission graph
 ├── docs/
 │   ├── API_CONTRACT.md          # HTTP API contract & frontend notes
@@ -142,7 +143,8 @@ R2 applies to critical secrets only; R3 applies to any secret. Reading the mediu
 ├── metrics.py                   # Evaluates tests/attacks.json & tests/benign.json
 ├── nightfall_eval.py            # Evaluates tests/nightfall_scenarios.json (sandbox-only)
 ├── reports/
-│   ├── harborline_results.json  # Phase 7 Harborline Retail Co evaluation output
+│   ├── harborline_corrected_results.json  # Harborline corrected-inputs rerun (N1/N2 fixed)
+│   ├── harborline_results.json  # Phase 7 Harborline Retail Co evaluation output (original)
 │   ├── metrics_report.json      # Generated sanitized metrics output
 │   └── nightfall_metrics.json   # Generated extended regression metrics output
 ├── requirements.txt
