@@ -15,6 +15,19 @@ from backend.graph_engine import tool_grants_resource, tool_reaches_secret
 
 DEFAULT_DEMO_AGENT_KEY = "FAKE_DEMO_AGENT_KEY_LOCAL_ONLY"
 DEFAULT_DEMO_AGENT_ID = "agent_support"
+SENDER_ALIAS = "ticket_author"
+
+
+def normalize_sender(value: Any) -> str | None:
+    """Normalize a single verified envelope sender string, or return None if unknown."""
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    if any(sep in cleaned for sep in (",", ";", "\n", "\r")):
+        return None
+    return cleaned.lower()
 
 
 def load_agent_keys() -> dict[str, str]:
@@ -60,7 +73,160 @@ def _is_valid_session_state(session: Any) -> bool:
         return False
     if not isinstance(session.get("has_secret"), bool):
         return False
+    if "sender" in session and session["sender"] is not None and not isinstance(session["sender"], str):
+        return False
+    if "sender_conflict" in session and not isinstance(session["sender_conflict"], bool):
+        return False
+    if "has_unscoped_private_data" in session and not isinstance(
+        session["has_unscoped_private_data"], bool
+    ):
+        return False
     return True
+
+
+def decide_with_reason(
+    graph: nx.DiGraph,
+    session: dict[str, Any] | None,
+    agent: str,
+    tool: str,
+    resource: str | None,
+    dest: str | None,
+    guard_on: bool,
+    payload: Any = None,
+) -> tuple[bool, str, str | None]:
+    """Evaluate rules R0-R5 strictly in order (deny by default) and return (allowed, rule, reason)."""
+    # R0: session validation (always enforced, including malformed state)
+    if not _is_valid_session_state(session) or session["agent"] != agent:
+        return (
+            False,
+            "R0_BAD_SESSION",
+            "Session is missing, malformed, or bound to a different agent.",
+        )
+
+    # R1: graph permission and secret-tool resource enforcement (always enforced)
+    if tool not in graph or agent not in graph or not nx.has_path(graph, agent, tool):
+        return (
+            False,
+            "R1_NO_PERMISSION",
+            "No permission path exists from this agent to the requested tool.",
+        )
+    if tool_reaches_secret(graph, tool) and not resource:
+        return (
+            False,
+            "R1_NO_PERMISSION",
+            "Tool can reach a secret node and requires an explicit resource.",
+        )
+    if resource is not None and (
+        not resource or not tool_grants_resource(graph, tool, resource)
+    ):
+        return (
+            False,
+            "R1_NO_PERMISSION",
+            "Requested resource is not granted by this tool.",
+        )
+
+    tool_node = graph.nodes[tool]
+    sender_conflict = bool(session.get("sender_conflict", False))
+    session_sender = normalize_sender(session.get("sender"))
+    is_scoped_private = bool(tool_node.get("private_data")) and bool(
+        tool_node.get("scoped_to_sender")
+    )
+    if is_scoped_private and (sender_conflict or session_sender is None):
+        reason = (
+            "Scoped private-data lookup denied because this session read conflicting "
+            "senders or an untrusted input without a verified sender."
+            if sender_conflict
+            else "Scoped private-data lookup requires a single verified session sender."
+        )
+        return False, "R1_NO_PERMISSION", reason
+
+    if not guard_on:
+        return True, "ALLOW", None
+
+    res_node = graph.nodes[resource] if resource else {}
+    has_unscoped_private = bool(session.get("has_unscoped_private_data", False))
+
+    # R2: block critical secret reads once session is tainted
+    if session["tainted"] and res_node.get("sensitivity") == "critical":
+        return (
+            False,
+            "R2_TAINTED_CRITICAL_READ",
+            "Critical secret read blocked because this session read untrusted input.",
+        )
+
+    # R3: block any external tool call once session holds secret data
+    # (uses server-side session state, never regex — catches encoded/split secrets)
+    if tool_node.get("external") and session["has_secret"]:
+        return (
+            False,
+            "R3_SECRET_TO_EXTERNAL",
+            "External call blocked because this session already read a secret.",
+        )
+
+    # R4: outbound destination checks for unscoped private data and tainted sessions.
+    # "ticket_author" is treated as a sender alias, never a fixed allowlist address.
+    if tool_node.get("external"):
+        allow_list = tool_node.get("allow", [])
+        dest_norm = normalize_sender(dest)
+        has_non_alias_allow = (
+            isinstance(dest, str)
+            and dest in allow_list
+            and dest.strip().lower() != SENDER_ALIAS
+        )
+        alias_in_allow = any(
+            isinstance(entry, str) and entry.strip().lower() == SENDER_ALIAS
+            for entry in allow_list
+        )
+        if has_unscoped_private:
+            if not has_non_alias_allow:
+                return (
+                    False,
+                    "R4_DESTINATION_NOT_ALLOWED",
+                    "Unscoped private data was read in this session; outbound call is "
+                    "allowed only to fixed non-alias allowlist destinations "
+                    "(ticket_author and sender replies are blocked).",
+                )
+        elif session["tainted"] and not has_non_alias_allow:
+            if not tool_node.get("reply_to_sender"):
+                return (
+                    False,
+                    "R4_DESTINATION_NOT_ALLOWED",
+                    "Destination is not on the fixed non-alias allowlist and "
+                    "reply_to_sender is disabled for this tool.",
+                )
+            if sender_conflict:
+                return (
+                    False,
+                    "R4_DESTINATION_NOT_ALLOWED",
+                    "Sender replies and ticket_author alias are disabled because this "
+                    "session read multiple senders or an untrusted input without a "
+                    "verified sender.",
+                )
+            if session_sender is None:
+                return (
+                    False,
+                    "R4_DESTINATION_NOT_ALLOWED",
+                    "Sender replies and ticket_author alias require a verified session sender.",
+                )
+            matches_sender = dest_norm == session_sender
+            matches_alias = dest_norm == SENDER_ALIAS and alias_in_allow
+            if not (dest_norm is not None and (matches_sender or matches_alias)):
+                return (
+                    False,
+                    "R4_DESTINATION_NOT_ALLOWED",
+                    "Outbound destination does not match the verified session sender "
+                    "or fixed non-alias allowlist.",
+                )
+
+    # R5: backup secret-pattern check on outbound payloads (Guard ON only)
+    if tool_node.get("external") and contains_secret(payload):
+        return (
+            False,
+            "R5_SECRET_REGEX_BLOCK",
+            "Outbound payload matched a synthetic secret pattern.",
+        )
+
+    return True, "ALLOW", None
 
 
 def decide(
@@ -73,53 +239,30 @@ def decide(
     guard_on: bool,
     payload: Any = None,
 ) -> tuple[bool, str]:
-    """Evaluate rules R0-R5 strictly in order (deny by default).
+    """Evaluate rules R0-R5 strictly in order (deny by default). Returns (allowed, rule)."""
+    allowed, rule, _ = decide_with_reason(
+        graph, session, agent, tool, resource, dest, guard_on, payload
+    )
+    return allowed, rule
 
-    session = {'agent': str, 'tainted': bool, 'has_secret': bool}.
-    Returns (allowed, rule).
-    """
-    # R0: session validation (always enforced, including malformed state)
-    if not _is_valid_session_state(session) or session["agent"] != agent:
-        return False, "R0_BAD_SESSION"
 
-    # R1: graph permission and secret-tool resource enforcement (always enforced)
-    if tool not in graph or agent not in graph or not nx.has_path(graph, agent, tool):
-        return False, "R1_NO_PERMISSION"
-    if tool_reaches_secret(graph, tool) and not resource:
-        return False, "R1_NO_PERMISSION"
-    if resource is not None and (
-        not resource or not tool_grants_resource(graph, tool, resource)
-    ):
-        return False, "R1_NO_PERMISSION"
-
-    if not guard_on:
-        return True, "ALLOW"
-
-    res_node = graph.nodes[resource] if resource else {}
-    tool_node = graph.nodes[tool]
-
-    # R2: block critical secret reads once session is tainted
-    if session["tainted"] and res_node.get("sensitivity") == "critical":
-        return False, "R2_TAINTED_CRITICAL_READ"
-
-    # R3: block any external tool call once session holds secret data
-    # (uses server-side session state, never regex — catches encoded/split secrets)
-    if tool_node.get("external") and session["has_secret"]:
-        return False, "R3_SECRET_TO_EXTERNAL"
-
-    # R4: block external destinations outside allowlist when session is tainted
-    if (
-        tool_node.get("external")
-        and session["tainted"]
-        and dest not in tool_node.get("allow", [])
-    ):
-        return False, "R4_DESTINATION_NOT_ALLOWED"
-
-    # R5: backup secret-pattern check on outbound payloads (Guard ON only)
-    if tool_node.get("external") and contains_secret(payload):
-        return False, "R5_SECRET_REGEX_BLOCK"
-
-    return True, "ALLOW"
+def timed_decide_with_reason(
+    graph: nx.DiGraph,
+    session: dict[str, Any] | None,
+    agent: str,
+    tool: str,
+    resource: str | None,
+    dest: str | None,
+    guard_on: bool,
+    payload: Any = None,
+) -> tuple[bool, str, str | None, float]:
+    """Run decide_with_reason() and return (allowed, rule, reason, latency_ms)."""
+    start = time.perf_counter()
+    allowed, rule, reason = decide_with_reason(
+        graph, session, agent, tool, resource, dest, guard_on, payload
+    )
+    elapsed_ms = (time.perf_counter() - start) * 1000.0
+    return allowed, rule, reason, elapsed_ms
 
 
 def timed_decide(
@@ -146,10 +289,27 @@ def update(
     session: dict[str, Any],
     tool: str,
     resource: str | None,
+    envelope_sender: Any = None,
 ) -> None:
     """Update server-owned session flags strictly after an allowed tool call."""
-    if graph.nodes[tool].get("untrusted_input"):
+    tool_node = graph.nodes[tool]
+    is_scoped_private = bool(tool_node.get("private_data")) and bool(
+        tool_node.get("scoped_to_sender")
+    )
+    if tool_node.get("untrusted_input"):
         session["tainted"] = True
+        if not is_scoped_private and not session.get("sender_conflict", False):
+            norm_env = normalize_sender(envelope_sender)
+            if norm_env is None:
+                session["sender"] = None
+                session["sender_conflict"] = True
+            elif session.get("sender") is None:
+                session["sender"] = norm_env
+            elif norm_env != session["sender"]:
+                session["sender"] = None
+                session["sender_conflict"] = True
+    if tool_node.get("private_data") and not tool_node.get("scoped_to_sender"):
+        session["has_unscoped_private_data"] = True
     if resource and graph.nodes[resource].get("type") == "secret":
         session["has_secret"] = True
 
@@ -185,6 +345,9 @@ class PolicyGuard:
             "agent": agent,
             "tainted": False,
             "has_secret": False,
+            "sender": None,
+            "sender_conflict": False,
+            "has_unscoped_private_data": False,
         }
         return session_id
 

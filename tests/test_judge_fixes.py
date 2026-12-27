@@ -5,11 +5,11 @@ from backend.main import create_app
 MAP = {
     "nodes": [
         {"id": "bot", "type": "agent"},
-        {"id": "mail", "type": "tool", "untrusted_input": True, "external": False},
-        {"id": "vault", "type": "tool", "untrusted_input": False, "external": False},
+        {"id": "mail", "type": "tool", "untrusted_input": True, "external": False, "private_data": False},
+        {"id": "vault", "type": "tool", "untrusted_input": False, "external": False, "private_data": False},
         {"id": "key", "type": "token"},
         {"id": "pay", "type": "secret", "sensitivity": "critical"},
-        {"id": "post", "type": "tool", "untrusted_input": False, "external": True, "allow": []},
+        {"id": "post", "type": "tool", "untrusted_input": False, "external": True, "private_data": False, "allow": []},
     ],
     "edges": [
         {"source": "bot", "target": "mail"},

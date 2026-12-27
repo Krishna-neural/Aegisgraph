@@ -57,7 +57,8 @@ CREATE TABLE IF NOT EXISTS audit_log (
     masked_payload TEXT NOT NULL,
     graph_label TEXT,
     graph_hash TEXT,
-    event_source TEXT
+    event_source TEXT,
+    reason TEXT
 )
 """
 
@@ -80,8 +81,9 @@ INSERT INTO audit_log (
     masked_payload,
     graph_label,
     graph_hash,
-    event_source
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    event_source,
+    reason
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
 _SELECT_ALL_SQL = """
@@ -100,7 +102,8 @@ SELECT
     masked_payload,
     graph_label,
     graph_hash,
-    event_source
+    event_source,
+    reason
 FROM audit_log
 ORDER BY id DESC
 """
@@ -228,6 +231,8 @@ class AuditLog:
             self._conn.execute("ALTER TABLE audit_log ADD COLUMN graph_hash TEXT")
         if "event_source" not in existing:
             self._conn.execute("ALTER TABLE audit_log ADD COLUMN event_source TEXT")
+        if "reason" not in existing:
+            self._conn.execute("ALTER TABLE audit_log ADD COLUMN reason TEXT")
 
     def record(
         self,
@@ -245,6 +250,7 @@ class AuditLog:
         graph_label: str | None = None,
         graph_hash: str | None = None,
         event_source: str | None = None,
+        reason: str | None = None,
     ) -> int:
         """Persist a single audit entry and return its row ID."""
         timestamp = datetime.now(timezone.utc).isoformat()
@@ -264,6 +270,7 @@ class AuditLog:
             graph_label,
             graph_hash,
             event_source,
+            mask_secrets(reason) if isinstance(reason, str) else None,
         )
         with self._lock:
             cursor = self._conn.execute(_INSERT_SQL, params)
@@ -299,6 +306,7 @@ class AuditLog:
                     if row["event_source"] is not None
                     else "legacy/unknown"
                 ),
+                "reason": row["reason"],
             }
             for row in rows
         ]

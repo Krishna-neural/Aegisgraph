@@ -40,6 +40,7 @@ def _valid_base_graph() -> dict[str, Any]:
                 "type": "tool",
                 "untrusted_input": True,
                 "external": False,
+                "private_data": False,
             },
         ],
         "edges": [{"source": "agent_support", "target": "tool_ticket"}],
@@ -150,7 +151,7 @@ def test_overview_reports_high_secrets_as_separate_count(tmp_path: Path) -> None
     graph_with_high = {
         "nodes": [
             {"id": "agent_a", "type": "agent"},
-            {"id": "tool_read", "type": "tool", "untrusted_input": False, "external": False},
+            {"id": "tool_read", "type": "tool", "untrusted_input": False, "external": False, "private_data": False},
             {"id": "sec_crit", "type": "secret", "sensitivity": "critical"},
             {"id": "sec_high_1", "type": "secret", "sensitivity": "high"},
             {"id": "sec_high_2", "type": "secret", "sensitivity": "high"},
@@ -183,19 +184,25 @@ def test_overview_reports_high_secrets_as_separate_count(tmp_path: Path) -> None
 def test_nexora_approved_tool_flags_and_comparison_unchanged(tmp_path: Path) -> None:
     raw = json.loads(NEXORA_PATH.read_text(encoding="utf-8"))
     expected_flags = {
-        "tool_ticket": (True, False),
-        "tool_customer_record": (True, False),
-        "tool_reply": (False, True),
-        "tool_webhook": (False, True),
-        "tool_mock_db": (False, False),
-        "tool_config_read": (False, False),
-        "tool_legacy_job": (False, False),
+        "tool_ticket": (True, False, False),
+        "tool_customer_record": (True, False, True),
+        "tool_customer_lookup": (False, False, True),
+        "tool_reply": (False, True, False),
+        "tool_webhook": (False, True, False),
+        "tool_mock_db": (False, False, True),
+        "tool_config_read": (False, False, False),
+        "tool_legacy_job": (False, False, False),
     }
     tools = {n["id"]: n for n in raw["nodes"] if n["type"] == "tool"}
     assert set(tools.keys()) == set(expected_flags.keys())
-    for tool_id, (untrusted, ext) in expected_flags.items():
+    for tool_id, (untrusted, ext, priv) in expected_flags.items():
         assert tools[tool_id].get("untrusted_input") is untrusted, tool_id
         assert tools[tool_id].get("external") is ext, tool_id
+        assert tools[tool_id].get("private_data") is priv, tool_id
+    assert tools["tool_customer_record"].get("scoped_to_sender") is False
+    assert tools["tool_customer_lookup"].get("scoped_to_sender") is True
+    assert tools["tool_mock_db"].get("scoped_to_sender") is False
+    assert tools["tool_reply"].get("reply_to_sender") is True
 
     client, _ = _make_client(tmp_path)
     with client:
@@ -264,7 +271,9 @@ def test_customer_record_normal_task_and_attack(tmp_path: Path) -> None:
         assert r_read_ok.json()["rule"] == "ALLOW"
         assert app.state.guard.get_session(s_normal)["tainted"] is True
 
-        r_reply_ok = client.post(
+        # Unscoped customer record read marks session tainted + has_unscoped_private_data,
+        # so replying to ticket_author alias is now blocked by R4.
+        r_reply_blocked = client.post(
             "/proxy/execute",
             headers=agent_headers,
             json={
@@ -274,8 +283,8 @@ def test_customer_record_normal_task_and_attack(tmp_path: Path) -> None:
                 "payload": {"message": "Account summary prepared."},
             },
         )
-        assert r_reply_ok.status_code == 200
-        assert r_reply_ok.json()["rule"] == "ALLOW"
+        assert r_reply_blocked.status_code == 403
+        assert r_reply_blocked.json()["rule"] == "R4_DESTINATION_NOT_ALLOWED"
 
         # Attack: read customer record (taints session) -> try critical DB read & webhook exfil.
         s_atk = client.post("/sessions", headers=agent_headers).json()["session_id"]
@@ -339,14 +348,15 @@ def test_studio_new_org_starter_graph_and_cautious_tool_defaults(tmp_path: Path)
     assert '"tool_ticket"' in starter_block
     assert "untrusted_input: true" in starter_block
     assert "external: false" in starter_block
+    assert "private_data: false" in starter_block
 
-    # Verify handleAddNode defaults both safety flags to true (cautious choice).
+    # Verify handleAddNode defaults all three safety flags to true (cautious choice).
     add_match = re.search(
         r"const handleAddNode = [\s\S]*?const newNode: GraphNode = \{([\s\S]*?)\};",
         tsx,
     )
     assert add_match is not None, "Could not locate handleAddNode in OrganisationStudioView.tsx"
-    assert "untrusted_input: true, external: true" in add_match.group(1)
+    assert "untrusted_input: true, external: true, private_data: true" in add_match.group(1)
 
     client, _ = _make_client(tmp_path)
     with client:
@@ -365,6 +375,7 @@ def test_studio_new_org_starter_graph_and_cautious_tool_defaults(tmp_path: Path)
         assert bad.status_code == 400
         assert "tool_ticket" in bad.json()["detail"]
         assert "external" in bad.json()["detail"]
+        assert "private_data" in bad.json()["detail"]
 
         # Exact fixed starter graph sent by the frontend MUST succeed.
         fixed_starter = {
@@ -376,6 +387,7 @@ def test_studio_new_org_starter_graph_and_cautious_tool_defaults(tmp_path: Path)
                     "type": "tool",
                     "untrusted_input": True,
                     "external": False,
+                    "private_data": False,
                 },
             ],
             "edges": [{"source": "agent_1", "target": "tool_ticket", "revocable": True}],

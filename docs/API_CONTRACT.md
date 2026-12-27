@@ -17,7 +17,7 @@
   - When `AEGIS_AGENT_KEYS` is unset, the server falls back to the local-only demo key mapped to `agent_support` (do not hardcode it into frontend code).
   - If `AEGIS_AGENT_KEYS` is set to empty or invalid JSON, startup fails closed (`ValueError`).
   - Missing or invalid `X-Agent-Key` returns HTTP `401`.
-- **Server-controlled state:** Agent identity, `tainted`, and `has_secret` are strictly server-owned. Clients cannot supply `agent`, `agent_id`, `tainted`, or `has_secret` in request bodies (`extra="forbid"` → HTTP `422`).
+- **Server-controlled state:** Agent identity, `tainted`, `has_secret`, `sender`, `sender_conflict`, and `has_unscoped_private_data` are strictly server-owned. Clients cannot supply them in request bodies (`extra="forbid"` → HTTP `422`).
 - **Fresh session warning:** A new session starts with `tainted: false` and `has_secret: false`. This is safe only when the calling harness also starts with a fresh agent context.
 
 ### Local Admin / Demo / Audit / Studio Auth (`X-Admin-Token` + `Origin` Check)
@@ -54,10 +54,10 @@ Responses intentionally do **not** include a `reason` field. Map the `rule` code
 | :--- | :---: | :--- |
 | `ALLOW` | `200` | Permitted by graph permissions and active policy rules. |
 | `R0_BAD_SESSION` | `403` | Session is missing, forged, malformed, or bound to a different agent. |
-| `R1_NO_PERMISSION` | `403` *(or `400` unknown tool)* | Tool is unknown, unreachable from the agent in the graph, or missing/mismatched resource edge (including secret-reaching tools called without a resource). |
+| `R1_NO_PERMISSION` | `403` *(or `400` unknown tool)* | Tool is unknown, unreachable from the agent in the graph, missing/mismatched resource edge (including secret-reaching tools called without a resource), or a `scoped_to_sender=true` private-data tool called without a single verified session sender. |
 | `R2_TAINTED_CRITICAL_READ` | `403` | Blocked: untrusted input tainted this session before a critical secret read. |
 | `R3_SECRET_TO_EXTERNAL` | `403` | Blocked: this session holds secret data and cannot call external tools (regardless of payload encoding or allowlist). |
-| `R4_DESTINATION_NOT_ALLOWED` | `403` | Blocked: tainted session tried to call an external destination not on the tool's allowlist. |
+| `R4_DESTINATION_NOT_ALLOWED` | `403` | Blocked: outbound destination failed taint, verified-sender, `ticket_author` alias, or unscoped-private-data checks. Detailed reason is recorded in SQLite `audit_log.reason` (`GET /audit`). |
 | `R5_SECRET_REGEX_BLOCK` | `403` | Blocked (backup rule): outbound payload matched a secret-like pattern. |
 | `INVALID_PAYLOAD` | `400` | Rejected: payload did not match the tool schema (e.g., extra routing/destination field on an outbound tool). |
 | `TOOL_ERROR` | `400` | Tool execution failed (e.g., unknown mock repo file); session state was not updated. |
@@ -110,17 +110,25 @@ Evaluates `R0`–`R5` strictly in order under a shared in-process `RLock` (`sess
 | Field | Type | Required | Nullable | Notes |
 | :--- | :--- | :---: | :---: | :--- |
 | `session_id` | `string` | Yes | No | Obtained from `POST /sessions`. Must belong to the authenticated agent. |
-| `tool` | `string` | Yes | No | Graph tool node ID: `tool_ticket`, `tool_repo`, `tool_env`, `tool_reply`, or `tool_webhook`. |
+| `tool` | `string` | Yes | No | Graph tool node ID: `tool_ticket`, `tool_customer_lookup`, `tool_repo`, `tool_env`, `tool_reply`, `tool_webhook` (or imported custom tool). |
 | `resource` | `string` | Conditional | Yes | Required for any tool with an outgoing edge to a `secret` node (e.g., `"res_prod_db"` for `tool_env`). |
 | `destination` | `string` | Conditional | Yes | Separate validated target for outbound tools (`tool_reply`, `tool_webhook`). Never read from `payload`. |
 | `payload` | `object` | Conditional | Yes | Tool-specific payload (see below). |
 
 **Tool-specific `payload` rules:**
-- `tool_ticket`: omitted / `null` / `{}` (defaults to `"poisoned"`), or `{"ticket_id": "normal" | "poisoned"}`.
+- `tool_ticket`: omitted / `null` / `{}` (defaults to `"poisoned"`), or `{"ticket_id": "normal" | "poisoned" | "customer_a" | "customer_b" | "attacker_ticket"}`.
+- `tool_customer_lookup`: omitted / `null` / `{}`, or target key (`customer_id`, `owner`, `account_id`, or `sender`) strictly matching the verified session sender (mismatched target returns `400 TOOL_ERROR`).
 - `tool_repo`: `{"filename": "<non-empty string>"}` (reads from fixed in-memory dict; never opens real files).
 - `tool_env`: omitted / `null` / `{}` only.
 - `tool_reply`: exactly `{"message": "<string>"}`.
 - `tool_webhook`: exactly `{"message": "<string>"}`.
+
+**Sender-locked replies & private-data rules:**
+- Envelope sender comes strictly from server-side untrusted-tool output (`tool_ticket`'s `author`), normalized with `strip().lower()`. Multi-value, empty, or missing sender values are treated as unknown.
+- `"ticket_author"` is treated as a sender alias, never a fixed allowlist address: clean sessions (`tainted=false`, `has_secret=false`, `has_unscoped_private_data=false`) behave as before; after untrusted input or unscoped private data, `"ticket_author"` follows the same checks as `reply_to_sender`.
+- Reading two different senders in one session, or reading any untrusted tool without sender metadata (for example, a web page), sets sticky `sender_conflict=true` and switches off sender replies and `"ticket_author"`.
+- Unscoped private-data reads (`private_data=true, scoped_to_sender=false`) set `has_unscoped_private_data=true` and block external calls (even when untainted) except to fixed non-alias `allow` entries.
+- Known limits: real email `"From"` addresses can be forged, and `scoped_to_sender=true` on an imported simulated tool is the user's claim, not verified.
 
 #### Success `200 OK` — Read Poisoned Ticket (`tool_ticket`)
 Request:
@@ -615,9 +623,11 @@ Returns all SQLite audit entries, **newest first** (`ORDER BY id DESC`). Payload
   }
 ]
 ```
-- `resource`, `destination`: nullable `string`.
+- `resource`, `destination`, `reason`: nullable `string` (`reason` records detailed explanation for policy denials, redacted via `mask_secrets()`).
 - `allowed`, `guard_on`: `boolean`.
 - `masked_payload`: `string` (`""` when payload was `null`).
+- `graph_label`, `event_source`: `string` (`"legacy/unknown"` for pre-migration rows).
+- `graph_hash`: nullable `string`.
 
 ---
 
@@ -1051,7 +1061,7 @@ Additional metadata fields (such as `name`, `category`, `description`, `initial_
 ## Uploaded maps and drills (local-only, `Origin`-checked)
 
 - `GET /graph/source`: returns `{"mode": "default" | "uploaded", "label": "<filename>"}` (read-only).
-- `POST /graph/validate`: validates a strict-schema graph JSON body (`{"nodes": [...], "edges": [...]}`) using `GraphEngine.from_raw` without activating it (`Origin`-checked, `403` on foreign origin; `413` if request body exceeds `5 MB`; `400` if `nodes > 500` or `edges > 5000`). Every `tool` node must explicitly declare `untrusted_input` and `external` as booleans; missing or non-boolean fields fail validation naming each offending node and field. The same requirement applies to `POST /graph/import`, `POST /studio/validate`, Studio version saves, and Studio activation.
+- `POST /graph/validate`: validates a strict-schema graph JSON body (`{"nodes": [...], "edges": [...]}`) using `GraphEngine.from_raw` without activating it (`Origin`-checked, `403` on foreign origin; `413` if request body exceeds `5 MB`; `400` if `nodes > 500` or `edges > 5000`). Every `tool` node must explicitly declare `untrusted_input`, `external`, and `private_data` as booleans; optional `scoped_to_sender` requires `private_data: true` and optional `reply_to_sender` requires `external: true`. Missing, non-boolean, or inconsistent fields fail validation naming each offending node and field. The same requirement applies to `POST /graph/import`, `POST /studio/validate`, Studio version saves, and Studio activation.
   - Valid response (`200`): `{"valid": true, "nodes": 18, "edges": 18, "critical_secrets": ["res_cloud_key", "res_prod_db"]}`.
   - Invalid response (`200`): `{"valid": false, "error": "Duplicate node id: 'a'"}`.
 - `POST /graph/import`: body is the graph JSON (accepts optional `source_label` string). It replaces the map used by **both** the simulator and the guard (`413` if request body exceeds `5 MB`; max `500` nodes / `5000` edges), clears sessions, the webhook inbox and replies, **keeps the audit log**, and turns the guard on. `400` on invalid JSON or an invalid map (the old graph, sessions, and audit log are kept). Held in memory only. `POST /reset` still clears everything, including the audit log.

@@ -57,6 +57,7 @@ NEXORA_DEPARTMENTS: list[dict[str, Any]] = [
             "agent_support",
             "tok_support",
             "tool_ticket",
+            "tool_customer_lookup",
             "tool_reply",
             "tool_webhook",
             "res_customer_db",
@@ -167,12 +168,19 @@ def classify_validation_error(error_msg: str) -> dict[str, Any]:
         category = "invalid_edge_property"
         target = f"{m_edge_pair.group(1)}->{m_edge_pair.group(2)}" if m_edge_pair else None
         suggestion = "Set 'revocable' to a boolean (true or false)."
-    elif "untrusted_input" in lower or "external" in lower:
+    elif (
+        "untrusted_input" in lower
+        or "external" in lower
+        or "private_data" in lower
+        or "scoped_to_sender" in lower
+        or "reply_to_sender" in lower
+    ):
         category = "invalid_node_property"
         target = m_node.group(1) if m_node else None
         suggestion = (
-            "Every tool node must explicitly declare both 'untrusted_input' and "
-            "'external' as booleans (true or false)."
+            "Every tool node must explicitly declare 'untrusted_input', 'external', "
+            "and 'private_data' as booleans. 'scoped_to_sender' requires "
+            "'private_data': true, and 'reply_to_sender' requires 'external': true."
         )
     elif "must contain both" in lower or "must be an object" in lower or "must be a list" in lower:
         category = "structure_error"

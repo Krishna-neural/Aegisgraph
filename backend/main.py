@@ -37,7 +37,7 @@ from backend.graph_engine import (
 from backend.policy_guard import (
     DEFAULT_DEMO_AGENT_ID,
     PolicyGuard,
-    timed_decide,
+    timed_decide_with_reason,
     update,
 )
 from backend.tools import FAKE_SECRETS, MockTools, validate_tool_payload
@@ -161,7 +161,7 @@ def _execute_proxy_call(
             or not isinstance(session.get("tainted"), bool)
             or not isinstance(session.get("has_secret"), bool)
         ):
-            _, rule, latency_ms = timed_decide(
+            _, rule, reason, latency_ms = timed_decide_with_reason(
                 live_graph,
                 session,
                 agent_id,
@@ -185,6 +185,7 @@ def _execute_proxy_call(
                 graph_label=graph_label,
                 graph_hash=graph_hash,
                 event_source=event_source,
+                reason=reason,
             )
             return status.HTTP_403_FORBIDDEN, {
                 "allowed": False,
@@ -263,7 +264,7 @@ def _execute_proxy_call(
                 "latency_ms": latency_ms,
             }
 
-        allowed, rule, latency_ms = timed_decide(
+        allowed, rule, reason, latency_ms = timed_decide_with_reason(
             live_graph,
             session,
             agent_id,
@@ -290,6 +291,7 @@ def _execute_proxy_call(
                 graph_label=graph_label,
                 graph_hash=graph_hash,
                 event_source=event_source,
+                reason=reason,
             )
             return status.HTTP_403_FORBIDDEN, {
                 "allowed": False,
@@ -297,6 +299,15 @@ def _execute_proxy_call(
                 "path": path,
                 "latency_ms": latency_ms,
             }
+
+        tool_attrs = live_graph.nodes[tool]
+        is_private_tool = bool(tool_attrs.get("private_data"))
+        is_scoped_private = is_private_tool and bool(tool_attrs.get("scoped_to_sender"))
+        bound_sender = (
+            session.get("sender")
+            if not session.get("sender_conflict", False)
+            else None
+        )
 
         try:
             if is_custom_tool:
@@ -306,6 +317,17 @@ def _execute_proxy_call(
                     resource=resource,
                     destination=evaluated_destination,
                     payload=payload,
+                    bound_sender=bound_sender,
+                    private_data=is_private_tool,
+                    scoped_to_sender=is_scoped_private,
+                )
+            elif tool == "tool_customer_lookup":
+                result = app_state.tools.execute(
+                    tool,
+                    resource=resource,
+                    destination=evaluated_destination,
+                    payload=payload,
+                    bound_sender=bound_sender,
                 )
             else:
                 result = app_state.tools.execute(
@@ -370,7 +392,12 @@ def _execute_proxy_call(
                 "latency_ms": latency_ms,
             }
 
-        update(live_graph, session, tool, resource)
+        envelope_sender = (
+            result.get("author")
+            if tool == "tool_ticket" and isinstance(result, dict)
+            else None
+        )
+        update(live_graph, session, tool, resource, envelope_sender=envelope_sender)
         app_state.audit_log.record(
             session_id=session_id,
             agent=agent_id,

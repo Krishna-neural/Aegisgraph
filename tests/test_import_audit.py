@@ -10,7 +10,7 @@ SAMPLE = json.loads(Path("demo_sandbox/sample_org.json").read_text(encoding="utf
 SMALL = {
     "nodes": [
         {"id": "agent_support", "type": "agent"},
-        {"id": "tool_ticket", "type": "tool", "untrusted_input": True, "external": False},
+        {"id": "tool_ticket", "type": "tool", "untrusted_input": True, "external": False, "private_data": False},
     ],
     "edges": [{"source": "agent_support", "target": "tool_ticket"}],
 }

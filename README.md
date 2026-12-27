@@ -20,8 +20,11 @@ Imagine a support assistant that reads customer messages. One message hides an i
 
 - After reading a message from outside, the assistant cannot open a critical secret.
 - After opening a secret, the assistant cannot send anything out.
+- After reading a message from a customer, the assistant can reply only to that verified sender, not to an address hidden inside the message text.
+- If the assistant reads two different senders in one conversation, or reads an outside source with no sender (such as a web page), sender replies are switched off for that conversation.
+- If the assistant reads stored customer or personal records that are not limited to that one sender, outgoing messages are blocked except to fixed pre-approved internal destinations.
 
-Every decision is written to a log.
+Every decision is written to a log, including the reason when an action is blocked.
 
 **4. Organisation Studio.** Build a made-up company map, edit it, and check it for mistakes. Save versions so you can compare before and after changes. It starts with an example company called Nexora Technologies.
 
@@ -56,7 +59,7 @@ Every time you restart it, it prints a new link with a fresh access code.
 5. **Security Analysis:** apply the suggested cut and see the exposure drop.
 6. **Organisation Studio:** explore or edit Nexora Technologies, then test a saved version in **Simulation Lab** and review the result in **Security Reports**.
 
-You can also upload a map of your own as a JSON file. Start from [the sample](demo_sandbox/sample_org.json) or [Nexora Technologies](demo_sandbox/nexora_org.json). Every tool in a map must say whether it reads outside messages and whether it sends data out. Incomplete maps are rejected and name each missing tool and label.
+You can also upload a map of your own as a JSON file. Start from [the sample](demo_sandbox/sample_org.json) or [Nexora Technologies](demo_sandbox/nexora_org.json). Every tool in a map must say three things: whether it reads outside messages, whether it sends data out, and whether it reads stored customer or personal records. Reading the incoming message itself does not count as stored personal records. Incomplete maps are rejected and name each missing tool and label.
 
 The overview also shows high-importance secrets separately from critical ones.
 
@@ -67,6 +70,10 @@ The overview also shows high-importance secrets separately from critical ones.
 - It creates a fresh access code each time it starts. If the AI assistant runs as the same computer user as AegisGraph, it could still read that code. Run the assistant as a separate user or inside a container.
 - It can block genuine work, such as looking up a database after reading a customer message.
 - It can miss leaks. For example, it may not recognise a disguised secret sent from a new session.
+- Real email "From" addresses can be forged. In a real system, a sender address is only as trustworthy as the mail checks behind it.
+- On an imported simulated tool, marking it as limited to the sender's own data is your claim, not something AegisGraph verifies.
+- Any outside read without a sender (for example, a web page) switches off sender replies for the rest of that conversation.
+- Sender replies only work after reading messages through the built-in ticket tool (`tool_ticket`). A mail or inbox tool with a different name in an uploaded or Studio-built map has no sender record, so it switches off sender replies.
 - Changes to the map, and companies you build in Organisation Studio, are lost when the program restarts. Only the event logs are kept on disk.
 - The built-in test cases are scripted cases written to match the rules, so passing them does not prove it stops unknown attacks.
 

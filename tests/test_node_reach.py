@@ -50,7 +50,7 @@ def test_worked_cycle_example_exact(tmp_path: Path) -> None:
         "nodes": [
             {"id": "a", "type": "agent"},
             {"id": "b", "type": "token"},
-            {"id": "c", "type": "tool", "untrusted_input": False, "external": False},
+            {"id": "c", "type": "tool", "untrusted_input": False, "external": False, "private_data": False},
             {"id": "d", "type": "secret", "sensitivity": "critical"},
             {"id": "x", "type": "user"},
         ],
@@ -104,10 +104,10 @@ def test_chain_two_routes_isolated_and_unknown_node(tmp_path: Path) -> None:
         "nodes": [
             {"id": "n1", "type": "agent"},
             {"id": "n2", "type": "token"},
-            {"id": "n3", "type": "tool", "untrusted_input": False, "external": False},
+            {"id": "n3", "type": "tool", "untrusted_input": False, "external": False, "private_data": False},
             {"id": "n4", "type": "secret", "sensitivity": "critical"},
             {"id": "alt", "type": "token"},
-            {"id": "solo", "type": "tool", "untrusted_input": False, "external": False},
+            {"id": "solo", "type": "tool", "untrusted_input": False, "external": False, "private_data": False},
         ],
         "edges": [
             {"source": "n1", "target": "n2"},

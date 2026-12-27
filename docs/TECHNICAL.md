@@ -19,25 +19,25 @@ AegisGraph addresses this with two layers backed by one shared permission graph:
 
 ## Features
 
-- **Unified Directed Permission Graph:** Strict JSON schema validation (`nodes` and `edges`), strict `sensitivity` values (`critical`, `high`, `medium`, `low` when present), mandatory boolean `untrusted_input` and `external` safety labels on every `tool` node (rejecting missing or non-boolean flags while naming every offending node and field), immutable baseline copy, canonical SHA-256 graph hashing (`compute_graph_hash`), arbitrary-depth reachability, deterministic shortest paths, and atomic batch revocations.
+- **Unified Directed Permission Graph:** Strict JSON schema validation (`nodes` and `edges`), strict `sensitivity` values (`critical`, `high`, `medium`, `low` when present), mandatory boolean `untrusted_input`, `external`, and `private_data` safety labels on every `tool` node (plus optional `scoped_to_sender` requiring `private_data: true` and `reply_to_sender` requiring `external: true`; rejecting missing or invalid flags while naming every offending node and field), immutable baseline copy, canonical SHA-256 graph hashing (`compute_graph_hash`), arbitrary-depth reachability, deterministic shortest paths, and atomic batch revocations.
 - **Organization-Wide Exposure & Minimum-Cut:** `GET /overview` computes exposure across all `agent`, `user`, and `device` nodes using one combined multi-source, super-sink minimum cut (`networkx`), deriving `revoked_edges` from `baseline - active`. Reachable `high`-sensitivity secrets are reported separately as `high` and `high_count` (excluded from `critical` and `revocations`).
 - **Engineering Remediation Report:** `GET /remediation` reuses `organization_exposure()` to classify `revocable_paths` and `unfixable_paths` (all edges `revocable=false`), return `min_cut_recommendations` and `applied_or_verified_cuts`, and surface findings for shared credentials, non-revocable boundaries, tool separation, overly broad allowlists, and excessive agent-to-tool permissions.
 - **Single-Node Compromise Simulator & Reverse Paths:** `POST /simulate/compromise/{node_id}` returns reachable critical secrets, shortest attack paths, and recommended unit-cost revocable edges (plus `also_affected` when others lose critical access). `GET /graph/paths/to/{node_id}?limit=10` returns upstream origin nodes (`agent`, `user`, `device`) and shortest directed paths reaching `node_id`.
 - **Node Reachability Highlighting:** Selecting any node in the Security Graph calls `GET /graph/reach/{node_id}` to display and highlight its full downstream and upstream reachability (all reachable nodes and active induced edges, including alternative routes and cycles), shortest-path depths, and reachable critical secrets.
 - **Deterministic Runtime Guard (`R0`–`R5`):**
   - `R0_BAD_SESSION` *(always active)* — rejects missing, forged, or cross-agent sessions.
-  - `R1_NO_PERMISSION` *(always active)* — rejects unknown tools, missing agent-to-tool paths, invalid/mismatched resources, or secret-reaching tools called without an explicit resource.
+  - `R1_NO_PERMISSION` *(always active)* — rejects unknown tools, missing agent-to-tool paths, invalid/mismatched resources, secret-reaching tools called without an explicit resource, or `scoped_to_sender=true` private-data tools called without a single verified session sender (or after a sender conflict).
   - `R2_TAINTED_CRITICAL_READ` *(Guard ON)* — blocks critical secret reads in tainted sessions.
   - `R3_SECRET_TO_EXTERNAL` *(Guard ON)* — blocks external tool calls once `has_secret` is true (independent of encoding or split payloads).
-  - `R4_DESTINATION_NOT_ALLOWED` *(Guard ON)* — blocks tainted external calls to destinations outside the tool's graph allowlist.
+  - `R4_DESTINATION_NOT_ALLOWED` *(Guard ON)* — enforces outbound destination controls for tainted sessions and sessions that read unscoped private data (`has_unscoped_private_data=true`, even when untainted). `"ticket_author"` is treated as a sender alias, never a fixed allowlist address: clean sessions may still reply to it, while tainted/unscoped-private-data sessions require a fixed non-alias `allow` entry, or (when no unscoped private data was read) `reply_to_sender=true` matching the single verified envelope sender with no `sender_conflict`. Reading two different senders in one session, or reading any untrusted tool without sender metadata (such as a web page), sets sticky `sender_conflict=true` and disables sender replies and the `"ticket_author"` alias. Scoped lookup (`tool_customer_lookup`, `private_data=true, scoped_to_sender=true`) enforces `bound_sender` server-side and does not trigger a sender conflict. Denials record a descriptive `reason` in SQLite `audit_log`.
   - `R5_SECRET_REGEX_BLOCK` *(Guard ON)* — backup regex check for outbound payloads matching known fake-secret patterns.
   - Custom tools defined only in an imported graph (`engine.imported == True`) run through `MockTools.execute_stub()` with no I/O (returning simulated output or appending to `webhook_inbox` when `external=true`).
 - **Outbound Destination Integrity:** Built-in outbound tools (`tool_reply`, `tool_webhook`) accept only `{"message": "<string>"}` in `payload`. In addition, every graph-defined tool marked `external=true` recursively rejects reserved routing keys (`to`, `recipient`, `recipients`, `destination`, `endpoint`, `url`, `uri`, `webhook_url`, `callback_url`, case-insensitive exact key match) regardless of Guard state, returning HTTP `400` (`INVALID_PAYLOAD`) and auditing with secrets masked. For external non-resource calls, the proxy also verifies that any returned `destination` matches the guard-evaluated destination.
-- **SQLite Audit Logging, Provenance & Secret Masking:** Parameterized SQLite queries, UTC ISO-8601 timestamps, nested payload masking (active even when Guard is OFF), measured guard decision latency (`time.perf_counter()`), and nullable provenance columns (`graph_label`, `graph_hash`, `event_source`) indexed by `idx_audit_log_graph_hash`. Legacy databases are migrated automatically via `ALTER TABLE`, and missing legacy fields are returned as `"legacy/unknown"`.
-- **Strict Graph Upload & Preview:** Upload only graphs matching the `{nodes, edges}` schema (capped at `5 MB` request body → HTTP `413`, and `500` nodes / `5000` edges → HTTP `400`), with mandatory boolean `untrusted_input` and `external` labels on every `tool` node (enforced identically on `/graph/validate`, `/graph/import`, `/studio/validate`, Studio version save, and Studio activation). The UI validates a file with `POST /graph/validate`, shows the exact validation error or a summary preview (`nodes`, `edges`, `critical_secrets`), and calls `POST /graph/import` only after confirmation. Importing or restoring `sample_org.json` (`POST /graph/sample`) clears sessions, the webhook inbox, and replies and turns Guard ON, while **keeping the audit log** so configuration changes never erase evidence. `POST /demo/run/{scenario}` requires the default `sample_org.json` graph and returns HTTP `409 Conflict` when an uploaded/custom graph is active. `POST /reset` clears everything (graph baseline, sessions, inbox, replies, audit log, and Guard ON).
+- **SQLite Audit Logging, Provenance & Secret Masking:** Parameterized SQLite queries, UTC ISO-8601 timestamps, nested payload masking (active even when Guard is OFF), measured guard decision latency (`time.perf_counter()`), and nullable provenance/reason columns (`graph_label`, `graph_hash`, `event_source`, `reason`) indexed by `idx_audit_log_graph_hash`. Legacy databases are migrated automatically via `ALTER TABLE`, and missing legacy provenance fields are returned as `"legacy/unknown"` (while `reason` is nullable).
+- **Strict Graph Upload & Preview:** Upload only graphs matching the `{nodes, edges}` schema (capped at `5 MB` request body → HTTP `413`, and `500` nodes / `5000` edges → HTTP `400`), with mandatory boolean `untrusted_input`, `external`, and `private_data` labels (plus validated optional `scoped_to_sender` and `reply_to_sender`) on every `tool` node (enforced identically on `/graph/validate`, `/graph/import`, `/studio/validate`, Studio version save, and Studio activation). The UI validates a file with `POST /graph/validate`, shows the exact validation error or a summary preview (`nodes`, `edges`, `critical_secrets`), and calls `POST /graph/import` only after confirmation. Importing or restoring `sample_org.json` (`POST /graph/sample`) clears sessions, the webhook inbox, and replies and turns Guard ON, while **keeping the audit log** so configuration changes never erase evidence. `POST /demo/run/{scenario}` requires the default `sample_org.json` graph and returns HTTP `409 Conflict` when an uploaded/custom graph is active. `POST /reset` clears everything (graph baseline, sessions, inbox, replies, audit log, and Guard ON).
 - **Organisation-Wide Drills:** `POST /demo/drill/all` (`?max_agents=50`, range `1`–`200`) runs isolated benign (`A`), `R2` (`B`), and `R4` (`C`) drills across agents in the active graph (same per-agent engine as `POST /demo/drill/{agent_id}`), verifying `tainted=true` setup before counting a protection control as `SUCCESS`, and recording `event_source="drill"` in `audit_log`.
 - **Organisation Studio, Simulation Lab & Security Reports:**
-  - `StudioStore` (`backend/studio_store.py`) manages organisations, departments, immutable graph versions, canonical hash verification before activation, remediation previews/applies, and simulations in memory. Seeded at startup with fictional **Nexora Technologies** (`org_nexora`, `ver_nexora_v1`, [nexora_org.json](../demo_sandbox/nexora_org.json): 28 nodes, 24 edges, 3 departments — Support, Engineering, Finance).
+  - `StudioStore` (`backend/studio_store.py`) manages organisations, departments, immutable graph versions, canonical hash verification before activation, remediation previews/applies, and simulations in memory. Seeded at startup with fictional **Nexora Technologies** (`org_nexora`, `ver_nexora_v1`, [nexora_org.json](../demo_sandbox/nexora_org.json): 29 nodes, 25 edges, 3 departments — Support, Engineering, Finance; includes `tool_customer_lookup` with `private_data=true, scoped_to_sender=true`, `tool_customer_record` with `untrusted_input=true, private_data=true, scoped_to_sender=false`, and `tool_mock_db` with `private_data=true, scoped_to_sender=false`). Note that `res_prod_db` in `backend/mock_resources.py` is modeled as a `core-demo-api` credential token, so `tool_legacy_job` carries `private_data=false`.
   - `MockResourceStore` (`backend/mock_resources.py`) holds isolated in-memory synthetic database snapshots with canonical SHA-256 state hashes (separate from `audit.db`).
   - Three simulation modes: **Baseline** (`LEGACY_NO_TAINT_PROTECTION_v1`, graph reachability only — does *not* invoke `PolicyGuard`), **Protected** (runs the real `_execute_proxy_call()` pipeline via `_ScopedProxyAppState` pinned to the selected version with `guard_on=True`, recording runtime rows in `audit_log` with `event_source="sim_protected"`), and **Compare** (clones one shared initial snapshot across both runs and checks precondition equality).
   - `SimulationAuditStore` (`backend/simulation_audit.py`) persists simulation and approved-remediation events in a separate `simulation_audit_events` table inside `audit.db`, leaving `audit_log` and `GET /audit` unchanged.
@@ -83,7 +83,8 @@ R2 applies to critical secrets only; R3 applies to any secret. Reading the mediu
     v
 +---+------------------------------+
 |  Mock Tools (in-memory only)     |
-|  tool_ticket, tool_repo, tool_env|
+|  tool_ticket, tool_customer_     |
+|  lookup, tool_repo, tool_env,    |
 |  tool_reply, tool_webhook + stubs|
 +----------------------------------+
 ```
@@ -119,7 +120,7 @@ R2 applies to critical secrets only; R3 applies to any secret. Reading the mediu
 │   └── tools.py                 # TOOL_REGISTRY, routing-key checks & mock tools/stubs
 ├── demo_sandbox/
 │   ├── mock_agent.py            # Scripted attack/normal runner via proxy logic
-│   ├── nexora_org.json          # 28-node, 24-edge fictional Studio seed graph
+│   ├── nexora_org.json          # 29-node, 25-edge fictional Studio seed graph
 │   └── sample_org.json          # 18-node, 18-edge organization permission graph
 ├── docs/
 │   ├── API_CONTRACT.md          # HTTP API contract & frontend notes
@@ -146,6 +147,7 @@ R2 applies to critical secrets only; R3 applies to any secret. Reading the mediu
     ├── attacks.json             # 20 expected-blocked scenarios (ATK-01..ATK-20)
     ├── benign.json              # 20 expected-allowed scenarios (BEN-01..BEN-20)
     ├── nightfall_scenarios.json # 41 synthetic extended regression scenarios (NF-01..NF-41)
+    ├── test_admin_auth.py
     ├── test_api.py
     ├── test_graph.py
     ├── test_guard.py
@@ -155,6 +157,8 @@ R2 applies to critical secrets only; R3 applies to any secret. Reading the mediu
     ├── test_nightfall.py
     ├── test_node_reach.py
     ├── test_org_aware_drill.py
+    ├── test_phase2_safety_labels.py
+    ├── test_phase4_sender_and_private_data.py
     ├── test_scripts.py
     ├── test_start.py
     └── test_studio.py
@@ -483,6 +487,10 @@ Read-only endpoint (run under the shared `threading.RLock()`) returning the full
 - Public read-only endpoints (`GET /graph`, `GET /overview`, `GET /guard`, `GET /remediation`, etc.) and `POST /graph/validate` remain accessible without `X-Admin-Token` on loopback.
 - A clean session can post to any URL. R4 applies to tainted sessions only.
 - A tainted session can send repository content to the ticket author, because repository files are not marked secret.
+- Real email `"From"` addresses can be forged. Server-side envelope metadata prevents payload or body spoofing inside the sandbox, but production mail integrations depend on upstream sender verification.
+- `scoped_to_sender: true` on an imported simulated tool is the user's claim and is not verified against real tool code.
+- Any untrusted read without sender metadata (for example, a web page or unlabelled inbox tool) sets `sender_conflict=true` and switches off sender replies and the `"ticket_author"` alias for the rest of that session.
+- Sender replies only work with the built-in `tool_ticket` tool: `backend/main.py` extracts `envelope_sender` strictly from `tool == "tool_ticket"` output (`result["author"]`). An imported or Studio-built mail/inbox tool with a different node ID runs via `execute_stub()` with `envelope_sender=None`, so it sets `sender_conflict=true` and disables sender replies and the `"ticket_author"` alias.
 - A new session needs a fresh agent context, or taint does not carry over.
 - R5 is bounded backup detection; nested encodings, hex, ROT13, reversed text and chunking across calls are not caught by it.
 - Importing a graph clears sessions, the inbox and replies but keeps the audit log, so old rows may refer to nodes in an earlier graph. `POST /demo/run/{scenario}` requires `sample_org.json` and returns HTTP `409` when a custom/uploaded graph is active. Reset clears everything.

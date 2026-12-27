@@ -557,6 +557,7 @@ def test_all_five_mock_tools_in_memory_and_no_network(
 
     assert set(TOOL_REGISTRY.keys()) == {
         "tool_ticket",
+        "tool_customer_lookup",
         "tool_repo",
         "tool_env",
         "tool_reply",
@@ -599,8 +600,8 @@ def test_all_five_mock_tools_in_memory_and_no_network(
         {
           "nodes": [
             {"id": "agent_support", "type": "agent"},
-            {"id": "tool_repo", "type": "tool", "untrusted_input": false, "external": false},
-            {"id": "tool_env", "type": "tool", "untrusted_input": false, "external": false},
+            {"id": "tool_repo", "type": "tool", "untrusted_input": false, "external": false, "private_data": false},
+            {"id": "tool_env", "type": "tool", "untrusted_input": false, "external": false, "private_data": false},
             {"id": "res_missing_from_mock", "type": "secret", "sensitivity": "critical"}
           ],
           "edges": [
@@ -708,6 +709,7 @@ def test_audit_columns_utc_newest_first_nested_masking_and_clear(
             "graph_label",
             "graph_hash",
             "event_source",
+            "reason",
         }
         assert set(entries[0].keys()) == expected_cols
         assert entries[0]["id"] > entries[1]["id"]

@@ -94,7 +94,7 @@ def build_graph(raw: Any) -> nx.DiGraph:
 
         if node_type == "tool":
             missing_flags: list[str] = []
-            for bool_field in ("untrusted_input", "external"):
+            for bool_field in ("untrusted_input", "external", "private_data"):
                 if bool_field not in node:
                     missing_flags.append(bool_field)
                 elif not isinstance(node[bool_field], bool):
@@ -108,8 +108,37 @@ def build_graph(raw: Any) -> nx.DiGraph:
                 tool_flag_errors.append(
                     f"node '{node_id}': missing required boolean {fields_text}"
                 )
+            for opt_bool in ("scoped_to_sender", "reply_to_sender"):
+                if opt_bool in node:
+                    val = node[opt_bool]
+                    if not isinstance(val, bool):
+                        tool_flag_errors.append(
+                            f"node '{node_id}': '{opt_bool}' must be a boolean"
+                        )
+                    else:
+                        attrs[opt_bool] = val
+            if (
+                attrs.get("scoped_to_sender") is True
+                and attrs.get("private_data") is False
+            ):
+                tool_flag_errors.append(
+                    f"node '{node_id}': 'scoped_to_sender' requires 'private_data' to be true"
+                )
+            if (
+                attrs.get("reply_to_sender") is True
+                and attrs.get("external") is False
+            ):
+                tool_flag_errors.append(
+                    f"node '{node_id}': 'reply_to_sender' requires 'external' to be true"
+                )
         else:
-            for bool_field in ("untrusted_input", "external"):
+            for bool_field in (
+                "untrusted_input",
+                "external",
+                "private_data",
+                "scoped_to_sender",
+                "reply_to_sender",
+            ):
                 if bool_field in node:
                     val = node[bool_field]
                     if not isinstance(val, bool):
@@ -202,6 +231,9 @@ def canonical_graph_payload(graph: nx.DiGraph) -> dict[str, list[dict[str, Any]]
             "label": data.get("label", node_id),
             "untrusted_input": bool(data.get("untrusted_input", False)),
             "external": bool(data.get("external", False)),
+            "private_data": bool(data.get("private_data", False)),
+            "scoped_to_sender": bool(data.get("scoped_to_sender", False)),
+            "reply_to_sender": bool(data.get("reply_to_sender", False)),
             "allow": sorted(set(data.get("allow", []))),
         }
         if "sensitivity" in data:

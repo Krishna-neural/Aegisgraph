@@ -7,6 +7,9 @@ export interface GraphNode {
   sensitivity?: string;
   untrusted_input?: boolean;
   external?: boolean;
+  private_data?: boolean;
+  scoped_to_sender?: boolean;
+  reply_to_sender?: boolean;
   allow?: string[];
 }
 
@@ -262,6 +265,7 @@ export interface AuditEntry {
   graph_label: string;
   graph_hash: string | null;
   event_source: string;
+  reason?: string | null;
 }
 
 export interface WebhookMessage {

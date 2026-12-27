@@ -326,7 +326,7 @@ function StudioInner({
       label: `${TYPE_META[type].label} ${idx}`,
       type,
       ...(type === "secret" ? { sensitivity: "medium" } : {}),
-      ...(type === "tool" ? { untrusted_input: true, external: true, allow: [] } : {}),
+      ...(type === "tool" ? { untrusted_input: true, external: true, private_data: true, allow: [] } : {}),
     };
     commitDraftGraph({ nodes: [...draftGraph.nodes, newNode], edges: draftGraph.edges });
     setSelectedNodeId(id);
@@ -465,7 +465,7 @@ function StudioInner({
       const starter: GraphResponse = {
         nodes: [
           { id: "agent_1", label: "Starter Agent", type: "agent" },
-          { id: "tool_ticket", label: "Read Ticket", type: "tool", untrusted_input: true, external: false },
+          { id: "tool_ticket", label: "Read Ticket", type: "tool", untrusted_input: true, external: false, private_data: false },
         ],
         edges: [{ source: "agent_1", target: "tool_ticket", revocable: true }],
       };
@@ -1282,9 +1282,13 @@ function StudioInner({
                       type="checkbox"
                       className="mt-0.5"
                       checked={Boolean(selectedNode.external)}
-                      onChange={(e) =>
-                        handleUpdateNode(selectedNode.id, { external: e.target.checked })
-                      }
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        handleUpdateNode(selectedNode.id, {
+                          external: checked,
+                          ...(!checked ? { reply_to_sender: false } : {}),
+                        });
+                      }}
                     />
                     <span>
                       <span className="font-mono text-[#FAFAFA]">external</span>
@@ -1293,6 +1297,66 @@ function StudioInner({
                       </span>
                     </span>
                   </label>
+                  <label className="flex items-start gap-2 text-[11px] text-[#E4E4E7]">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={Boolean(selectedNode.private_data)}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        handleUpdateNode(selectedNode.id, {
+                          private_data: checked,
+                          ...(!checked ? { scoped_to_sender: false } : {}),
+                        });
+                      }}
+                    />
+                    <span>
+                      <span className="font-mono text-[#FAFAFA]">private_data</span>
+                      <span className="block text-[10px] leading-4 text-[#9E9EA9]">
+                        Reading the incoming message itself doesn&apos;t count; reading stored customer or personal records does.
+                      </span>
+                    </span>
+                  </label>
+                  {selectedNode.private_data && (
+                    <label className="flex items-start gap-2 pl-5 text-[11px] text-[#E4E4E7]">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5"
+                        checked={Boolean(selectedNode.scoped_to_sender)}
+                        onChange={(e) =>
+                          handleUpdateNode(selectedNode.id, {
+                            scoped_to_sender: e.target.checked,
+                          })
+                        }
+                      />
+                      <span>
+                        <span className="font-mono text-[#FAFAFA]">scoped_to_sender</span>
+                        <span className="block text-[10px] leading-4 text-[#9E9EA9]">
+                          Returns only the verified sender&apos;s own record. On imported simulated tools, this is your claim and is not verified.
+                        </span>
+                      </span>
+                    </label>
+                  )}
+                  {selectedNode.external && (
+                    <label className="flex items-start gap-2 pl-5 text-[11px] text-[#E4E4E7]">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5"
+                        checked={Boolean(selectedNode.reply_to_sender)}
+                        onChange={(e) =>
+                          handleUpdateNode(selectedNode.id, {
+                            reply_to_sender: e.target.checked,
+                          })
+                        }
+                      />
+                      <span>
+                        <span className="font-mono text-[#FAFAFA]">reply_to_sender</span>
+                        <span className="block text-[10px] leading-4 text-[#9E9EA9]">
+                          Allows replying to the single verified sender of an incoming message (unless conflicting senders, an unlabelled read, unscoped private data, or a secret were seen).
+                        </span>
+                      </span>
+                    </label>
+                  )}
                   <label className="block space-y-1">
                     <span className="text-[11px] text-[#9E9EA9]">Allowlist (comma-separated)</span>
                     <input
