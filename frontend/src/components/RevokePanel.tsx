@@ -382,7 +382,7 @@ export function RevokePanel({
                   )}
                   {selectedEdge.recommendedCut && (
                     <div className="flex justify-between py-2.5">
-                      <dt className="text-[#71717A]">Minimum cut</dt>
+                      <dt className="text-[#71717A]">Recommended cut</dt>
                       <dd className="text-[#FCA5A5]">Recommended</dd>
                     </div>
                   )}

@@ -479,7 +479,7 @@ Returns the active permission graph deterministically (nodes sorted by `id`, edg
 ---
 
 ### `GET /overview`
-Computes organization-wide blast-radius exposure across **all** starting nodes of type `agent`, `user`, or `device`. Counts each reachable critical secret once, computes **one combined minimum cut** using a virtual super-source and virtual super-sink (not merged per-agent cuts), and includes `revoked_edges` derived from the untouched baseline minus the active graph (survives browser page refreshes; cleared on `POST /reset`).
+Computes organization-wide blast-radius exposure across **all** starting nodes of type `agent`, `user`, or `device`. Counts each reachable critical secret once, computes per-target revocable cuts excluding only sources that have a protected (`revocable: false` or `required: true`) path to that target (unioned; not guaranteed globally fewest when multiple secrets share alternative revocable edges), and includes `revoked_edges` derived from the untouched baseline minus the active graph (survives browser page refreshes; cleared on `POST /reset`).
 
 - **Auth:** None
 - **Request body / params:** None

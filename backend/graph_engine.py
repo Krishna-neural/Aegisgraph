@@ -548,11 +548,18 @@ def _multi_source_min_revocations(
     sources: Iterable[str],
     targets: Iterable[str],
 ) -> tuple[list[tuple[str, str]], str | None]:
-    """Compute ONE minimum-cardinality revocable cut across multiple sources and targets.
+    """Compute a combined revocable edge cut per (source, target) pair.
 
-    Connects a virtual super-source to all starting nodes with uncapacitated
-    edges, and all cuttable targets to a virtual super-sink with uncapacitated
-    edges. Does not merge separate per-agent cuts.
+    For each target secret, sources that already have a protected path
+    (strictly along non-revocable or required edges) to that target are
+    excluded from that target's cut so they never drop the secret for other
+    sources. Each target's minimum cut is computed against its remaining
+    cuttable sources (cutting closest to those sources), then unioned.
+
+    Note: because per-target cuts are computed independently and unioned, the
+    combined result is NOT guaranteed to be the single smallest global cut when
+    multiple secrets share alternative revocable edges. Required and
+    non-revocable edges are never recommended.
     """
     unique_sources = sorted(set(sources))
     unique_targets = _validate_target_ids(targets)
@@ -566,49 +573,85 @@ def _multi_source_min_revocations(
     if not unique_sources or not unique_targets:
         return [], None
 
-    # Nodes reachable from ANY source strictly along non-revocable or required edges.
     protected = _build_protected_subgraph(graph)
+    combined_revocations: set[tuple[str, str]] = set()
+    protected_messages: list[str] = []
+    fully_cuttable_targets: list[str] = []
 
-    unbounded_nodes: set[str] = set()
-    for src in unique_sources:
-        unbounded_nodes.add(src)
-        unbounded_nodes.update(nx.descendants(protected, src))
+    for target in unique_targets:
+        protected_sources: list[str] = []
+        blocking_paths: list[str] = []
+        cuttable_sources: list[str] = []
 
-    uncuttable = [t for t in unique_targets if t in unbounded_nodes]
-    cuttable = [t for t in unique_targets if t not in unbounded_nodes]
+        for src in unique_sources:
+            if src == target or nx.has_path(protected, src, target):
+                protected_sources.append(src)
+                path = shortest_path(protected, src, target)
+                if path is not None:
+                    blocking_paths.append(" -> ".join(path))
+            elif nx.has_path(graph, src, target):
+                cuttable_sources.append(src)
 
-    if not cuttable:
-        return [], _blocking_paths_message(protected, unique_sources, uncuttable)
+        if cuttable_sources:
+            flow_graph = nx.DiGraph()
+            flow_graph.add_nodes_from(graph.nodes)
+            for u, v, data in graph.edges(data=True):
+                if _is_protected_edge(data):
+                    flow_graph.add_edge(u, v)  # uncapacitated = never recommended
+                else:
+                    flow_graph.add_edge(u, v, capacity=1)
 
-    flow_graph = nx.DiGraph()
-    flow_graph.add_nodes_from(graph.nodes)
-    for u, v, data in graph.edges(data=True):
-        if _is_protected_edge(data):
-            flow_graph.add_edge(u, v)  # uncapacitated = never recommended for cut
-        else:
-            flow_graph.add_edge(u, v, capacity=1)
+            super_source = _unique_temp_id(graph, "_SOURCE")
+            for src in cuttable_sources:
+                flow_graph.add_edge(super_source, src)  # uncapacitated
 
-    super_source = _unique_temp_id(graph, "_SOURCE")
-    super_sink = _unique_temp_id(graph, "_SINK", avoid={super_source})
-    for src in unique_sources:
-        flow_graph.add_edge(super_source, src)  # uncapacitated
-    for target in cuttable:
-        flow_graph.add_edge(target, super_sink)  # uncapacitated
+            try:
+                # Cut the reversed graph so equal-size cuts stay closest to the
+                # cuttable sources and leave shared downstream access intact.
+                _, (_, part_a) = nx.minimum_cut(
+                    flow_graph.reverse(copy=True), target, super_source
+                )
+                part_b = set(flow_graph) - part_a
+                target_cut = [
+                    (u, v)
+                    for u, v in graph.edges()
+                    if u in part_a
+                    and v in part_b
+                    and not _is_protected_edge(graph.edges[u, v])
+                ]
+                combined_revocations.update(target_cut)
+            except nx.NetworkXUnbounded:
+                protected_messages.append(
+                    _blocking_paths_message(protected, cuttable_sources, [target])
+                )
+                continue
 
-    try:
-        _, (part_a, part_b) = nx.minimum_cut(flow_graph, super_source, super_sink)
-    except nx.NetworkXUnbounded:
-        all_targets = sorted(uncuttable + cuttable)
-        return [], _blocking_paths_message(protected, unique_sources, all_targets)
-
-    revocations = sorted(
-        (u, v) for u, v in graph.edges() if u in part_a and v in part_b
-    )
+        if protected_sources:
+            part = (
+                f"No revocable cut exists for: {target} from "
+                f"{', '.join(protected_sources)}."
+            )
+            if blocking_paths:
+                part += f" Blocking path(s): {'; '.join(blocking_paths)}."
+            if cuttable_sources:
+                part += (
+                    " Recommended cut removes access for remaining source(s): "
+                    f"{', '.join(cuttable_sources)}."
+                )
+            protected_messages.append(part)
+        elif cuttable_sources:
+            fully_cuttable_targets.append(target)
 
     message: str | None = None
-    if uncuttable:
-        message = _blocking_paths_message(protected, unique_sources, uncuttable, cuttable)
-    return revocations, message
+    if protected_messages:
+        if fully_cuttable_targets:
+            protected_messages.append(
+                "Computed revocable cut for remaining target(s): "
+                f"{', '.join(fully_cuttable_targets)}."
+            )
+        message = " ".join(protected_messages)
+
+    return sorted(combined_revocations), message
 
 
 def min_revocations(
@@ -856,9 +899,10 @@ class GraphEngine:
     def organization_exposure(self) -> dict[str, Any]:
         """Compute organization-wide exposure across all agent, user, and device nodes.
 
-        Counts each reachable critical secret once, computes ONE combined
-        minimum cut via a virtual super-source and super-sink, and reports
-        revoked edges derived from baseline minus active graph.
+        Counts each reachable critical secret once, computes per-target revocable
+        cuts excluding only sources with protected (non-revocable or required)
+        paths to that target (unioned; not guaranteed globally fewest), and
+        reports revoked edges derived from baseline minus active graph.
         """
         sources = sorted(
             node_id
@@ -1013,7 +1057,11 @@ class GraphEngine:
                 "source": u,
                 "target": v,
                 "status": "RECOMMENDED",
-                "reason": "Part of the combined minimum-cardinality revocable cut disconnecting reachable critical secrets.",
+                "reason": (
+                    "Part of the recommended revocable cut disconnecting cuttable "
+                    "access to reachable critical secrets (combined per-secret cuts; "
+                    "not guaranteed to be the single fewest globally)."
+                ),
             }
             for u, v in exposure["revocations"]
         ]

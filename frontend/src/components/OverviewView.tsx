@@ -263,9 +263,10 @@ export function OverviewView({
                   : "Runtime Guard is OFF (only R0 and R1 remain active)."}{" "}
                 {cutCount > 0 && (
                   <>
-                    Recommended minimum cut removes{" "}
-                    <span className="font-mono text-[#F4F4F5]">{cutCount}</span> revocable{" "}
-                    edge{cutCount === 1 ? "" : "s"} to disconnect access.
+                    Recommended revocable cut removes{" "}
+                    <span className="font-mono text-[#F4F4F5]">{cutCount}</span>{" "}
+                    edge{cutCount === 1 ? "" : "s"} to disconnect cuttable access
+                    (when multiple secrets are combined, this may not be the fewest possible).
                   </>
                 )}
               </p>

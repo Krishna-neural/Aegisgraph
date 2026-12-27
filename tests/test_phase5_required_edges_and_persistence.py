@@ -474,3 +474,114 @@ def test_damaged_studio_rows_recover_without_crashing_or_activating_corrupt_grap
         }
         # Nexora stays intact and usable.
         assert c2.get("/studio/organisations/org_nexora").status_code == 200
+
+
+def test_org_wide_cut_filters_protected_paths_per_source_and_target(
+    tmp_path: Path,
+) -> None:
+    """founder -> token_f -> db (both required), intern -> token_shared -> db (both revocable),
+    db is critical. Org-wide cut must revoke intern's access, keep founder's intact, and
+    still report db as reachable by founder through required access across Overview,
+    remediation report, and Studio."""
+    graph = {
+        "nodes": [
+            {"id": "founder", "label": "Founder", "type": "user"},
+            {"id": "intern", "label": "Intern", "type": "user"},
+            {"id": "token_f", "label": "Founder Token", "type": "token"},
+            {"id": "token_shared", "label": "Shared Token", "type": "token"},
+            {"id": "db", "label": "Critical DB", "type": "secret", "sensitivity": "critical"},
+        ],
+        "edges": [
+            {"source": "founder", "target": "token_f", "revocable": True, "required": True},
+            {"source": "token_f", "target": "db", "revocable": True, "required": True},
+            {"source": "intern", "target": "token_shared", "revocable": True},
+            {"source": "token_shared", "target": "db", "revocable": True},
+        ],
+    }
+
+    client, _ = _make_client(tmp_path)
+    with client:
+        assert client.post("/graph/import", json=graph).status_code == 200
+
+        # 1. Overview
+        ov = client.get("/overview").json()
+        assert ov["critical"] == ["db"]
+        assert ov["revocations"] == [["intern", "token_shared"]]
+        assert ["founder", "token_f"] not in ov["revocations"]
+        assert ["token_f", "db"] not in ov["revocations"]
+        assert ov["message"] is not None
+        assert "db" in ov["message"]
+        assert "founder" in ov["message"]
+        assert "founder -> token_f -> db" in ov["message"]
+
+        # 2. Remediation report
+        rem = client.get("/remediation").json()
+        assert [m["edge"] for m in rem["min_cut_recommendations"]] == [
+            ["intern", "token_shared"]
+        ]
+        assert rem["reachable_critical_resources"] == ["db"]
+        assert rem["message"] is not None
+        assert "founder -> token_f -> db" in rem["message"]
+
+        # 3. Studio analysis & remediation preview
+        org = client.post(
+            "/studio/organisations",
+            json={"name": "Founder Intern Org", "initial_graph": graph},
+        ).json()
+        org_id = org["organisation_id"]
+        ver_id = org["active_version_id"]
+        st_an = client.get(
+            f"/studio/organisations/{org_id}/versions/{ver_id}/analysis"
+        ).json()
+        assert st_an["min_cut_edges"] == [["intern", "token_shared"]]
+        assert st_an["reachable_critical_resources"] == ["db"]
+        assert st_an["message"] is not None
+        assert "founder -> token_f -> db" in st_an["message"]
+
+        st_pv = client.post(
+            f"/studio/organisations/{org_id}/versions/{ver_id}/remediation/preview",
+            json={},
+        ).json()
+        assert st_pv["proposed_edges"] == [["intern", "token_shared"]]
+
+        # 4. Applying recommended cut disconnects intern while keeping founder -> db.
+        assert (
+            client.post("/revocations/apply", json={"edges": ov["revocations"]}).status_code
+            == 200
+        )
+        after = client.get("/overview").json()
+        assert after["critical"] == ["db"]
+        assert after["revocations"] == []
+        assert after["message"] is not None
+        assert "founder -> token_f -> db" in after["message"]
+        assert client.post("/simulate/compromise/intern").json()["critical"] == []
+        assert client.post("/simulate/compromise/founder").json()["critical"] == ["db"]
+
+
+def test_org_wide_cut_handles_same_source_protected_on_one_target_cuttable_on_another(
+    tmp_path: Path,
+) -> None:
+    """founder has a required path to db1 and a revocable path to db2 -> db2 is still cut."""
+    graph = {
+        "nodes": [
+            {"id": "founder", "label": "Founder", "type": "user"},
+            {"id": "tok_req", "label": "Req Token", "type": "token"},
+            {"id": "tok_opt", "label": "Opt Token", "type": "token"},
+            {"id": "db1", "label": "DB 1", "type": "secret", "sensitivity": "critical"},
+            {"id": "db2", "label": "DB 2", "type": "secret", "sensitivity": "critical"},
+        ],
+        "edges": [
+            {"source": "founder", "target": "tok_req", "revocable": True, "required": True},
+            {"source": "tok_req", "target": "db1", "revocable": True, "required": True},
+            {"source": "founder", "target": "tok_opt", "revocable": True},
+            {"source": "tok_opt", "target": "db2", "revocable": True},
+        ],
+    }
+    client, _ = _make_client(tmp_path)
+    with client:
+        assert client.post("/graph/import", json=graph).status_code == 200
+        ov = client.get("/overview").json()
+        assert ov["critical"] == ["db1", "db2"]
+        assert ov["revocations"] == [["founder", "tok_opt"]]
+        assert ov["message"] is not None
+        assert "founder -> tok_req -> db1" in ov["message"]

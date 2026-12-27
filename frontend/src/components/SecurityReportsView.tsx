@@ -69,7 +69,7 @@ export function SecurityReportsView({ connectionState }: { connectionState: Conn
       `- Graph Hash: ${analysis?.canonical_graph_hash ?? "N/A"}`,
       `- Nodes: ${analysis?.node_count ?? 0} | Edges: ${analysis?.edge_count ?? 0}`,
       `- Critical Secrets: ${analysis?.critical_resource_count ?? 0} (${analysis?.reachable_critical_count ?? 0} reachable)`,
-      `- Minimum-Cut Recommendations: ${analysis?.min_cut_edges.length ?? 0}`,
+      `- Recommended Cut Edges: ${analysis?.min_cut_edges.length ?? 0}`,
       `- Non-Revocable Paths: ${analysis?.unfixable_paths.length ?? 0}`,
       `- Reproducible Comparisons: ${comparisons.length}`,
       `- Simulation Audit Events: ${auditEvents.length}`,
@@ -99,7 +99,7 @@ export function SecurityReportsView({ connectionState }: { connectionState: Conn
             Security reports
           </h1>
           <p className="mt-1 text-[13px] text-[#9E9EA9]">
-            Export verifiable synthetic organisation analysis, minimum-cut findings, comparisons, and audit evidence.
+            Export verifiable synthetic organisation analysis, recommended revocable cut findings, comparisons, and audit evidence.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

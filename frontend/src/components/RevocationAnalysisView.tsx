@@ -126,7 +126,7 @@ export function RevocationAnalysisView({
           </h1>
           <p className="mt-1 text-[13px] text-[#9E9EA9]">
             Choose a starting node (or organization-wide) to inspect reachable critical
-            secrets, shortest paths, minimum-cut recommendations, and revocable edges.
+            secrets, shortest paths, recommended revocable cuts (combined per secret, not guaranteed fewest globally), and revocable edges.
           </p>
         </div>
 
@@ -196,7 +196,7 @@ export function RevocationAnalysisView({
             <div className="rounded-xl border border-[#25252B] bg-[#101013] p-6 lg:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-[12px] font-medium tracking-[0.25px] text-[#9E9EA9]">
-                  Recommended minimum cut
+                  Recommended revocable cut
                 </div>
                 {activeData && activeData.revocations.length > 0 && (
                   <button
