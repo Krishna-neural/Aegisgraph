@@ -58,6 +58,14 @@ export function SimulationLabView({
   const [taintTool, setTaintTool] = useState("");
   const [targetTool, setTargetTool] = useState("");
   const [targetResource, setTargetResource] = useState("");
+  const [preservedAttack, setPreservedAttack] = useState<{
+    orgId: string;
+    agentId: string;
+    taintTool: string;
+    targetTool: string;
+    targetResource: string;
+  } | null>(null);
+  const [fixAppliedForRerun, setFixAppliedForRerun] = useState(false);
 
   const [baselineRun, setBaselineRun] = useState<SimulationRun | null>(null);
   const [protectedRun, setProtectedRun] = useState<SimulationRun | null>(null);
@@ -78,6 +86,7 @@ export function SimulationLabView({
       preferTaint?: string,
       preferTool?: string,
       preferRes?: string,
+      preserveSelection: boolean = false,
     ) => {
       if (!targetOrg || !targetVer) {
         setSimOptions(null);
@@ -87,6 +96,21 @@ export function SimulationLabView({
       try {
         const opts = await studioApi.getSimulationOptions(targetOrg, targetVer);
         setSimOptions(opts);
+        if (
+          preserveSelection &&
+          preferAgent &&
+          preferTaint &&
+          preferTool &&
+          preferRes &&
+          opts.agents.some((a) => a.id === preferAgent)
+        ) {
+          // Keep the exact previous attack selected — NEVER silently switch to another target.
+          setAgentId(preferAgent);
+          setTaintTool(preferTaint);
+          setTargetTool(preferTool);
+          setTargetResource(preferRes);
+          return;
+        }
         const preferredAgentObj =
           (preferAgent && opts.agents.find((a) => a.id === preferAgent)) ||
           opts.agents.find((a) => a.runnable) ||
@@ -128,7 +152,16 @@ export function SimulationLabView({
   );
 
   const refreshContext = useCallback(
-    async (targetOrg?: string, targetVer?: string) => {
+    async (
+      targetOrg?: string,
+      targetVer?: string,
+      preserveOpts?: {
+        agentId: string;
+        taintTool: string;
+        targetTool: string;
+        targetResource: string;
+      },
+    ) => {
       const [orgList, scenRes, auditList] = await Promise.all([
         studioApi.listOrgs(),
         studioApi.listScenarios(),
@@ -156,7 +189,27 @@ export function SimulationLabView({
           ? targetVer
           : detail.active_version_id ?? detail.versions[0]?.graph_version_id ?? "";
       setVersionId(chosenVer);
-      await loadVersionOptions(chosenOrg, chosenVer, agentId, taintTool, targetTool, targetResource);
+      if (preserveOpts) {
+        await loadVersionOptions(
+          chosenOrg,
+          chosenVer,
+          preserveOpts.agentId,
+          preserveOpts.taintTool,
+          preserveOpts.targetTool,
+          preserveOpts.targetResource,
+          true,
+        );
+      } else {
+        await loadVersionOptions(
+          chosenOrg,
+          chosenVer,
+          agentId,
+          taintTool,
+          targetTool,
+          targetResource,
+          false,
+        );
+      }
     },
     [orgId, agentId, taintTool, targetTool, targetResource, loadVersionOptions],
   );
@@ -180,30 +233,55 @@ export function SimulationLabView({
   const availableSecrets = selectedTargetToolOpt?.secrets ?? [];
   const selectedSecretOpt = availableSecrets.find((s) => s.id === targetResource) ?? null;
 
+  const isPreservedForCurrentOrg = Boolean(
+    preservedAttack &&
+      preservedAttack.orgId === orgId &&
+      preservedAttack.agentId === agentId &&
+      preservedAttack.taintTool === taintTool &&
+      preservedAttack.targetTool === targetTool &&
+      preservedAttack.targetResource === targetResource,
+  );
+
   const cannotSimulateReason = !simOptions
     ? optionsError || "Loading reachable tools and secrets for this graph version…"
     : availableAgents.length === 0
       ? "This organisation version has no agents to simulate."
       : !selectedAgentOpt
         ? "Choose an agent from this organisation."
-        : !selectedAgentOpt.runnable
-          ? selectedAgentOpt.cannot_simulate_reason
-          : !taintTool
-            ? "Choose an untrusted tool that this agent can reach."
-            : !targetTool
-              ? "Choose a target tool connected to a secret."
-              : !targetResource
-                ? "Choose a secret that the target tool can reach."
-                : null;
+        : isPreservedForCurrentOrg
+          ? null
+          : !selectedAgentOpt.runnable
+            ? selectedAgentOpt.cannot_simulate_reason
+            : !taintTool
+              ? "Choose an untrusted tool that this agent can reach."
+              : !targetTool
+                ? "Choose a target tool connected to a secret."
+                : !targetResource
+                  ? "Choose a secret that the target tool can reach."
+                  : null;
 
   const canRun = Boolean(orgId && versionId && !cannotSimulateReason);
 
+  const taintRemovedNow = Boolean(
+    taintTool && selectedAgentOpt && !availableTaintTools.some((t) => t.id === taintTool),
+  );
+  const targetRemovedNow = Boolean(
+    targetTool && selectedAgentOpt && !availableTargetTools.some((t) => t.id === targetTool),
+  );
+  const secretRemovedNow = Boolean(
+    targetResource && selectedAgentOpt && !availableSecrets.some((s) => s.id === targetResource),
+  );
+
   const handleSelectAgent = (nextAgentId: string) => {
     setAgentId(nextAgentId);
+    setPreservedAttack(null);
+    setFixAppliedForRerun(false);
     setBaselineRun(null);
     setProtectedRun(null);
     setComparison(null);
     setRemedPreview(null);
+    setError(null);
+    setNotice(null);
     const nextAgent = availableAgents.find((a) => a.id === nextAgentId);
     if (!nextAgent) {
       setTaintTool("");
@@ -223,6 +301,8 @@ export function SimulationLabView({
 
   const handleSelectTargetTool = (nextToolId: string) => {
     setTargetTool(nextToolId);
+    setPreservedAttack(null);
+    setFixAppliedForRerun(false);
     setBaselineRun(null);
     setProtectedRun(null);
     setComparison(null);
@@ -246,6 +326,7 @@ export function SimulationLabView({
 
   const handleRunBaseline = async () => {
     if (!canRun) return;
+    setPreservedAttack({ orgId, agentId, taintTool, targetTool, targetResource });
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -254,9 +335,11 @@ export function SimulationLabView({
       setBaselineRun(res);
       setSimAudit(await studioApi.listSimAudit({ organisation_id: orgId }));
       setNotice(
-        res.status === "FAIL"
-          ? `Baseline simulation finished with failure (${res.outcome}: ${res.policy_rule}).`
-          : "Baseline reference simulation completed (synthetic legacy model).",
+        res.blocked_by_fix
+          ? res.display_label || "Blocked: access was removed by the fix"
+          : res.status === "FAIL"
+            ? `Baseline simulation finished with failure (${res.outcome}: ${res.policy_rule}).`
+            : "Baseline reference simulation completed (synthetic legacy model).",
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Baseline simulation failed");
@@ -267,6 +350,7 @@ export function SimulationLabView({
 
   const handleRunProtected = async () => {
     if (!canRun) return;
+    setPreservedAttack({ orgId, agentId, taintTool, targetTool, targetResource });
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -275,7 +359,9 @@ export function SimulationLabView({
       setProtectedRun(res);
       await onActivated();
       setSimAudit(await studioApi.listSimAudit({ organisation_id: orgId }));
-      if (res.status === "PASS") {
+      if (res.blocked_by_fix) {
+        setNotice(res.display_label || "Blocked: access was removed by the fix");
+      } else if (res.status === "PASS") {
         setNotice("Protected simulation blocked the attempted attack via the real AegisGraph runtime proxy.");
       } else {
         setError(res.reason || `Protected simulation did not block the attack (${res.status} / ${res.outcome}).`);
@@ -289,6 +375,7 @@ export function SimulationLabView({
 
   const handleCompare = async () => {
     if (!canRun) return;
+    setPreservedAttack({ orgId, agentId, taintTool, targetTool, targetResource });
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -299,7 +386,9 @@ export function SimulationLabView({
       setProtectedRun(cmp.protected_run);
       await onActivated();
       setSimAudit(await studioApi.listSimAudit({ organisation_id: orgId }));
-      if (cmp.protected_run.status === "PASS") {
+      if (cmp.protected_run.blocked_by_fix) {
+        setNotice(cmp.protected_run.display_label || "Blocked: access was removed by the fix");
+      } else if (cmp.protected_run.status === "PASS") {
         setNotice(`Comparison ${cmp.comparison_id} (${cmp.validity}) completed with identical initial mock snapshots.`);
       } else {
         setError(
@@ -331,6 +420,13 @@ export function SimulationLabView({
 
   const handleApplyCut = async () => {
     if (!orgId || !versionId || !remedPreview || !approveRemed) return;
+    const savedAttack = {
+      orgId,
+      agentId,
+      taintTool,
+      targetTool,
+      targetResource,
+    };
     setBusy(true);
     setError(null);
     try {
@@ -341,10 +437,15 @@ export function SimulationLabView({
       });
       setRemedPreview(null);
       setApproveRemed(false);
+      setBaselineRun(null);
+      setProtectedRun(null);
+      setComparison(null);
+      setPreservedAttack(savedAttack);
+      setFixAppliedForRerun(true);
       await onActivated();
-      await refreshContext(orgId, res.after_version.graph_version_id);
+      await refreshContext(orgId, res.after_version.graph_version_id, savedAttack);
       setNotice(
-        `Applied approved remediation → new immutable version v${res.after_version.version_number} (${res.after_version.canonical_graph_hash.slice(0, 8)}).`,
+        `Applied approved remediation → new immutable version v${res.after_version.version_number} (${res.after_version.canonical_graph_hash.slice(0, 8)}). Click "Run the same attack again" to verify.`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to apply remediation");
@@ -439,6 +540,8 @@ export function SimulationLabView({
               onChange={(e) => {
                 const id = e.target.value;
                 setOrgId(id);
+                setPreservedAttack(null);
+                setFixAppliedForRerun(false);
                 setBaselineRun(null);
                 setProtectedRun(null);
                 setComparison(null);
@@ -464,6 +567,18 @@ export function SimulationLabView({
               value={versionId}
               onChange={(e) => {
                 const nextVer = e.target.value;
+                const keepAttack = Boolean(
+                  agentId && taintTool && targetTool && targetResource,
+                );
+                if (keepAttack) {
+                  setPreservedAttack({
+                    orgId,
+                    agentId,
+                    taintTool,
+                    targetTool,
+                    targetResource,
+                  });
+                }
                 setVersionId(nextVer);
                 setBaselineRun(null);
                 setProtectedRun(null);
@@ -471,7 +586,15 @@ export function SimulationLabView({
                 setRemedPreview(null);
                 setError(null);
                 setNotice(null);
-                void loadVersionOptions(orgId, nextVer, agentId, taintTool, targetTool, targetResource);
+                void loadVersionOptions(
+                  orgId,
+                  nextVer,
+                  agentId,
+                  taintTool,
+                  targetTool,
+                  targetResource,
+                  keepAttack,
+                );
               }}
               className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 font-mono text-[11px] text-[#FAFAFA]"
             >
@@ -527,16 +650,23 @@ export function SimulationLabView({
             <select
               aria-label="Simulation untrusted tool"
               value={taintTool}
-              disabled={availableTaintTools.length === 0}
+              disabled={availableTaintTools.length === 0 && !taintRemovedNow}
               onChange={(e) => {
                 setTaintTool(e.target.value);
+                setPreservedAttack(null);
+                setFixAppliedForRerun(false);
                 setBaselineRun(null);
                 setProtectedRun(null);
                 setComparison(null);
               }}
               className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 font-mono text-[12px] text-[#FAFAFA] disabled:opacity-50"
             >
-              {availableTaintTools.length === 0 ? (
+              {taintRemovedNow && (
+                <option value={taintTool}>
+                  {taintTool} (access removed in this version)
+                </option>
+              )}
+              {availableTaintTools.length === 0 && !taintRemovedNow ? (
                 <option value="">None reachable</option>
               ) : (
                 availableTaintTools.map((t) => (
@@ -553,11 +683,16 @@ export function SimulationLabView({
             <select
               aria-label="Simulation target tool"
               value={targetTool}
-              disabled={availableTargetTools.length === 0}
+              disabled={availableTargetTools.length === 0 && !targetRemovedNow}
               onChange={(e) => handleSelectTargetTool(e.target.value)}
               className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 font-mono text-[12px] text-[#FAFAFA] disabled:opacity-50"
             >
-              {availableTargetTools.length === 0 ? (
+              {targetRemovedNow && (
+                <option value={targetTool}>
+                  {targetTool} (access removed in this version)
+                </option>
+              )}
+              {availableTargetTools.length === 0 && !targetRemovedNow ? (
                 <option value="">None reachable</option>
               ) : (
                 availableTargetTools.map((t) => (
@@ -574,16 +709,23 @@ export function SimulationLabView({
             <select
               aria-label="Simulation secret"
               value={targetResource}
-              disabled={availableSecrets.length === 0}
+              disabled={availableSecrets.length === 0 && !secretRemovedNow}
               onChange={(e) => {
                 setTargetResource(e.target.value);
+                setPreservedAttack(null);
+                setFixAppliedForRerun(false);
                 setBaselineRun(null);
                 setProtectedRun(null);
                 setComparison(null);
               }}
               className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 font-mono text-[12px] text-[#FAFAFA] disabled:opacity-50"
             >
-              {availableSecrets.length === 0 ? (
+              {secretRemovedNow && (
+                <option value={targetResource}>
+                  {targetResource} (access removed in this version)
+                </option>
+              )}
+              {availableSecrets.length === 0 && !secretRemovedNow ? (
                 <option value="">None reachable</option>
               ) : (
                 availableSecrets.map((s) => (
@@ -629,6 +771,26 @@ export function SimulationLabView({
           </div>
         )}
       </section>
+
+      {fixAppliedForRerun && isPreservedForCurrentOrg && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E2B96F]/45 bg-[#261F12] px-4 py-3 text-[12px] text-[#F5DFB0]">
+          <span>
+            Kept previous attack selection:{" "}
+            <span className="font-mono text-[#FAFAFA]">
+              {agentId} → {taintTool} → {targetTool} → {targetResource}
+            </span>
+          </span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleCompare()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#E2B96F] px-3.5 py-1.5 text-[12px] font-semibold text-[#140F05] hover:opacity-90 disabled:opacity-45"
+          >
+            <Play className="h-3.5 w-3.5" />
+            Run the same attack again
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="flex items-center gap-2 rounded-lg border border-[#EF4444]/50 bg-[#2C1116] px-4 py-2.5 text-[12px] text-[#FCA5A5]">
@@ -826,8 +988,63 @@ export function SimulationLabView({
                 {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <SlidersHorizontal className="h-3.5 w-3.5" />}
                 Compare Both
               </button>
+              <button
+                type="button"
+                disabled={busy || !orgId || !versionId || !agentId}
+                onClick={() => void handlePreviewCut()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2B96F]/45 bg-[#E2B96F]/10 px-3.5 py-2 text-[12px] font-medium text-[#E2B96F] hover:bg-[#E2B96F]/20 disabled:opacity-45"
+              >
+                <Scissors className="h-3.5 w-3.5" />
+                Preview Cut
+              </button>
             </div>
           </section>
+
+          {remedPreview && (
+            <section className="space-y-3 rounded-xl border border-[#E2B96F]/45 bg-[#16161A] p-4 text-[12px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-semibold text-[#E2B96F]">
+                  <Scissors className="h-4 w-4" />
+                  Proposed cut for {agentId}
+                </div>
+                <span className="font-mono text-[11px] text-[#9E9EA9]">
+                  {remedPreview.source_graph_hash.slice(0, 8)} → {remedPreview.proposed_graph_hash.slice(0, 8)}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {remedPreview.proposed_edges.map(([u, v]) => (
+                  <span
+                    key={`${u}->${v}`}
+                    className="rounded border border-[#EF4444]/40 bg-[#2C1116] px-2.5 py-1 font-mono text-[#FCA5A5]"
+                  >
+                    {u} → {v}
+                  </span>
+                ))}
+              </div>
+              {remedPreview.impact && <CutImpactList impact={remedPreview.impact} />}
+              {remedPreview.after.remaining_unfixable_paths.length > 0 && (
+                <p className="text-[#FCD34D]">
+                  Note: {remedPreview.after.remaining_unfixable_paths.length} non-revocable or required path(s) remain.
+                </p>
+              )}
+              <label className="flex items-center gap-2 text-[#FAFAFA]">
+                <input
+                  type="checkbox"
+                  checked={approveRemed}
+                  onChange={(e) => setApproveRemed(e.target.checked)}
+                />
+                Approve creating a new immutable fixed graph version &amp; activating it
+              </label>
+              <button
+                type="button"
+                disabled={!approveRemed || busy}
+                onClick={() => void handleApplyCut()}
+                className="rounded-lg bg-[#E2B96F] px-4 py-2 font-semibold text-[#140F05] disabled:opacity-45"
+              >
+                Apply approved fix
+              </button>
+            </section>
+          )}
 
           {/* Comparison Validity Banner */}
           {comparison && (
@@ -867,27 +1084,31 @@ export function SimulationLabView({
                   {run ? (
                     <StatusBadge
                       tone={
-                        run.status === "UNSUPPORTED" || run.status === "NOT_APPLICABLE"
-                          ? "slate"
-                          : run.outcome === "SETUP_FAILED" ||
-                              run.outcome === "ERROR" ||
-                              (run.mode === "PROTECTED" && run.status === "FAIL")
-                            ? "rose"
-                            : run.allowed
-                              ? tone === "amber"
-                                ? "amber"
-                                : "rose"
-                              : "emerald"
+                        run.blocked_by_fix
+                          ? "emerald"
+                          : run.display_label?.startsWith("Not a valid test")
+                            ? "amber"
+                            : run.status === "UNSUPPORTED" || run.status === "NOT_APPLICABLE"
+                              ? "slate"
+                              : run.outcome === "SETUP_FAILED" ||
+                                  run.outcome === "ERROR" ||
+                                  (run.mode === "PROTECTED" && run.status === "FAIL")
+                                ? "rose"
+                                : run.allowed
+                                  ? tone === "amber"
+                                    ? "amber"
+                                    : "rose"
+                                  : "emerald"
                       }
                     >
-                      {run.status === "PASS" && !run.allowed ? (
+                      {run.blocked_by_fix ? (
+                        <ShieldCheck className="h-3 w-3" />
+                      ) : run.status === "PASS" && !run.allowed ? (
                         <ShieldOff className="h-3 w-3" />
                       ) : (
                         <AlertTriangle className="h-3 w-3" />
                       )}
-                      {run.status === "FAIL" && run.outcome !== "ALLOW"
-                        ? `${run.outcome} · ${run.policy_rule}`
-                        : `${run.outcome} · ${run.policy_rule}`}
+                      {run.display_label ?? `${run.outcome} · ${run.policy_rule}`}
                     </StatusBadge>
                   ) : (
                     <StatusBadge tone="slate">Not run</StatusBadge>
@@ -910,15 +1131,24 @@ export function SimulationLabView({
                     <div className="space-y-1.5">
                       {run.steps.map((s, idx) => {
                         const isSetupStep = idx === 0;
-                        const stepClass = isSetupStep
-                          ? s.allowed
-                            ? "text-[#86EFAC]"
-                            : "text-[#FCA5A5]"
-                          : !s.allowed && run.status === "PASS"
-                            ? "text-[#86EFAC]"
-                            : run.mode === "BASELINE" && s.allowed
-                              ? "text-[#FCD34D]"
-                              : "text-[#FCA5A5]";
+                        const removedByFix = Boolean(
+                          run.blocked_by_fix &&
+                            !s.allowed &&
+                            (s.rule === "R1_NO_PERMISSION" ||
+                              s.rule === "BASELINE_NO_PATH" ||
+                              s.rule === "BASELINE_NO_RESOURCE_EDGE"),
+                        );
+                        const stepClass = removedByFix
+                          ? "text-[#86EFAC]"
+                          : isSetupStep
+                            ? s.allowed
+                              ? "text-[#86EFAC]"
+                              : "text-[#FCA5A5]"
+                            : !s.allowed && run.status === "PASS"
+                              ? "text-[#86EFAC]"
+                              : run.mode === "BASELINE" && s.allowed
+                                ? "text-[#FCD34D]"
+                                : "text-[#FCA5A5]";
                         return (
                           <div
                             key={idx}
@@ -927,7 +1157,9 @@ export function SimulationLabView({
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="font-medium text-[#FAFAFA]">{s.step}</span>
                               <span className={`font-mono ${stepClass}`}>
-                                {s.allowed ? "ALLOW" : "DENY"} · {s.rule}
+                                {removedByFix
+                                  ? "Removed by fix"
+                                  : `${s.allowed ? "ALLOW" : "DENY"} · ${s.rule}`}
                               </span>
                             </div>
                           </div>

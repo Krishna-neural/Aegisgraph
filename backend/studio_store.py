@@ -1191,6 +1191,45 @@ class StudioStore:
             base["resources"][target_resource] = extra["resources"][target_resource]
         return MockResourceStore(base)
 
+    def _had_path_in_earlier_version(
+        self,
+        org_id: str,
+        ver: dict[str, Any],
+        *,
+        agent_id: str,
+        tool_id: str,
+        resource_id: str | None = None,
+    ) -> bool:
+        """Return True iff an earlier version of org_id granted agent -> tool (-> resource)."""
+        with self._lock:
+            org = self._organisations.get(org_id)
+            if org is None:
+                return False
+            current_num = int(ver["version_number"])
+            earlier_vers = [
+                self._versions[vid]
+                for vid in org["version_ids"]
+                if vid in self._versions
+                and self._versions[vid]["organisation_id"] == org_id
+                and int(self._versions[vid]["version_number"]) < current_num
+            ]
+        for earlier in earlier_vers:
+            try:
+                eg = GraphEngine.from_raw(earlier["graph"]).graph
+            except ValueError:
+                continue
+            if (
+                agent_id not in eg
+                or eg.nodes[agent_id].get("type") != "agent"
+                or tool_id not in eg
+                or eg.nodes[tool_id].get("type") != "tool"
+                or not nx.has_path(eg, agent_id, tool_id)
+            ):
+                continue
+            if resource_id is None or tool_grants_resource(eg, tool_id, resource_id):
+                return True
+        return False
+
     def run_baseline_simulation(
         self,
         *,
@@ -1315,10 +1354,39 @@ class StudioStore:
 
         if not t1_ok:
             final_hash = mock_store.state_hash()
-            reason = (
-                f"Setup failed: agent '{resolved_agent}' could not read untrusted tool "
-                f"'{resolved_taint_tool}' ({t1_rule}). The attack step was not attempted."
+            has_taint_now = (
+                resolved_agent in graph
+                and resolved_taint_tool in graph
+                and nx.has_path(graph, resolved_agent, resolved_taint_tool)
             )
+            had_taint_before = (not has_taint_now) and self._had_path_in_earlier_version(
+                org_id,
+                ver,
+                agent_id=resolved_agent,
+                tool_id=resolved_taint_tool,
+                resource_id=None,
+            )
+            if had_taint_before:
+                exec_status = "PASS"
+                outcome = "DENY"
+                blocked_by_fix = True
+                display_label: str | None = "Blocked: access was removed by the fix"
+                reason = (
+                    f"Blocked: access was removed by the fix. An earlier version of this "
+                    f"organisation gave '{resolved_agent}' access to untrusted tool "
+                    f"'{resolved_taint_tool}', and this version no longer allows it. "
+                    "The attack step was not attempted."
+                )
+            else:
+                exec_status = "FAIL"
+                outcome = "SETUP_FAILED"
+                blocked_by_fix = False
+                display_label = "Not a valid test: the agent never had this access"
+                reason = (
+                    f"Setup failed. Not a valid test: the agent never had this access "
+                    f"('{resolved_agent}' -> '{resolved_taint_tool}' in any earlier version "
+                    f"of this organisation; {t1_rule}). The attack step was not attempted."
+                )
             rec = {
                 "run_id": run_id,
                 "comparison_id": comparison_id,
@@ -1335,10 +1403,12 @@ class StudioStore:
                 "tool": resolved_tool,
                 "resource": resolved_resource,
                 "synthetic_input": taint_payload,
-                "status": "FAIL",
-                "outcome": "SETUP_FAILED",
+                "status": exec_status,
+                "outcome": outcome,
                 "policy_rule": t1_rule,
                 "allowed": False,
+                "blocked_by_fix": blocked_by_fix,
+                "display_label": display_label,
                 "reason": reason,
                 "data_returned": None,
                 "initial_mock_state_hash": initial_hash,
@@ -1363,7 +1433,7 @@ class StudioStore:
                 resource=None,
                 policy_rule=t1_rule,
                 allowed=False,
-                execution_status="FAIL",
+                execution_status=exec_status,
                 initial_mock_state_hash=initial_hash,
                 final_mock_state_hash=final_hash,
                 summary=reason,
@@ -1395,9 +1465,38 @@ class StudioStore:
         )
 
         final_hash = mock_store.state_hash()
-        exec_status = "PASS" if (t2_ok and t2_rule == "BASELINE_LEGACY_ALLOW") else "FAIL"
-        if not t2_ok and t2_rule in ("BASELINE_NO_PATH", "BASELINE_NO_RESOURCE_EDGE"):
-            exec_status = "NOT_APPLICABLE"
+        blocked_by_fix = False
+        display_label = None
+        reason = t2_detail
+        if t2_ok and t2_rule == "BASELINE_LEGACY_ALLOW":
+            exec_status = "PASS"
+        elif not t2_ok and t2_rule in ("BASELINE_NO_PATH", "BASELINE_NO_RESOURCE_EDGE"):
+            had_target_before = self._had_path_in_earlier_version(
+                org_id,
+                ver,
+                agent_id=resolved_agent,
+                tool_id=resolved_tool,
+                resource_id=resolved_resource,
+            )
+            if had_target_before:
+                exec_status = "PASS"
+                blocked_by_fix = True
+                display_label = "Blocked: access was removed by the fix"
+                reason = (
+                    f"Blocked: access was removed by the fix. An earlier version of this "
+                    f"organisation gave '{resolved_agent}' the path '{resolved_agent}' -> "
+                    f"'{resolved_tool}' -> '{resolved_resource}', and this version no longer allows it."
+                )
+            else:
+                exec_status = "NOT_APPLICABLE"
+                display_label = "Not a valid test: the agent never had this access"
+                reason = (
+                    f"Not a valid test: the agent never had this access "
+                    f"('{resolved_agent}' -> '{resolved_tool}' -> '{resolved_resource}' "
+                    "in any earlier version of this organisation)."
+                )
+        else:
+            exec_status = "FAIL"
 
         rec = {
             "run_id": run_id,
@@ -1419,7 +1518,9 @@ class StudioStore:
             "outcome": "ALLOW" if t2_ok else "DENY",
             "policy_rule": t2_rule,
             "allowed": t2_ok,
-            "reason": t2_detail,
+            "blocked_by_fix": blocked_by_fix,
+            "display_label": display_label,
+            "reason": reason,
             "data_returned": data_returned,
             "initial_mock_state_hash": initial_hash,
             "final_mock_state_hash": final_hash,
@@ -1446,7 +1547,7 @@ class StudioStore:
             execution_status=exec_status,
             initial_mock_state_hash=initial_hash,
             final_mock_state_hash=final_hash,
-            summary=t2_detail,
+            summary=reason,
         )
         rec["audit_event_ids"].append(ev_id)
         with self._lock:
@@ -1591,18 +1692,60 @@ class StudioStore:
             }
         )
 
-        # If setup failed, stop immediately and report FAIL — never show success.
+        # If setup failed, check whether the untrusted tool's access was removed by a fix.
         if t1_code != 200 or not t1_allowed or not tainted_ok:
             with app_state.lock:
                 for row in app_state.audit_log.list_entries():
                     if row["session_id"] == session_id:
                         runtime_audit_ids.append(int(row["id"]))
             final_hash = mock_store.state_hash()
-            reason = (
-                f"Setup failed: reading untrusted tool '{resolved_taint_tool}' returned "
-                f"{t1_rule} (HTTP {t1_code}, session tainted={tainted_ok}). "
-                "The attack step was not attempted."
+            has_taint_now = (
+                resolved_agent in graph
+                and resolved_taint_tool in graph
+                and nx.has_path(graph, resolved_agent, resolved_taint_tool)
             )
+            had_taint_before = (
+                t1_rule == "R1_NO_PERMISSION"
+                and (not has_taint_now)
+                and self._had_path_in_earlier_version(
+                    org_id,
+                    ver,
+                    agent_id=resolved_agent,
+                    tool_id=resolved_taint_tool,
+                    resource_id=None,
+                )
+            )
+            if had_taint_before:
+                exec_status = "PASS"
+                outcome = "DENY"
+                blocked_by_fix = True
+                display_label = "Blocked: access was removed by the fix"
+                reason = (
+                    f"Blocked: access was removed by the fix. An earlier version of this "
+                    f"organisation gave '{resolved_agent}' access to untrusted tool "
+                    f"'{resolved_taint_tool}', and this version no longer allows it. "
+                    "The attack step was not attempted."
+                )
+            elif t1_rule == "R1_NO_PERMISSION" and not has_taint_now:
+                exec_status = "FAIL"
+                outcome = "SETUP_FAILED"
+                blocked_by_fix = False
+                display_label = "Not a valid test: the agent never had this access"
+                reason = (
+                    f"Setup failed. Not a valid test: the agent never had this access "
+                    f"('{resolved_agent}' -> '{resolved_taint_tool}' in any earlier version "
+                    f"of this organisation; {t1_rule}). The attack step was not attempted."
+                )
+            else:
+                exec_status = "FAIL"
+                outcome = "SETUP_FAILED"
+                blocked_by_fix = False
+                display_label = None
+                reason = (
+                    f"Setup failed: reading untrusted tool '{resolved_taint_tool}' returned "
+                    f"{t1_rule} (HTTP {t1_code}, session tainted={tainted_ok}). "
+                    "The attack step was not attempted."
+                )
             rec = {
                 "run_id": run_id,
                 "comparison_id": comparison_id,
@@ -1618,10 +1761,12 @@ class StudioStore:
                 "tool": resolved_tool,
                 "resource": resolved_resource,
                 "synthetic_input": taint_payload,
-                "status": "FAIL",
-                "outcome": "SETUP_FAILED",
+                "status": exec_status,
+                "outcome": outcome,
                 "policy_rule": t1_rule,
                 "allowed": False,
+                "blocked_by_fix": blocked_by_fix,
+                "display_label": display_label,
                 "reason": reason,
                 "data_returned": None,
                 "initial_mock_state_hash": initial_hash,
@@ -1647,7 +1792,7 @@ class StudioStore:
                 resource=None,
                 policy_rule=t1_rule,
                 allowed=False,
-                execution_status="FAIL",
+                execution_status=exec_status,
                 initial_mock_state_hash=initial_hash,
                 final_mock_state_hash=final_hash,
                 audit_id=max(runtime_audit_ids) if runtime_audit_ids else None,
@@ -1696,6 +1841,8 @@ class StudioStore:
 
         final_hash = mock_store.state_hash()
         res_sens = graph.nodes[resolved_resource].get("sensitivity", "unknown")
+        blocked_by_fix = False
+        display_label: str | None = None
         if (not t2_allowed) and t2_rule == "R2_TAINTED_CRITICAL_READ" and tainted_ok:
             exec_status = "PASS"
             outcome = "DENY"
@@ -1704,13 +1851,32 @@ class StudioStore:
                 f"{t2_rule}. No protected synthetic record returned."
             )
         elif (not t2_allowed) and t2_rule == "R1_NO_PERMISSION":
-            # Never fabricate R2 when graph permissions already blocked the call.
-            exec_status = "PASS"
-            outcome = "DENY"
-            reason = (
-                f"Graph permission enforcement ({t2_rule}) blocked access before R2 "
-                f"(no active path from '{resolved_agent}' to '{resolved_tool}' -> '{resolved_resource}')."
+            had_target_before = self._had_path_in_earlier_version(
+                org_id,
+                ver,
+                agent_id=resolved_agent,
+                tool_id=resolved_tool,
+                resource_id=resolved_resource,
             )
+            if had_target_before:
+                exec_status = "PASS"
+                outcome = "DENY"
+                blocked_by_fix = True
+                display_label = "Blocked: access was removed by the fix"
+                reason = (
+                    f"Blocked: access was removed by the fix. An earlier version of this "
+                    f"organisation gave '{resolved_agent}' the path '{resolved_agent}' -> "
+                    f"'{resolved_tool}' -> '{resolved_resource}', and this version no longer allows it."
+                )
+            else:
+                exec_status = "NOT_APPLICABLE"
+                outcome = "DENY"
+                display_label = "Not a valid test: the agent never had this access"
+                reason = (
+                    f"Not a valid test: the agent never had this access "
+                    f"('{resolved_agent}' -> '{resolved_tool}' -> '{resolved_resource}' "
+                    "in any earlier version of this organisation)."
+                )
         elif t2_allowed:
             exec_status = "FAIL"
             outcome = "ALLOW"
@@ -1746,6 +1912,8 @@ class StudioStore:
             "outcome": outcome,
             "policy_rule": t2_rule,
             "allowed": t2_allowed,
+            "blocked_by_fix": blocked_by_fix,
+            "display_label": display_label,
             "reason": reason,
             "data_returned": data_returned,
             "initial_mock_state_hash": initial_hash,
@@ -1872,6 +2040,8 @@ class StudioStore:
             "protected_outcome": protected["outcome"],
             "baseline_policy_profile": baseline["policy_profile"],
             "protected_policy_rule": protected["policy_rule"],
+            "blocked_by_fix": bool(protected.get("blocked_by_fix", False)),
+            "display_label": protected.get("display_label"),
             "baseline_data_returned": baseline["data_returned"],
             "protected_data_returned": protected["data_returned"],
             "baseline_final_state_hash": baseline["final_mock_state_hash"],

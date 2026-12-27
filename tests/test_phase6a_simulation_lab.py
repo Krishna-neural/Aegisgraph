@@ -314,3 +314,156 @@ def test_setup_failure_and_invalid_combinations_reported_honestly(
         assert s_fail2["outcome"] == "SETUP_FAILED"
         assert len(s_fail2["steps"]) == 1
         assert s_fail2["steps"][0]["rule"] == "R1_NO_PERMISSION"
+
+
+def test_r1_after_fix_is_pass_only_when_earlier_version_had_exact_path(
+    tmp_path: Path,
+) -> None:
+    """R1_NO_PERMISSION counts as PASS (blocked_by_fix) ONLY if an earlier version
+    of the same organisation gave the agent that exact path (agent -> tool -> secret,
+    or agent -> taint_tool). Otherwise it must NOT count as PASS and must report
+    'Not a valid test: the agent never had this access'."""
+    client, _ = _make_client(tmp_path)
+    with client:
+        org_id, v1_id = _create_mail_org(client)
+
+        # 1. On v1, agent_helpdesk has path mail_read and crm_lookup -> sec_payments.
+        #    Attack is blocked by R2 (guard rule block, NOT blocked_by_fix).
+        v1_cmp = client.post(
+            "/studio/simulations/compare",
+            json={
+                "organisation_id": org_id,
+                "graph_version_id": v1_id,
+                "scenario_id": "compromised_support_session",
+                "agent_id": "agent_helpdesk",
+                "taint_tool": "mail_read",
+                "target_tool": "crm_lookup",
+                "target_resource": "sec_payments",
+            },
+        ).json()
+        assert v1_cmp["protected_policy_rule"] == "R2_TAINTED_CRITICAL_READ"
+        assert v1_cmp["protected_run"]["status"] == "PASS"
+        assert v1_cmp["protected_run"]["blocked_by_fix"] is False
+
+        # 2. Apply fix removing tok_help -> crm_lookup (creates v2).
+        ap = client.post(
+            f"/studio/organisations/{org_id}/versions/{v1_id}/remediation/apply",
+            json={
+                "edges": [["tok_help", "crm_lookup"]],
+                "approved": True,
+                "activate": True,
+            },
+        )
+        assert ap.status_code == 200
+        v2_id = ap.json()["after_version"]["graph_version_id"]
+
+        # Rerun the SAME attack on v2 -> PASS with blocked_by_fix=True!
+        v2_cmp = client.post(
+            "/studio/simulations/compare",
+            json={
+                "organisation_id": org_id,
+                "graph_version_id": v2_id,
+                "scenario_id": "compromised_support_session",
+                "agent_id": "agent_helpdesk",
+                "taint_tool": "mail_read",
+                "target_tool": "crm_lookup",
+                "target_resource": "sec_payments",
+            },
+        ).json()
+        assert v2_cmp["protected_policy_rule"] == "R1_NO_PERMISSION"
+        assert v2_cmp["protected_outcome"] == "DENY"
+        assert v2_cmp["protected_run"]["status"] == "PASS"
+        assert v2_cmp["protected_run"]["blocked_by_fix"] is True
+        assert (
+            v2_cmp["protected_run"]["display_label"]
+            == "Blocked: access was removed by the fix"
+        )
+        assert (
+            "blocked: access was removed by the fix"
+            in v2_cmp["protected_run"]["reason"].lower()
+        )
+        assert v2_cmp["baseline_run"]["blocked_by_fix"] is True
+
+        # 3. On v2, agent_helpdesk NEVER had access to other_secret_tool -> sec_unreachable.
+        #    MUST NOT count as PASS; must report "Not a valid test: the agent never had this access".
+        never_had = client.post(
+            "/studio/simulations/protected",
+            json={
+                "organisation_id": org_id,
+                "graph_version_id": v2_id,
+                "scenario_id": "compromised_support_session",
+                "agent_id": "agent_helpdesk",
+                "taint_tool": "mail_read",
+                "target_tool": "other_secret_tool",
+                "target_resource": "sec_unreachable",
+            },
+        ).json()
+        assert never_had["policy_rule"] == "R1_NO_PERMISSION"
+        assert never_had["status"] != "PASS"
+        assert never_had["blocked_by_fix"] is False
+        assert (
+            never_had["display_label"]
+            == "Not a valid test: the agent never had this access"
+        )
+        assert (
+            "not a valid test: the agent never had this access"
+            in never_had["reason"].lower()
+        )
+
+        # 4. Removing the untrusted tool's access (agent_helpdesk -> mail_read) creates v3.
+        ap3 = client.post(
+            f"/studio/organisations/{org_id}/versions/{v2_id}/remediation/apply",
+            json={
+                "edges": [["agent_helpdesk", "mail_read"]],
+                "approved": True,
+                "activate": True,
+            },
+        )
+        assert ap3.status_code == 200
+        v3_id = ap3.json()["after_version"]["graph_version_id"]
+
+        # Rerun with mail_read on v3 -> PASS with blocked_by_fix=True because v1/v2 had it!
+        v3_prot = client.post(
+            "/studio/simulations/protected",
+            json={
+                "organisation_id": org_id,
+                "graph_version_id": v3_id,
+                "scenario_id": "compromised_support_session",
+                "agent_id": "agent_helpdesk",
+                "taint_tool": "mail_read",
+                "target_tool": "crm_lookup",
+                "target_resource": "sec_payments",
+            },
+        ).json()
+        assert v3_prot["policy_rule"] == "R1_NO_PERMISSION"
+        assert v3_prot["status"] == "PASS"
+        assert v3_prot["blocked_by_fix"] is True
+        assert (
+            v3_prot["display_label"]
+            == "Blocked: access was removed by the fix"
+        )
+
+        # agent_isolated NEVER had mail_read in any earlier version -> MUST NOT be PASS.
+        never_taint = client.post(
+            "/studio/simulations/protected",
+            json={
+                "organisation_id": org_id,
+                "graph_version_id": v3_id,
+                "scenario_id": "compromised_support_session",
+                "agent_id": "agent_isolated",
+                "taint_tool": "mail_read",
+                "target_tool": "crm_lookup",
+                "target_resource": "sec_payments",
+            },
+        ).json()
+        assert never_taint["policy_rule"] == "R1_NO_PERMISSION"
+        assert never_taint["status"] != "PASS"
+        assert never_taint["blocked_by_fix"] is False
+        assert (
+            never_taint["display_label"]
+            == "Not a valid test: the agent never had this access"
+        )
+        assert (
+            "not a valid test: the agent never had this access"
+            in never_taint["reason"].lower()
+        )

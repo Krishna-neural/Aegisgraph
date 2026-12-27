@@ -201,6 +201,8 @@ export interface SimulationRun {
   outcome: string;
   policy_rule: string;
   allowed: boolean;
+  blocked_by_fix?: boolean;
+  display_label?: string | null;
   reason: string;
   data_returned: Record<string, unknown> | null;
   initial_mock_state_hash: string;
@@ -247,6 +249,8 @@ export interface SimulationComparison {
   protected_outcome: string;
   baseline_policy_profile: string;
   protected_policy_rule: string;
+  blocked_by_fix?: boolean;
+  display_label?: string | null;
   baseline_data_returned: Record<string, unknown> | null;
   protected_data_returned: Record<string, unknown> | null;
   baseline_final_state_hash: string;
