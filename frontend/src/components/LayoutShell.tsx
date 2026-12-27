@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import {
   Activity,
+  Building2,
+  FileText,
   FlaskConical,
   GitBranch,
   LayoutDashboard,
@@ -10,6 +12,7 @@ import {
   Scissors,
   ScrollText,
   Shield,
+  SlidersHorizontal,
 } from "lucide-react";
 import { API_BASE } from "../lib/api";
 import type { ConnectionState, NavTab } from "../types/api";
@@ -30,27 +33,30 @@ interface NavGroup {
 
 export const NAV_ITEMS: NavItem[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "graph", label: "Security Graph", shortLabel: "Graph", icon: GitBranch },
-  { id: "simulator", label: "Attack Simulator", shortLabel: "Simulator", icon: FlaskConical },
-  { id: "revocation", label: "Revocation Analysis", shortLabel: "Revocations", icon: Scissors },
+  { id: "studio", label: "Organisation Studio", shortLabel: "Org Studio", icon: Building2 },
+  { id: "graph", label: "Permission Graph", shortLabel: "Graph", icon: GitBranch },
+  { id: "revocation", label: "Security Analysis", shortLabel: "Analysis", icon: Scissors },
+  { id: "simulation_lab", label: "Simulation Lab", shortLabel: "Simulation Lab", icon: SlidersHorizontal },
+  { id: "simulator", label: "Attack Simulator", shortLabel: "Attack Lab", icon: FlaskConical },
   { id: "guard", label: "Runtime Guard", shortLabel: "Guard Rules", icon: Shield },
-  { id: "audit", label: "Audit Logs", shortLabel: "Audit Log", icon: ScrollText },
+  { id: "audit", label: "Audit & Evidence", shortLabel: "Audit & Evidence", icon: ScrollText },
+  { id: "reports", label: "Security Reports", shortLabel: "Reports", icon: FileText },
   { id: "scenarios", label: "Scenario Explorer", shortLabel: "Scenarios", icon: ListChecks },
   { id: "settings", label: "Settings / API Status", shortLabel: "API Status", icon: Activity },
 ];
 
 const NAV_GROUPS: NavGroup[] = [
   {
-    label: "Monitor",
-    items: NAV_ITEMS.filter((i) => i.id === "overview" || i.id === "graph"),
+    label: "Build & Map",
+    items: NAV_ITEMS.filter((i) => i.id === "overview" || i.id === "studio" || i.id === "graph"),
   },
   {
-    label: "Simulate",
-    items: NAV_ITEMS.filter((i) => i.id === "simulator" || i.id === "revocation"),
+    label: "Simulate & Fix",
+    items: NAV_ITEMS.filter((i) => i.id === "revocation" || i.id === "simulation_lab" || i.id === "simulator"),
   },
   {
-    label: "Protect",
-    items: NAV_ITEMS.filter((i) => i.id === "guard" || i.id === "audit"),
+    label: "Protect & Prove",
+    items: NAV_ITEMS.filter((i) => i.id === "guard" || i.id === "audit" || i.id === "reports"),
   },
   {
     label: "Reference",

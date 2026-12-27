@@ -12,11 +12,14 @@ import { DrillPanel } from "./components/DrillPanel";
 import { GuardRulesView } from "./components/GuardRulesView";
 import { ImportJsonModal } from "./components/ImportJsonModal";
 import { LayoutShell } from "./components/LayoutShell";
+import { OrganisationStudioView } from "./components/OrganisationStudioView";
 import { OverviewView } from "./components/OverviewView";
 import { RevocationAnalysisView } from "./components/RevocationAnalysisView";
 import { RevokePanel } from "./components/RevokePanel";
 import { ScenarioExplorerView } from "./components/ScenarioExplorerView";
+import { SecurityReportsView } from "./components/SecurityReportsView";
 import { SettingsView } from "./components/SettingsView";
+import { SimulationLabView } from "./components/SimulationLabView";
 import { API_BASE, ApiError, api } from "./lib/api";
 
 const API_HOST = API_BASE.replace(/^https?:\/\//, "");
@@ -79,6 +82,8 @@ export default function App() {
   const [lastAttackOn, setLastAttackOn] = useState<DemoRunResponse | null>(null);
   const [runningScenario, setRunningScenario] = useState<DemoScenario | null>(null);
   const [selectedAuditEntry, setSelectedAuditEntry] = useState<AuditEntry | null>(null);
+  const [simTargetOrgId, setSimTargetOrgId] = useState<string | null>(null);
+  const [simTargetVersionId, setSimTargetVersionId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const loadSeqRef = useRef(0);
   const simSeqRef = useRef(0);
@@ -564,6 +569,32 @@ export default function App() {
           onOpenImportJson={() => setImportJsonOpen(true)}
           onRestoreDefaultGraph={() => void handleRestoreDefaultGraph()}
         />
+      )}
+
+      {activeTab === "studio" && (
+        <OrganisationStudioView
+          connectionState={connectionState}
+          onActivated={loadAll}
+          onJumpToSimulation={(orgId, verId) => {
+            setSimTargetOrgId(orgId);
+            setSimTargetVersionId(verId);
+            setActiveTab("simulation_lab");
+          }}
+        />
+      )}
+
+      {activeTab === "simulation_lab" && (
+        <SimulationLabView
+          connectionState={connectionState}
+          initialOrgId={simTargetOrgId}
+          initialVersionId={simTargetVersionId}
+          onActivated={loadAll}
+          onNavigate={setActiveTab}
+        />
+      )}
+
+      {activeTab === "reports" && (
+        <SecurityReportsView connectionState={connectionState} />
       )}
 
       {activeTab === "simulator" && (

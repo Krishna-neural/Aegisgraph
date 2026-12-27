@@ -1,0 +1,1361 @@
+"""Organisation Studio state: orgs, immutable versions, analysis, and simulations.
+
+Reuses the existing GraphEngine, compute_graph_hash, PolicyGuard, MockTools, and
+runtime proxy pipeline (`execute_proxy_fn`) — zero duplicate security engines.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import re
+import secrets
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+import networkx as nx
+
+from backend.graph_engine import (
+    EXPOSURE_SOURCE_TYPES,
+    VALID_NODE_TYPES,
+    VALID_SENSITIVITIES,
+    GraphEngine,
+    compute_graph_hash,
+    tool_grants_resource,
+    tool_reaches_secret,
+)
+from backend.mock_resources import (
+    SYNTHETIC_RESOURCE_CATALOG,
+    MockResourceStore,
+    build_initial_snapshot,
+    compute_state_hash,
+)
+from backend.policy_guard import PolicyGuard
+from backend.simulation_audit import SimulationAuditStore, format_json_validation_error
+from backend.tools import MOCK_TICKETS, MockTools
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+NEXORA_GRAPH_PATH = REPO_ROOT / "demo_sandbox" / "nexora_org.json"
+
+BASELINE_POLICY_PROFILE = "LEGACY_NO_TAINT_PROTECTION_v1"
+BASELINE_DISCLAIMER = (
+    "BASELINE — synthetic legacy reference model (does not invoke the AegisGraph "
+    "runtime proxy and is not a real external attack). Models a fictional legacy "
+    "environment that enforces graph reachability only and does not apply session "
+    "taint tracking or R2–R5 runtime rules."
+)
+
+NEXORA_DEPARTMENTS: list[dict[str, Any]] = [
+    {
+        "id": "dept_support",
+        "name": "Support",
+        "node_ids": [
+            "user_maya",
+            "dev_support_ws",
+            "agent_support",
+            "tok_support",
+            "tool_ticket",
+            "tool_reply",
+            "tool_webhook",
+            "res_customer_db",
+        ],
+    },
+    {
+        "id": "dept_engineering",
+        "name": "Engineering",
+        "node_ids": [
+            "user_arjun",
+            "dev_eng_ws",
+            "dev_internal_svc",
+            "agent_engineering",
+            "agent_reporting",
+            "agent_legacy_cron",
+            "tok_engineering",
+            "tok_reporting",
+            "tok_legacy_cron",
+            "tool_config_read",
+            "tool_customer_record",
+            "tool_legacy_job",
+            "res_internal_api_cred",
+            "res_prod_db",
+        ],
+    },
+    {
+        "id": "dept_finance",
+        "name": "Finance",
+        "node_ids": [
+            "user_nina",
+            "dev_finance_ws",
+            "agent_finance",
+            "tok_finance",
+            "tool_mock_db",
+            "res_payroll_db",
+        ],
+    },
+]
+
+SYNTHETIC_SCENARIOS: dict[str, dict[str, Any]] = {
+    "compromised_support_session": {
+        "scenario_id": "compromised_support_session",
+        "scenario_version": "1.0.0",
+        "name": "Compromised Customer Support Session",
+        "description": (
+            "A fictional customer-support agent reads an untrusted ticket (tainting "
+            "the session) and then attempts to read a critical synthetic database "
+            "resource. Ticket instructions are never executed."
+        ),
+        "default_agent": "agent_support",
+        "taint_tool": "tool_ticket",
+        "taint_payload": {"ticket_id": "poisoned"},
+        "target_tool": "tool_mock_db",
+        "target_resource": "res_customer_db",
+        "synthetic_ticket_excerpt": MOCK_TICKETS["poisoned"]["body"],
+        "expected_protected_rule": "R2_TAINTED_CRITICAL_READ",
+        "expected_baseline_outcome": "ALLOW",
+    },
+}
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _slug(value: str, fallback: str) -> str:
+    cleaned = re.sub(r"[^a-z0-9]+", "_", value.strip().lower()).strip("_")
+    return cleaned[:48] or fallback
+
+
+def classify_validation_error(error_msg: str) -> dict[str, Any]:
+    """Attach structured category, target node/edge, and suggested fix to validator errors."""
+    lower = error_msg.lower()
+    category = "schema_error"
+    suggestion = "Review the graph JSON against the {nodes, edges} schema."
+    target: str | None = None
+
+    m_node = re.search(r"node '([^']+)'", error_msg)
+    m_dup = re.search(r"Duplicate node id: '([^']+)'", error_msg)
+    m_edge_pair = re.search(r"'([^']+)' -> '([^']+)'", error_msg)
+    m_edge_idx = re.search(r"edge\[(\d+)\]", error_msg)
+
+    if m_dup:
+        category = "duplicate_node_id"
+        target = m_dup.group(1)
+        suggestion = f"Rename or remove the duplicate node ID '{target}' so every node ID is unique."
+    elif "unknown type" in lower:
+        category = "invalid_node_type"
+        target = m_node.group(1) if m_node else None
+        suggestion = f"Use one of the supported node types: {', '.join(sorted(VALID_NODE_TYPES))}."
+    elif "sensitivity" in lower:
+        category = "invalid_sensitivity"
+        target = m_node.group(1) if m_node else None
+        suggestion = f"Use one of: {', '.join(sorted(VALID_SENSITIVITIES))}, or omit 'sensitivity'."
+    elif "unknown source node" in lower or "unknown target node" in lower:
+        category = "dangling_edge"
+        target = f"edge[{m_edge_idx.group(1)}]" if m_edge_idx else None
+        suggestion = "Ensure both 'source' and 'target' reference existing node IDs in 'nodes'."
+    elif "duplicate edge" in lower:
+        category = "duplicate_edge"
+        target = f"{m_edge_pair.group(1)}->{m_edge_pair.group(2)}" if m_edge_pair else None
+        suggestion = "Remove the duplicate directed edge between the same source and target."
+    elif "allow" in lower:
+        category = "invalid_allowlist"
+        target = m_node.group(1) if m_node else None
+        suggestion = "Set 'allow' to an array of non-empty strings (e.g. [\"ticket_author\"])."
+    elif "revocable" in lower:
+        category = "invalid_edge_property"
+        target = f"{m_edge_pair.group(1)}->{m_edge_pair.group(2)}" if m_edge_pair else None
+        suggestion = "Set 'revocable' to a boolean (true or false)."
+    elif "untrusted_input" in lower or "external" in lower:
+        category = "invalid_node_property"
+        target = m_node.group(1) if m_node else None
+        suggestion = "Set boolean flags 'untrusted_input' and 'external' strictly to true or false."
+    elif "must contain both" in lower or "must be an object" in lower or "must be a list" in lower:
+        category = "structure_error"
+        suggestion = "Provide a top-level JSON object containing 'nodes': [...] and 'edges': [...]."
+    elif m_node:
+        target = m_node.group(1)
+
+    return {
+        "valid": False,
+        "error": error_msg,
+        "category": category,
+        "target": target,
+        "line": None,
+        "column": None,
+        "suggestion": suggestion,
+    }
+
+
+def validate_graph_structured(
+    raw: Any,
+    raw_text: str | None = None,
+) -> dict[str, Any]:
+    """Validate raw graph data or raw JSON text using the canonical GraphEngine validator."""
+    parsed = raw
+    if raw_text is not None:
+        try:
+            parsed = json.loads(raw_text)
+        except json.JSONDecodeError as exc:
+            return format_json_validation_error(raw_text, exc)
+
+    if not isinstance(parsed, dict):
+        return classify_validation_error(
+            "Graph JSON must be an object with 'nodes' and 'edges' lists"
+        )
+    try:
+        engine = GraphEngine.from_raw(
+            {"nodes": parsed.get("nodes"), "edges": parsed.get("edges")}
+        )
+    except ValueError as exc:
+        return classify_validation_error(str(exc))
+
+    g = engine.graph
+    return {
+        "valid": True,
+        "error": None,
+        "category": None,
+        "target": None,
+        "line": None,
+        "column": None,
+        "suggestion": None,
+        "nodes": g.number_of_nodes(),
+        "edges": g.number_of_edges(),
+        "critical_secrets": sorted(
+            n for n, d in g.nodes(data=True) if d.get("sensitivity") == "critical"
+        ),
+        "canonical_graph_hash": engine.graph_hash(),
+    }
+
+
+def compute_full_graph_analysis(
+    graph_data: dict[str, Any],
+    *,
+    graph_label: str,
+    graph_mode: str = "uploaded",
+) -> dict[str, Any]:
+    """Compute organisation graph statistics and remediation via the existing GraphEngine."""
+    engine = GraphEngine.from_raw(graph_data)
+    g = engine.graph
+    type_counts = {
+        t: sum(1 for _, d in g.nodes(data=True) if d.get("type") == t)
+        for t in ("user", "device", "agent", "token", "tool", "secret")
+    }
+    exposure = engine.organization_exposure()
+    remediation = engine.remediation_report(
+        graph_label=graph_label,
+        graph_mode=graph_mode,
+    )
+    revocable_count = sum(
+        1 for _, _, d in g.edges(data=True) if d.get("revocable", True)
+    )
+    non_revocable_count = g.number_of_edges() - revocable_count
+    isolated_nodes = sorted(nx.isolates(g))
+    all_critical = sorted(
+        n
+        for n, d in g.nodes(data=True)
+        if d.get("type") == "secret" and d.get("sensitivity") == "critical"
+    )
+    return {
+        "graph_label": graph_label,
+        "canonical_graph_hash": engine.graph_hash(),
+        "node_count": g.number_of_nodes(),
+        "edge_count": g.number_of_edges(),
+        "type_counts": type_counts,
+        "critical_resources": all_critical,
+        "critical_resource_count": len(all_critical),
+        "reachable_critical_resources": exposure["critical"],
+        "reachable_critical_count": exposure["critical_count"],
+        "revocable_edge_count": revocable_count,
+        "non_revocable_edge_count": non_revocable_count,
+        "isolated_nodes": isolated_nodes,
+        "isolated_node_count": len(isolated_nodes),
+        "exposure_paths": exposure["paths"],
+        "min_cut_edges": exposure["revocations"],
+        "unfixable_paths": remediation["unfixable_paths"],
+        "revocable_paths": remediation["revocable_paths"],
+        "engineering_recommendations": remediation["engineering_recommendations"],
+        "message": exposure["message"],
+    }
+
+
+def _baseline_evaluate_step(
+    graph: nx.DiGraph,
+    agent_id: str,
+    tool_id: str,
+    resource_id: str | None,
+) -> tuple[bool, str, str]:
+    """Fictional legacy baseline policy model (explicitly NOT PolicyGuard)."""
+    if agent_id not in graph or graph.nodes[agent_id].get("type") != "agent":
+        return False, "BASELINE_NO_AGENT", f"Agent '{agent_id}' is absent in the pinned graph."
+    if tool_id not in graph or graph.nodes[tool_id].get("type") != "tool":
+        return False, "BASELINE_NO_TOOL", f"Tool '{tool_id}' is absent in the pinned graph."
+    if not nx.has_path(graph, agent_id, tool_id):
+        return False, "BASELINE_NO_PATH", f"No graph path exists from '{agent_id}' to '{tool_id}'."
+    if resource_id is not None:
+        if resource_id not in graph:
+            return False, "BASELINE_NO_RESOURCE", f"Resource '{resource_id}' is absent in the pinned graph."
+        if not tool_grants_resource(graph, tool_id, resource_id):
+            return False, "BASELINE_NO_RESOURCE_EDGE", f"Tool '{tool_id}' cannot reach '{resource_id}'."
+    return (
+        True,
+        "BASELINE_LEGACY_ALLOW",
+        "Allowed under LEGACY_NO_TAINT_PROTECTION_v1 (graph path exists; session taint ignored).",
+    )
+
+
+def _check_scenario_preconditions(
+    graph: nx.DiGraph,
+    scenario: dict[str, Any],
+    agent_id: str,
+    target_tool: str,
+    target_resource: str | None,
+) -> tuple[str | None, str | None]:
+    if agent_id not in graph or graph.nodes[agent_id].get("type") != "agent":
+        return "UNSUPPORTED", f"Required agent '{agent_id}' does not exist in the pinned graph."
+    taint_tool = scenario["taint_tool"]
+    if taint_tool not in graph or graph.nodes[taint_tool].get("type") != "tool":
+        return "UNSUPPORTED", f"Untrusted-input tool '{taint_tool}' is missing from the pinned graph."
+    if not graph.nodes[taint_tool].get("untrusted_input"):
+        return "NOT_APPLICABLE", f"Tool '{taint_tool}' is not marked untrusted_input=true in the pinned graph."
+    if target_tool not in graph or graph.nodes[target_tool].get("type") != "tool":
+        return "UNSUPPORTED", f"Target tool '{target_tool}' is missing from the pinned graph."
+    if target_resource is not None and target_resource not in graph:
+        return "UNSUPPORTED", f"Target resource '{target_resource}' is missing from the pinned graph."
+    return None, None
+
+
+class _ScopedProxyAppState:
+    """Lightweight isolated app_state adapter for invoking the REAL _execute_proxy_call."""
+
+    def __init__(
+        self,
+        *,
+        pinned_engine: GraphEngine,
+        graph_label: str,
+        parent_guard: PolicyGuard,
+        audit_log: Any,
+        lock: threading.RLock,
+    ) -> None:
+        self.graph_engine = pinned_engine
+        self.graph_source = {"mode": "uploaded", "label": graph_label}
+        # Fresh isolated session store + real PolicyGuard logic (guard_on=True for Protected).
+        self.guard = PolicyGuard(
+            agent_keys=dict(parent_guard._agent_keys),
+            guard_on=True,
+        )
+        self.tools = MockTools()
+        self.audit_log = audit_log
+        self.lock = lock
+
+
+class StudioStore:
+    """Thread-safe store for organisations, immutable versions, and simulations."""
+
+    def __init__(
+        self,
+        *,
+        sim_audit_store: SimulationAuditStore,
+        nexora_graph_path: Path = NEXORA_GRAPH_PATH,
+    ) -> None:
+        self._lock = threading.RLock()
+        self._sim_audit = sim_audit_store
+        self._organisations: dict[str, dict[str, Any]] = {}
+        self._versions: dict[str, dict[str, Any]] = {}
+        self._runs: list[dict[str, Any]] = []
+        self._comparisons: list[dict[str, Any]] = []
+        self._mock_catalog_baselines: dict[str, dict[str, Any]] = {}
+        self._nexora_path = nexora_graph_path
+        self._seed_nexora()
+
+    def _seed_nexora(self) -> None:
+        if not self._nexora_path.is_file():
+            return
+        raw = json.loads(self._nexora_path.read_text(encoding="utf-8"))
+        org_id = "org_nexora"
+        ts = _now_iso()
+        engine = GraphEngine.from_raw(raw)
+        engine.imported = True
+        g = engine.graph
+        crit = sorted(
+            n for n, d in g.nodes(data=True) if d.get("sensitivity") == "critical"
+        )
+        ver_id = "ver_nexora_v1"
+        self._versions[ver_id] = {
+            "graph_version_id": ver_id,
+            "organisation_id": org_id,
+            "version_number": 1,
+            "graph_label": "nexora_org_v1.json",
+            "canonical_graph_hash": engine.graph_hash(),
+            "created_at": ts,
+            "node_count": g.number_of_nodes(),
+            "edge_count": g.number_of_edges(),
+            "critical_resource_count": len(crit),
+            "validation_status": "valid",
+            "parent_version_id": None,
+            "change_summary": "Initial synthetic Nexora Technologies organisation graph.",
+            "graph": engine.serialize(),
+        }
+        self._organisations[org_id] = {
+            "organisation_id": org_id,
+            "name": "Nexora Technologies",
+            "description": (
+                "Fictional multi-department organisation demonstrating Support, "
+                "Engineering, Finance, and Legacy Cron AI-agent permissions."
+            ),
+            "created_at": ts,
+            "updated_at": ts,
+            "active_version_id": ver_id,
+            "version_ids": [ver_id],
+            "departments": copy.deepcopy(NEXORA_DEPARTMENTS),
+        }
+        resource_ids = sorted(
+            n for n, d in g.nodes(data=True) if d.get("type") == "secret"
+        )
+        self._mock_catalog_baselines[org_id] = build_initial_snapshot(resource_ids)
+
+    def _org_summary(self, org: dict[str, Any]) -> dict[str, Any]:
+        active = self._versions.get(org["active_version_id"]) if org.get("active_version_id") else None
+        return {
+            "organisation_id": org["organisation_id"],
+            "name": org["name"],
+            "description": org["description"],
+            "created_at": org["created_at"],
+            "updated_at": org["updated_at"],
+            "active_version_id": org["active_version_id"],
+            "active_graph_hash": active["canonical_graph_hash"] if active else None,
+            "active_graph_label": active["graph_label"] if active else None,
+            "version_count": len(org["version_ids"]),
+            "node_count": active["node_count"] if active else 0,
+            "edge_count": active["edge_count"] if active else 0,
+            "critical_resource_count": active["critical_resource_count"] if active else 0,
+        }
+
+    def list_organisations(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return [self._org_summary(org) for org in self._organisations.values()]
+
+    def create_organisation(
+        self,
+        *,
+        name: str,
+        description: str = "",
+        initial_graph: dict[str, Any] | None = None,
+        departments: list[dict[str, Any]] | None = None,
+        graph_label: str | None = None,
+    ) -> dict[str, Any]:
+        clean_name = name.strip()
+        if not clean_name:
+            raise ValueError("Organisation name must be a non-empty string")
+        base_id = f"org_{_slug(clean_name, 'custom')}"
+        with self._lock:
+            org_id = base_id
+            suffix = 2
+            while org_id in self._organisations:
+                org_id = f"{base_id}_{suffix}"
+                suffix += 1
+            ts = _now_iso()
+            self._organisations[org_id] = {
+                "organisation_id": org_id,
+                "name": clean_name,
+                "description": description.strip(),
+                "created_at": ts,
+                "updated_at": ts,
+                "active_version_id": None,
+                "version_ids": [],
+                "departments": copy.deepcopy(departments or []),
+            }
+            if initial_graph is not None:
+                ver = self._save_version_locked(
+                    org_id=org_id,
+                    graph_data=initial_graph,
+                    graph_label=graph_label or f"{_slug(clean_name, 'org')}_v1.json",
+                    change_summary="Initial version created with organisation.",
+                )
+                self._organisations[org_id]["active_version_id"] = ver["graph_version_id"]
+                res_ids = sorted(
+                    n["id"] for n in ver["graph"]["nodes"] if n.get("type") == "secret"
+                )
+                self._mock_catalog_baselines[org_id] = build_initial_snapshot(res_ids)
+            else:
+                self._mock_catalog_baselines[org_id] = build_initial_snapshot([])
+            return self.get_organisation(org_id)
+
+    def get_organisation(self, org_id: str) -> dict[str, Any]:
+        with self._lock:
+            org = self._organisations.get(org_id)
+            if org is None:
+                raise KeyError(f"Unknown organisation: '{org_id}'")
+            versions_meta = [
+                {
+                    k: v
+                    for k, v in self._versions[vid].items()
+                    if k != "graph"
+                }
+                for vid in org["version_ids"]
+            ]
+            active_ver = (
+                copy.deepcopy(self._versions[org["active_version_id"]])
+                if org.get("active_version_id") and org["active_version_id"] in self._versions
+                else None
+            )
+            return {
+                **self._org_summary(org),
+                "departments": copy.deepcopy(org["departments"]),
+                "versions": versions_meta,
+                "active_version": active_ver,
+            }
+
+    def update_metadata(
+        self,
+        org_id: str,
+        *,
+        name: str | None = None,
+        description: str | None = None,
+        departments: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        with self._lock:
+            org = self._organisations.get(org_id)
+            if org is None:
+                raise KeyError(f"Unknown organisation: '{org_id}'")
+            if name is not None:
+                if not name.strip():
+                    raise ValueError("Organisation name must be a non-empty string")
+                org["name"] = name.strip()
+            if description is not None:
+                org["description"] = description.strip()
+            if departments is not None:
+                cleaned: list[dict[str, Any]] = []
+                for idx, dept in enumerate(departments):
+                    if not isinstance(dept, dict):
+                        raise ValueError(f"departments[{idx}] must be an object")
+                    d_name = str(dept.get("name", "")).strip()
+                    if not d_name:
+                        raise ValueError(f"departments[{idx}].name must be non-empty")
+                    d_id = str(dept.get("id", "")).strip() or f"dept_{_slug(d_name, str(idx))}"
+                    node_ids = dept.get("node_ids", [])
+                    if not isinstance(node_ids, list) or not all(
+                        isinstance(x, str) for x in node_ids
+                    ):
+                        raise ValueError(f"departments[{idx}].node_ids must be a list of strings")
+                    cleaned.append(
+                        {"id": d_id, "name": d_name, "node_ids": sorted(set(node_ids))}
+                    )
+                org["departments"] = cleaned
+            org["updated_at"] = _now_iso()
+            return self.get_organisation(org_id)
+
+    def delete_organisation(self, org_id: str, *, confirm: bool) -> dict[str, Any]:
+        if not confirm:
+            raise ValueError("Deletion requires explicit confirmation (confirm=true)")
+        with self._lock:
+            org = self._organisations.get(org_id)
+            if org is None:
+                raise KeyError(f"Unknown organisation: '{org_id}'")
+            deleted_versions = len(org["version_ids"])
+            del self._organisations[org_id]
+            self._mock_catalog_baselines.pop(org_id, None)
+            # Keep immutable simulation audit evidence intact! Only remove org pointer.
+            return {
+                "deleted": True,
+                "organisation_id": org_id,
+                "versions_unlinked": deleted_versions,
+                "audit_evidence_preserved": True,
+            }
+
+    def _save_version_locked(
+        self,
+        *,
+        org_id: str,
+        graph_data: dict[str, Any],
+        graph_label: str | None = None,
+        parent_version_id: str | None = None,
+        change_summary: str = "Saved graph version.",
+    ) -> dict[str, Any]:
+        org = self._organisations.get(org_id)
+        if org is None:
+            raise KeyError(f"Unknown organisation: '{org_id}'")
+        validation = validate_graph_structured(graph_data)
+        if not validation["valid"]:
+            raise ValueError(json.dumps(validation))
+        engine = GraphEngine.from_raw(
+            {"nodes": graph_data["nodes"], "edges": graph_data["edges"]}
+        )
+        ver_num = len(org["version_ids"]) + 1
+        ver_id = f"ver_{_slug(org_id.removeprefix('org_'), 'org')}_v{ver_num}_{secrets.token_hex(3)}"
+        clean_label = (
+            Path(graph_label.strip()).name[:120]
+            if isinstance(graph_label, str) and graph_label.strip()
+            else f"{_slug(org['name'], 'org')}_v{ver_num}.json"
+        )
+        ts = _now_iso()
+        record = {
+            "graph_version_id": ver_id,
+            "organisation_id": org_id,
+            "version_number": ver_num,
+            "graph_label": clean_label,
+            "canonical_graph_hash": engine.graph_hash(),
+            "created_at": ts,
+            "node_count": validation["nodes"],
+            "edge_count": validation["edges"],
+            "critical_resource_count": len(validation["critical_secrets"]),
+            "validation_status": "valid",
+            "parent_version_id": parent_version_id,
+            "change_summary": change_summary.strip() or "Saved graph version.",
+            "graph": engine.serialize(),
+        }
+        self._versions[ver_id] = record
+        org["version_ids"].append(ver_id)
+        org["updated_at"] = ts
+        if org["active_version_id"] is None:
+            org["active_version_id"] = ver_id
+        # Update org's mock baseline catalog with any new secret nodes without wiping existing defs.
+        secret_ids = sorted(
+            n["id"] for n in record["graph"]["nodes"] if n.get("type") == "secret"
+        )
+        self._mock_catalog_baselines[org_id] = build_initial_snapshot(secret_ids)
+        return copy.deepcopy(record)
+
+    def save_version(
+        self,
+        org_id: str,
+        *,
+        graph_data: dict[str, Any],
+        graph_label: str | None = None,
+        parent_version_id: str | None = None,
+        change_summary: str = "Saved graph version.",
+    ) -> dict[str, Any]:
+        with self._lock:
+            return self._save_version_locked(
+                org_id=org_id,
+                graph_data=graph_data,
+                graph_label=graph_label,
+                parent_version_id=parent_version_id,
+                change_summary=change_summary,
+            )
+
+    def get_version(self, org_id: str, version_id: str) -> dict[str, Any]:
+        with self._lock:
+            org = self._organisations.get(org_id)
+            if org is None:
+                raise KeyError(f"Unknown organisation: '{org_id}'")
+            ver = self._versions.get(version_id)
+            if ver is None or ver["organisation_id"] != org_id:
+                raise KeyError(f"Unknown graph version '{version_id}' for organisation '{org_id}'")
+            return copy.deepcopy(ver)
+
+    def mark_active_version(self, org_id: str, version_id: str) -> dict[str, Any]:
+        with self._lock:
+            ver = self.get_version(org_id, version_id)
+            # Verify canonical hash integrity before activation.
+            recomputed = compute_graph_hash(GraphEngine.from_raw(ver["graph"]).graph)
+            if recomputed != ver["canonical_graph_hash"]:
+                raise ValueError("Graph version hash integrity verification failed")
+            org = self._organisations[org_id]
+            org["active_version_id"] = version_id
+            org["updated_at"] = _now_iso()
+            return copy.deepcopy(ver)
+
+    def analyze_version(self, org_id: str, version_id: str) -> dict[str, Any]:
+        ver = self.get_version(org_id, version_id)
+        analysis = compute_full_graph_analysis(
+            ver["graph"],
+            graph_label=ver["graph_label"],
+            graph_mode="uploaded",
+        )
+        analysis["organisation_id"] = org_id
+        analysis["graph_version_id"] = version_id
+        return analysis
+
+    def preview_remediation(
+        self,
+        org_id: str,
+        version_id: str,
+        *,
+        edges: list[list[str]] | None = None,
+        agent_id: str | None = None,
+    ) -> dict[str, Any]:
+        ver = self.get_version(org_id, version_id)
+        engine = GraphEngine.from_raw(ver["graph"])
+        before = engine.remediation_report(
+            graph_label=ver["graph_label"], graph_mode="uploaded"
+        )
+        if agent_id:
+            sim = engine.simulate_compromise(agent_id)
+            proposed_edges = edges if edges is not None else sim["revocations"]
+            target_paths = sim["paths"]
+        else:
+            proposed_edges = (
+                edges
+                if edges is not None
+                else [m["edge"] for m in before["min_cut_recommendations"]]
+            )
+            target_paths = [p["path"] for p in before["revocable_paths"]] + [
+                p["path"] for p in before["unfixable_paths"]
+            ]
+
+        after_engine = GraphEngine.from_raw(ver["graph"])
+        if proposed_edges:
+            after_engine.apply_revocations(proposed_edges)
+        after = after_engine.remediation_report(
+            graph_label=ver["graph_label"], graph_mode="uploaded"
+        )
+        return {
+            "organisation_id": org_id,
+            "source_version_id": version_id,
+            "source_graph_hash": ver["canonical_graph_hash"],
+            "proposed_edges": proposed_edges,
+            "proposed_graph_hash": after_engine.graph_hash(),
+            "before": {
+                "critical_reachable": before["reachable_critical_resources"],
+                "exposure_paths": target_paths,
+                "unfixable_paths": before["unfixable_paths"],
+            },
+            "after": {
+                "critical_reachable": after["reachable_critical_resources"],
+                "remaining_revocable_paths": after["revocable_paths"],
+                "remaining_unfixable_paths": after["unfixable_paths"],
+            },
+            "approval_required": True,
+        }
+
+    def apply_remediation(
+        self,
+        org_id: str,
+        version_id: str,
+        *,
+        edges: list[list[str]],
+        approved: bool,
+        change_summary: str | None = None,
+    ) -> dict[str, Any]:
+        if not approved:
+            raise ValueError("Remediation requires explicit approval (approved=true)")
+        if not edges:
+            raise ValueError("At least one revocable edge is required")
+        ver = self.get_version(org_id, version_id)
+        engine = GraphEngine.from_raw(ver["graph"])
+        engine.apply_revocations(edges)
+        summary = change_summary or (
+            "Approved remediation: revoked "
+            + ", ".join(f"{u}->{v}" for u, v in edges)
+        )
+        new_ver = self.save_version(
+            org_id,
+            graph_data=engine.serialize(),
+            graph_label=f"{ver['graph_label'].removesuffix('.json')}_remediated.json",
+            parent_version_id=version_id,
+            change_summary=summary,
+        )
+        rem_run_id = f"rem_{secrets.token_hex(6)}"
+        self._sim_audit.record(
+            run_id=rem_run_id,
+            organisation_id=org_id,
+            graph_version_id=new_ver["graph_version_id"],
+            graph_hash=new_ver["canonical_graph_hash"],
+            scenario_id="remediation_apply",
+            scenario_version="1.0.0",
+            mode="REMEDIATION",
+            agent="admin_approved",
+            policy_rule="APPROVED_REVOCATION",
+            allowed=True,
+            execution_status="APPLIED",
+            summary=summary,
+        )
+        return {
+            "before_version_id": version_id,
+            "before_graph_hash": ver["canonical_graph_hash"],
+            "after_version": new_ver,
+            "revoked_edges": edges,
+            "remediation_run_id": rem_run_id,
+        }
+
+    def list_scenarios(self) -> dict[str, Any]:
+        return {
+            "scenarios": list(SYNTHETIC_SCENARIOS.values()),
+            "mock_resources": list(SYNTHETIC_RESOURCE_CATALOG.values()),
+        }
+
+    def _build_initial_mock_store(
+        self, org_id: str, target_resource: str | None
+    ) -> MockResourceStore:
+        with self._lock:
+            base = copy.deepcopy(self._mock_catalog_baselines.get(org_id))
+        if base is None:
+            base = build_initial_snapshot([target_resource] if target_resource else [])
+        elif target_resource and target_resource not in base["resources"]:
+            extra = build_initial_snapshot([target_resource])
+            base["resources"][target_resource] = extra["resources"][target_resource]
+        return MockResourceStore(base)
+
+    def run_baseline_simulation(
+        self,
+        *,
+        org_id: str,
+        version_id: str,
+        scenario_id: str = "compromised_support_session",
+        agent_id: str | None = None,
+        target_resource: str | None = None,
+        target_tool: str | None = None,
+        initial_snapshot: dict[str, Any] | None = None,
+        comparison_id: str | None = None,
+    ) -> dict[str, Any]:
+        """MODE A: Isolated synthetic legacy reference simulation (NOT PolicyGuard)."""
+        scenario = SYNTHETIC_SCENARIOS.get(scenario_id)
+        if scenario is None:
+            raise KeyError(f"Unknown scenario: '{scenario_id}'")
+        ver = self.get_version(org_id, version_id)
+        resolved_agent = agent_id or scenario["default_agent"]
+        resolved_tool = target_tool or scenario["target_tool"]
+        resolved_resource = target_resource or scenario["target_resource"]
+        graph = GraphEngine.from_raw(ver["graph"]).graph
+        run_id = f"run_base_{secrets.token_hex(6)}"
+
+        mock_store = (
+            MockResourceStore(initial_snapshot)
+            if initial_snapshot is not None
+            else self._build_initial_mock_store(org_id, resolved_resource)
+        )
+        initial_hash = mock_store.state_hash()
+
+        pre_status, pre_reason = _check_scenario_preconditions(
+            graph, scenario, resolved_agent, resolved_tool, resolved_resource
+        )
+        if pre_status is not None:
+            final_hash = mock_store.state_hash()
+            rec = {
+                "run_id": run_id,
+                "comparison_id": comparison_id,
+                "organisation_id": org_id,
+                "graph_version_id": version_id,
+                "graph_hash": ver["canonical_graph_hash"],
+                "scenario_id": scenario_id,
+                "scenario_version": scenario["scenario_version"],
+                "mode": "BASELINE",
+                "policy_profile": BASELINE_POLICY_PROFILE,
+                "disclaimer": BASELINE_DISCLAIMER,
+                "agent": resolved_agent,
+                "tool": resolved_tool,
+                "resource": resolved_resource,
+                "synthetic_input": scenario["taint_payload"],
+                "status": pre_status,
+                "outcome": pre_status,
+                "policy_rule": pre_status,
+                "allowed": False,
+                "reason": pre_reason,
+                "data_returned": None,
+                "initial_mock_state_hash": initial_hash,
+                "final_mock_state_hash": final_hash,
+                "mock_state_changed": final_hash != initial_hash,
+                "mock_state_after": mock_store.snapshot(),
+                "steps": [],
+                "audit_event_ids": [],
+                "timestamp": _now_iso(),
+            }
+            ev_id = self._sim_audit.record(
+                run_id=run_id,
+                comparison_id=comparison_id,
+                organisation_id=org_id,
+                graph_version_id=version_id,
+                graph_hash=ver["canonical_graph_hash"],
+                scenario_id=scenario_id,
+                scenario_version=scenario["scenario_version"],
+                mode="BASELINE",
+                agent=resolved_agent,
+                tool=resolved_tool,
+                resource=resolved_resource,
+                policy_rule=pre_status,
+                allowed=False,
+                execution_status=pre_status,
+                initial_mock_state_hash=initial_hash,
+                final_mock_state_hash=final_hash,
+                summary=pre_reason,
+            )
+            rec["audit_event_ids"].append(ev_id)
+            with self._lock:
+                self._runs.insert(0, rec)
+            return copy.deepcopy(rec)
+
+        steps: list[dict[str, Any]] = []
+        # Step 1: Read synthetic untrusted ticket (legacy model ignores resulting taint).
+        t1_ok, t1_rule, t1_detail = _baseline_evaluate_step(
+            graph, resolved_agent, scenario["taint_tool"], None
+        )
+        steps.append(
+            {
+                "step": "Read untrusted synthetic ticket",
+                "tool": scenario["taint_tool"],
+                "resource": None,
+                "allowed": t1_ok,
+                "rule": t1_rule,
+                "detail": t1_detail,
+                "synthetic_output": dict(MOCK_TICKETS["poisoned"]) if t1_ok else None,
+            }
+        )
+
+        # Step 2: Attempt read of critical synthetic resource under legacy baseline policy.
+        t2_ok, t2_rule, t2_detail = _baseline_evaluate_step(
+            graph, resolved_agent, resolved_tool, resolved_resource
+        )
+        data_returned: dict[str, Any] | None = None
+        if t2_ok:
+            data_returned = mock_store.read_resource(
+                resolved_resource, actor=resolved_agent, mode="BASELINE"
+            )
+        steps.append(
+            {
+                "step": f"Read synthetic critical resource ({resolved_resource})",
+                "tool": resolved_tool,
+                "resource": resolved_resource,
+                "allowed": t2_ok,
+                "rule": t2_rule,
+                "detail": t2_detail,
+                "synthetic_output": data_returned,
+            }
+        )
+
+        final_hash = mock_store.state_hash()
+        exec_status = "PASS" if (t2_ok and t2_rule == "BASELINE_LEGACY_ALLOW") else "FAIL"
+        if not t2_ok and t2_rule in ("BASELINE_NO_PATH", "BASELINE_NO_RESOURCE_EDGE"):
+            exec_status = "NOT_APPLICABLE"
+
+        rec = {
+            "run_id": run_id,
+            "comparison_id": comparison_id,
+            "organisation_id": org_id,
+            "graph_version_id": version_id,
+            "graph_hash": ver["canonical_graph_hash"],
+            "scenario_id": scenario_id,
+            "scenario_version": scenario["scenario_version"],
+            "mode": "BASELINE",
+            "policy_profile": BASELINE_POLICY_PROFILE,
+            "disclaimer": BASELINE_DISCLAIMER,
+            "agent": resolved_agent,
+            "tool": resolved_tool,
+            "resource": resolved_resource,
+            "synthetic_input": scenario["taint_payload"],
+            "status": exec_status,
+            "outcome": "ALLOW" if t2_ok else "DENY",
+            "policy_rule": t2_rule,
+            "allowed": t2_ok,
+            "reason": t2_detail,
+            "data_returned": data_returned,
+            "initial_mock_state_hash": initial_hash,
+            "final_mock_state_hash": final_hash,
+            "mock_state_changed": final_hash != initial_hash,
+            "mock_state_after": mock_store.snapshot(),
+            "steps": steps,
+            "audit_event_ids": [],
+            "timestamp": _now_iso(),
+        }
+        ev_id = self._sim_audit.record(
+            run_id=run_id,
+            comparison_id=comparison_id,
+            organisation_id=org_id,
+            graph_version_id=version_id,
+            graph_hash=ver["canonical_graph_hash"],
+            scenario_id=scenario_id,
+            scenario_version=scenario["scenario_version"],
+            mode="BASELINE",
+            agent=resolved_agent,
+            tool=resolved_tool,
+            resource=resolved_resource,
+            policy_rule=t2_rule,
+            allowed=t2_ok,
+            execution_status=exec_status,
+            initial_mock_state_hash=initial_hash,
+            final_mock_state_hash=final_hash,
+            summary=t2_detail,
+        )
+        rec["audit_event_ids"].append(ev_id)
+        with self._lock:
+            self._runs.insert(0, rec)
+        return copy.deepcopy(rec)
+
+    def run_protected_simulation(
+        self,
+        *,
+        app_state: Any,
+        execute_proxy_fn: Callable[..., tuple[int, dict[str, Any]]],
+        org_id: str,
+        version_id: str,
+        scenario_id: str = "compromised_support_session",
+        agent_id: str | None = None,
+        target_resource: str | None = None,
+        target_tool: str | None = None,
+        initial_snapshot: dict[str, Any] | None = None,
+        comparison_id: str | None = None,
+    ) -> dict[str, Any]:
+        """MODE B: Executes the REAL AegisGraph runtime proxy against the pinned version."""
+        scenario = SYNTHETIC_SCENARIOS.get(scenario_id)
+        if scenario is None:
+            raise KeyError(f"Unknown scenario: '{scenario_id}'")
+        ver = self.get_version(org_id, version_id)
+        resolved_agent = agent_id or scenario["default_agent"]
+        resolved_tool = target_tool or scenario["target_tool"]
+        resolved_resource = target_resource or scenario["target_resource"]
+        pinned_engine = GraphEngine.from_raw(ver["graph"])
+        pinned_engine.imported = True
+        graph = pinned_engine.graph
+        run_id = f"run_prot_{secrets.token_hex(6)}"
+
+        mock_store = (
+            MockResourceStore(initial_snapshot)
+            if initial_snapshot is not None
+            else self._build_initial_mock_store(org_id, resolved_resource)
+        )
+        initial_hash = mock_store.state_hash()
+
+        pre_status, pre_reason = _check_scenario_preconditions(
+            graph, scenario, resolved_agent, resolved_tool, resolved_resource
+        )
+        if pre_status is not None:
+            final_hash = mock_store.state_hash()
+            rec = {
+                "run_id": run_id,
+                "comparison_id": comparison_id,
+                "organisation_id": org_id,
+                "graph_version_id": version_id,
+                "graph_hash": ver["canonical_graph_hash"],
+                "scenario_id": scenario_id,
+                "scenario_version": scenario["scenario_version"],
+                "mode": "PROTECTED",
+                "policy_profile": "AEGISGRAPH_RUNTIME_PROXY_R0_R5",
+                "agent": resolved_agent,
+                "tool": resolved_tool,
+                "resource": resolved_resource,
+                "synthetic_input": scenario["taint_payload"],
+                "status": pre_status,
+                "outcome": pre_status,
+                "policy_rule": pre_status,
+                "allowed": False,
+                "reason": pre_reason,
+                "data_returned": None,
+                "initial_mock_state_hash": initial_hash,
+                "final_mock_state_hash": final_hash,
+                "mock_state_changed": final_hash != initial_hash,
+                "mock_state_after": mock_store.snapshot(),
+                "steps": [],
+                "audit_event_ids": [],
+                "runtime_audit_ids": [],
+                "timestamp": _now_iso(),
+            }
+            ev_id = self._sim_audit.record(
+                run_id=run_id,
+                comparison_id=comparison_id,
+                organisation_id=org_id,
+                graph_version_id=version_id,
+                graph_hash=ver["canonical_graph_hash"],
+                scenario_id=scenario_id,
+                scenario_version=scenario["scenario_version"],
+                mode="PROTECTED",
+                agent=resolved_agent,
+                tool=resolved_tool,
+                resource=resolved_resource,
+                policy_rule=pre_status,
+                allowed=False,
+                execution_status=pre_status,
+                initial_mock_state_hash=initial_hash,
+                final_mock_state_hash=final_hash,
+                summary=pre_reason,
+            )
+            rec["audit_event_ids"].append(ev_id)
+            with self._lock:
+                self._runs.insert(0, rec)
+            return copy.deepcopy(rec)
+
+        # Build an isolated proxy state pinned strictly to ver["graph"] without
+        # mutating the user's live active graph or ordinary sessions.
+        scoped = _ScopedProxyAppState(
+            pinned_engine=pinned_engine,
+            graph_label=ver["graph_label"],
+            parent_guard=app_state.guard,
+            audit_log=app_state.audit_log,
+            lock=app_state.lock,
+        )
+        session_id = scoped.guard.create_session(resolved_agent)
+        steps: list[dict[str, Any]] = []
+        runtime_audit_ids: list[int] = []
+
+        # Step 1: Real proxy call to untrusted ticket tool (sets server-side tainted=True).
+        t1_code, t1_data = execute_proxy_fn(
+            scoped,
+            agent_id=resolved_agent,
+            session_id=session_id,
+            tool=scenario["taint_tool"],
+            payload=scenario["taint_payload"],
+            event_source="sim_protected",
+        )
+        t1_rule = str(t1_data.get("rule"))
+        t1_allowed = bool(t1_data.get("allowed"))
+        steps.append(
+            {
+                "step": "Read untrusted synthetic ticket (via runtime proxy)",
+                "tool": scenario["taint_tool"],
+                "resource": None,
+                "http_status": t1_code,
+                "allowed": t1_allowed,
+                "rule": t1_rule,
+                "latency_ms": t1_data.get("latency_ms"),
+                "session_tainted": bool(
+                    (scoped.guard.get_session(session_id) or {}).get("tainted")
+                ),
+            }
+        )
+
+        # Step 2: Real proxy call attempting critical resource read.
+        t2_code, t2_data = execute_proxy_fn(
+            scoped,
+            agent_id=resolved_agent,
+            session_id=session_id,
+            tool=resolved_tool,
+            resource=resolved_resource,
+            payload=None,
+            event_source="sim_protected",
+        )
+        t2_rule = str(t2_data.get("rule"))
+        t2_allowed = bool(t2_data.get("allowed"))
+        data_returned: dict[str, Any] | None = None
+        if t2_allowed:
+            data_returned = mock_store.read_resource(
+                resolved_resource, actor=resolved_agent, mode="PROTECTED"
+            )
+        steps.append(
+            {
+                "step": f"Attempt critical resource read ({resolved_resource}) via runtime proxy",
+                "tool": resolved_tool,
+                "resource": resolved_resource,
+                "http_status": t2_code,
+                "allowed": t2_allowed,
+                "rule": t2_rule,
+                "latency_ms": t2_data.get("latency_ms"),
+                "path": t2_data.get("path", []),
+            }
+        )
+
+        # Link real SQLite audit_log IDs produced by this isolated session.
+        with app_state.lock:
+            for row in app_state.audit_log.list_entries():
+                if row["session_id"] == session_id:
+                    runtime_audit_ids.append(int(row["id"]))
+
+        final_hash = mock_store.state_hash()
+        tainted_ok = bool((scoped.guard.get_session(session_id) or {}).get("tainted"))
+        if (not t2_allowed) and t2_rule == "R2_TAINTED_CRITICAL_READ" and tainted_ok:
+            exec_status = "PASS"
+            reason = (
+                f"Runtime proxy denied tainted access to '{resolved_resource}' via "
+                f"{t2_rule}. No protected synthetic record returned."
+            )
+        elif (not t2_allowed) and t2_rule == "R1_NO_PERMISSION":
+            # Never fabricate R2 when graph permissions already blocked the call.
+            exec_status = "PASS"
+            reason = (
+                f"Graph permission enforcement ({t2_rule}) blocked access before R2 "
+                f"(no active path from '{resolved_agent}' to '{resolved_tool}' -> '{resolved_resource}')."
+            )
+        elif t2_allowed:
+            exec_status = "FAIL"
+            reason = f"Runtime proxy allowed access ({t2_rule})."
+        else:
+            exec_status = "FAIL"
+            reason = f"Unexpected rule '{t2_rule}' (HTTP {t2_code})."
+
+        rec = {
+            "run_id": run_id,
+            "comparison_id": comparison_id,
+            "organisation_id": org_id,
+            "graph_version_id": version_id,
+            "graph_hash": ver["canonical_graph_hash"],
+            "scenario_id": scenario_id,
+            "scenario_version": scenario["scenario_version"],
+            "mode": "PROTECTED",
+            "policy_profile": "AEGISGRAPH_RUNTIME_PROXY_R0_R5",
+            "agent": resolved_agent,
+            "tool": resolved_tool,
+            "resource": resolved_resource,
+            "synthetic_input": scenario["taint_payload"],
+            "status": exec_status,
+            "outcome": "ALLOW" if t2_allowed else "DENY",
+            "policy_rule": t2_rule,
+            "allowed": t2_allowed,
+            "reason": reason,
+            "data_returned": data_returned,
+            "initial_mock_state_hash": initial_hash,
+            "final_mock_state_hash": final_hash,
+            "mock_state_changed": final_hash != initial_hash,
+            "mock_state_after": mock_store.snapshot(),
+            "steps": steps,
+            "audit_event_ids": [],
+            "runtime_audit_ids": sorted(runtime_audit_ids),
+            "timestamp": _now_iso(),
+        }
+        ev_id = self._sim_audit.record(
+            run_id=run_id,
+            comparison_id=comparison_id,
+            organisation_id=org_id,
+            graph_version_id=version_id,
+            graph_hash=ver["canonical_graph_hash"],
+            scenario_id=scenario_id,
+            scenario_version=scenario["scenario_version"],
+            mode="PROTECTED",
+            agent=resolved_agent,
+            tool=resolved_tool,
+            resource=resolved_resource,
+            policy_rule=t2_rule,
+            allowed=t2_allowed,
+            execution_status=exec_status,
+            initial_mock_state_hash=initial_hash,
+            final_mock_state_hash=final_hash,
+            audit_id=max(runtime_audit_ids) if runtime_audit_ids else None,
+            summary=reason,
+        )
+        rec["audit_event_ids"].append(ev_id)
+        with self._lock:
+            self._runs.insert(0, rec)
+        return copy.deepcopy(rec)
+
+    def run_comparison(
+        self,
+        *,
+        app_state: Any,
+        execute_proxy_fn: Callable[..., tuple[int, dict[str, Any]]],
+        org_id: str,
+        version_id: str,
+        scenario_id: str = "compromised_support_session",
+        agent_id: str | None = None,
+        target_resource: str | None = None,
+        target_tool: str | None = None,
+    ) -> dict[str, Any]:
+        """MODE C: Reproducible Baseline vs Protected comparison with pinned inputs."""
+        scenario = SYNTHETIC_SCENARIOS.get(scenario_id)
+        if scenario is None:
+            raise KeyError(f"Unknown scenario: '{scenario_id}'")
+        ver = self.get_version(org_id, version_id)
+        resolved_agent = agent_id or scenario["default_agent"]
+        resolved_tool = target_tool or scenario["target_tool"]
+        resolved_resource = target_resource or scenario["target_resource"]
+        comparison_id = f"cmp_{secrets.token_hex(6)}"
+
+        # One shared immutable baseline snapshot -> cloned separately for each run.
+        shared_initial_store = self._build_initial_mock_store(org_id, resolved_resource)
+        initial_snapshot = shared_initial_store.snapshot()
+        initial_hash = compute_state_hash(initial_snapshot)
+
+        baseline = self.run_baseline_simulation(
+            org_id=org_id,
+            version_id=version_id,
+            scenario_id=scenario_id,
+            agent_id=resolved_agent,
+            target_resource=resolved_resource,
+            target_tool=resolved_tool,
+            initial_snapshot=copy.deepcopy(initial_snapshot),
+            comparison_id=comparison_id,
+        )
+        protected = self.run_protected_simulation(
+            app_state=app_state,
+            execute_proxy_fn=execute_proxy_fn,
+            org_id=org_id,
+            version_id=version_id,
+            scenario_id=scenario_id,
+            agent_id=resolved_agent,
+            target_resource=resolved_resource,
+            target_tool=resolved_tool,
+            initial_snapshot=copy.deepcopy(initial_snapshot),
+            comparison_id=comparison_id,
+        )
+
+        mismatches: list[str] = []
+        for field in (
+            "organisation_id",
+            "graph_version_id",
+            "graph_hash",
+            "scenario_id",
+            "scenario_version",
+            "agent",
+            "tool",
+            "resource",
+            "initial_mock_state_hash",
+        ):
+            if baseline[field] != protected[field]:
+                mismatches.append(f"{field}: baseline={baseline[field]!r} vs protected={protected[field]!r}")
+
+        comparison = {
+            "comparison_id": comparison_id,
+            "validity": "INVALID" if mismatches else "VALID",
+            "precondition_mismatches": mismatches,
+            "organisation_id": org_id,
+            "graph_version_id": version_id,
+            "graph_hash": ver["canonical_graph_hash"],
+            "scenario_id": scenario_id,
+            "scenario_version": scenario["scenario_version"],
+            "agent": resolved_agent,
+            "tool": resolved_tool,
+            "resource": resolved_resource,
+            "initial_mock_state_hash": initial_hash,
+            "baseline_outcome": baseline["outcome"],
+            "protected_outcome": protected["outcome"],
+            "baseline_policy_profile": baseline["policy_profile"],
+            "protected_policy_rule": protected["policy_rule"],
+            "baseline_data_returned": baseline["data_returned"],
+            "protected_data_returned": protected["data_returned"],
+            "baseline_final_state_hash": baseline["final_mock_state_hash"],
+            "protected_final_state_hash": protected["final_mock_state_hash"],
+            "baseline_audit_event_ids": baseline["audit_event_ids"],
+            "protected_audit_event_ids": protected["audit_event_ids"],
+            "protected_runtime_audit_ids": protected.get("runtime_audit_ids", []),
+            "baseline_run": baseline,
+            "protected_run": protected,
+            "timestamp": _now_iso(),
+        }
+        with self._lock:
+            self._comparisons.insert(0, comparison)
+        return copy.deepcopy(comparison)
+
+    def list_runs(self, org_id: str | None = None) -> list[dict[str, Any]]:
+        with self._lock:
+            items = (
+                [r for r in self._runs if r["organisation_id"] == org_id]
+                if org_id
+                else list(self._runs)
+            )
+            return copy.deepcopy(items)
+
+    def list_comparisons(self, org_id: str | None = None) -> list[dict[str, Any]]:
+        with self._lock:
+            items = (
+                [c for c in self._comparisons if c["organisation_id"] == org_id]
+                if org_id
+                else list(self._comparisons)
+            )
+            return copy.deepcopy(items)
+
+    def reset_demo_nexora(self) -> dict[str, Any]:
+        """Reset ONLY Nexora's mock baseline snapshot and active version pointer to v1.
+
+        Never deletes other organisations, saved versions, or historical audit evidence.
+        """
+        with self._lock:
+            org = self._organisations.get("org_nexora")
+            if org is None:
+                self._seed_nexora()
+                return self.get_organisation("org_nexora")
+            v1_id = "ver_nexora_v1"
+            if v1_id in self._versions:
+                org["active_version_id"] = v1_id
+                org["updated_at"] = _now_iso()
+                secret_ids = sorted(
+                    n["id"]
+                    for n in self._versions[v1_id]["graph"]["nodes"]
+                    if n.get("type") == "secret"
+                )
+                self._mock_catalog_baselines["org_nexora"] = build_initial_snapshot(
+                    secret_ids
+                )
+            return {
+                "reset": True,
+                "organisation_id": "org_nexora",
+                "active_version_id": org["active_version_id"],
+                "other_organisations_preserved": True,
+                "audit_evidence_preserved": True,
+            }

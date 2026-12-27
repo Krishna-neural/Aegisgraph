@@ -343,11 +343,14 @@ export type ConnectionState = "connecting" | "connected" | "disconnected";
 
 export type NavTab =
   | "overview"
+  | "studio"
   | "simulator"
+  | "simulation_lab"
   | "graph"
   | "guard"
   | "audit"
   | "revocation"
+  | "reports"
   | "scenarios"
   | "settings";
 

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
   FlaskConical,
@@ -11,7 +11,9 @@ import {
 } from "lucide-react";
 import { formatDateTime, formatLatency, formatUtcTime } from "../lib/format";
 import { getRuleMeta } from "../lib/rules";
+import { studioApi } from "../lib/studioApi";
 import type { AuditEntry, ConnectionState, NavTab } from "../types/api";
+import type { SimulationAuditEvent } from "../types/studio";
 import { StatusBadge } from "./StatusBadge";
 
 type DecisionFilter = "all" | "allowed" | "blocked";
@@ -42,6 +44,13 @@ export function AuditPanel({
   const [sourceFilter, setSourceFilter] = useState("all");
   const [timeFilter, setTimeFilter] = useState<TimeFilter>("all");
   const [query, setQuery] = useState("");
+  const [viewMode, setViewMode] = useState<"runtime" | "simulation">("runtime");
+  const [simEvents, setSimEvents] = useState<SimulationAuditEvent[]>([]);
+
+  useEffect(() => {
+    if (viewMode !== "simulation" || connectionState !== "connected") return;
+    void studioApi.listSimAudit().then(setSimEvents).catch(() => setSimEvents([]));
+  }, [viewMode, connectionState]);
 
   const graphKey = (entry: AuditEntry) =>
     entry.graph_hash
@@ -148,17 +157,110 @@ export function AuditPanel({
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="text-[26px] font-semibold leading-9 tracking-[-0.6px] text-[#F4F4F5] sm:text-[30px] sm:leading-[38px]">
-              Audit log
+              Audit &amp; evidence
             </h1>
             <p className="mt-1 text-[13px] text-[#9E9EA9]">
-              Every SQLite field from <span className="font-mono text-[#F4F4F5]">GET /audit</span>.
-              Click any row to inspect masked payloads and rule details.
+              Every SQLite field from <span className="font-mono text-[#F4F4F5]">GET /audit</span> and reproducible simulation evidence from <span className="font-mono text-[#F4F4F5]">GET /studio/audit</span>.
             </p>
           </div>
-          <span className="font-mono text-[12px] text-[#9E9EA9]">
-            Showing {filtered.length} of {entries.length}
-          </span>
+          <div className="flex items-center gap-3">
+            <div className="flex rounded-lg border border-[#25252B] bg-[#16161A] p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setViewMode("runtime")}
+                className={`rounded-md px-2.5 py-1 font-medium ${
+                  viewMode === "runtime" ? "bg-[#E2B96F] text-[#140F05]" : "text-[#9E9EA9] hover:text-[#FAFAFA]"
+                }`}
+              >
+                Runtime audit ({entries.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("simulation")}
+                className={`rounded-md px-2.5 py-1 font-medium ${
+                  viewMode === "simulation" ? "bg-[#E2B96F] text-[#140F05]" : "text-[#9E9EA9] hover:text-[#FAFAFA]"
+                }`}
+              >
+                Simulation evidence
+              </button>
+            </div>
+            {viewMode === "runtime" && (
+              <span className="font-mono text-[12px] text-[#9E9EA9]">
+                Showing {filtered.length} of {entries.length}
+              </span>
+            )}
+          </div>
         </div>
+
+        {viewMode === "simulation" ? (
+          <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[#25252B] bg-[#101013]">
+            <div className="min-h-0 flex-1 overflow-auto">
+              {simEvents.length === 0 ? (
+                <div className="flex h-full items-center justify-center p-10 text-[13px] text-[#9E9EA9]">
+                  No simulation or remediation evidence recorded yet. Run Baseline, Protected, or Compare in Simulation Lab.
+                </div>
+              ) : (
+                <table className="w-full border-collapse text-left text-[11px]">
+                  <thead className="sticky top-0 border-b border-[#25252B] bg-[#16161A] text-[#9E9EA9]">
+                    <tr>
+                      <th className="px-3.5 py-3">Run ID</th>
+                      <th className="px-3.5 py-3">Mode</th>
+                      <th className="px-3.5 py-3">Org / Version</th>
+                      <th className="px-3.5 py-3">Hash</th>
+                      <th className="px-3.5 py-3">Scenario</th>
+                      <th className="px-3.5 py-3">Agent / Resource</th>
+                      <th className="px-3.5 py-3">Rule</th>
+                      <th className="px-3.5 py-3">Status</th>
+                      <th className="px-3.5 py-3">Mock Hash Δ</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#25252B] font-mono">
+                    {simEvents.map((ev) => (
+                      <tr key={ev.id} className="hover:bg-[#16161A]">
+                        <td className="px-3.5 py-2.5 text-[#FAFAFA]">{ev.run_id}</td>
+                        <td className="px-3.5 py-2.5">
+                          <StatusBadge
+                            tone={
+                              ev.mode === "BASELINE"
+                                ? "amber"
+                                : ev.mode === "PROTECTED"
+                                  ? "emerald"
+                                  : "gold"
+                            }
+                          >
+                            {ev.mode}
+                          </StatusBadge>
+                        </td>
+                        <td className="px-3.5 py-2.5 text-[#D4D4D8]">
+                          {ev.organisation_id} · {ev.graph_version_id}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-[#9E9EA9]">
+                          {ev.graph_hash.slice(0, 8)}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-[#9E9EA9]">
+                          {ev.scenario_id} v{ev.scenario_version}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-[#D4D4D8]">
+                          {ev.agent} / {ev.resource ?? "—"}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-[#E2B96F]">{ev.policy_rule}</td>
+                        <td className="px-3.5 py-2.5 text-[#FAFAFA]">{ev.execution_status}</td>
+                        <td className="px-3.5 py-2.5 text-[#9E9EA9]">
+                          {ev.initial_mock_state_hash && ev.final_mock_state_hash
+                            ? ev.initial_mock_state_hash === ev.final_mock_state_hash
+                              ? "Unchanged"
+                              : "Changed"
+                            : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </section>
+        ) : (
+        <>
 
         {/* Multi-Facet Filter Bar */}
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#25252B] bg-[#101013] p-3">
@@ -452,6 +554,8 @@ export function AuditPanel({
             </div>
           )}
         </section>
+        </>
+        )}
       </div>
 
       {/* Right Event Detail Drawer (Stitch audit/code.html) */}

@@ -24,6 +24,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, StrictBool
 
 from backend.audit_log import AuditLog, mask_secrets
+from backend.simulation_audit import SimulationAuditStore
+from backend.studio_routes import build_studio_router
+from backend.studio_store import StudioStore
 from backend.graph_engine import (
     GraphEngine,
     compute_path,
@@ -399,6 +402,8 @@ def create_app(
     guard = PolicyGuard(agent_keys=agent_keys, guard_on=guard_on)
     tools = MockTools()
     audit_log = AuditLog(resolved_db_path)
+    sim_audit = SimulationAuditStore(resolved_db_path)
+    studio = StudioStore(sim_audit_store=sim_audit)
     state_lock = threading.RLock()
 
     @asynccontextmanager
@@ -406,6 +411,7 @@ def create_app(
         try:
             yield
         finally:
+            sim_audit.close()
             audit_log.close()
 
     application = FastAPI(
@@ -426,6 +432,8 @@ def create_app(
     application.state.guard = guard
     application.state.tools = tools
     application.state.audit_log = audit_log
+    application.state.sim_audit = sim_audit
+    application.state.studio = studio
     application.state.lock = state_lock
     application.state.nightfall_report_path = resolved_nightfall_path
     application.state.default_graph_label = resolved_graph_path.name
@@ -1359,6 +1367,13 @@ def create_app(
             payload=body.payload,
         )
         return JSONResponse(status_code=status_code, content=content)
+
+    application.include_router(
+        build_studio_router(
+            verify_local_origin=verify_local_origin,
+            execute_proxy_fn=_execute_proxy_call,
+        )
+    )
 
     return application
 

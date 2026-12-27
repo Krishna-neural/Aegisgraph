@@ -1,0 +1,64 @@
+{
+  "nodes": [
+    { "id": "user_maya", "label": "Maya Patel (Support Lead)", "type": "user" },
+    { "id": "user_arjun", "label": "Arjun Nair (Staff Engineer)", "type": "user" },
+    { "id": "user_nina", "label": "Nina Chen (Finance Analyst)", "type": "user" },
+    { "id": "dev_support_ws", "label": "Support Workstation", "type": "device" },
+    { "id": "dev_eng_ws", "label": "Engineering Workstation", "type": "device" },
+    { "id": "dev_finance_ws", "label": "Finance Workstation", "type": "device" },
+    { "id": "dev_internal_svc", "label": "Internal Service Host", "type": "device" },
+    { "id": "agent_support", "label": "Support Triage Agent", "type": "agent" },
+    { "id": "agent_engineering", "label": "Engineering Copilot", "type": "agent" },
+    { "id": "agent_finance", "label": "Finance Reconciliation Agent", "type": "agent" },
+    { "id": "agent_reporting", "label": "Reporting Assistant", "type": "agent" },
+    { "id": "agent_legacy_cron", "label": "Legacy Nightly Cron", "type": "agent" },
+    { "id": "tok_support", "label": "Support DB Token", "type": "token" },
+    { "id": "tok_engineering", "label": "Engineering Config Token", "type": "token" },
+    { "id": "tok_finance", "label": "Finance Payroll Token", "type": "token" },
+    { "id": "tok_reporting", "label": "Reporting Read Token", "type": "token" },
+    { "id": "tok_legacy_cron", "label": "Legacy Static Token", "type": "token" },
+    { "id": "tool_ticket", "label": "Read Ticket", "type": "tool", "untrusted_input": true },
+    { "id": "tool_customer_record", "label": "Read Customer Record", "type": "tool" },
+    { "id": "tool_reply", "label": "Internal Reply", "type": "tool", "external": true, "allow": ["ticket_author"] },
+    { "id": "tool_webhook", "label": "External Webhook", "type": "tool", "external": true, "allow": [] },
+    { "id": "tool_mock_db", "label": "Read Mock Database", "type": "tool" },
+    { "id": "tool_config_read", "label": "Read Fake Config", "type": "tool" },
+    { "id": "tool_legacy_job", "label": "Legacy Batch Reader", "type": "tool" },
+    { "id": "res_customer_db", "label": "Customer Database", "type": "secret", "sensitivity": "critical" },
+    { "id": "res_payroll_db", "label": "Payroll Database", "type": "secret", "sensitivity": "critical" },
+    { "id": "res_prod_db", "label": "Production Database", "type": "secret", "sensitivity": "critical" },
+    { "id": "res_internal_api_cred", "label": "Internal API Credential", "type": "secret", "sensitivity": "medium" }
+  ],
+  "edges": [
+    { "source": "user_maya", "target": "dev_support_ws", "revocable": false },
+    { "source": "dev_support_ws", "target": "agent_support", "revocable": false },
+    { "source": "user_arjun", "target": "dev_eng_ws", "revocable": false },
+    { "source": "dev_eng_ws", "target": "agent_engineering", "revocable": false },
+    { "source": "user_nina", "target": "dev_finance_ws", "revocable": false },
+    { "source": "dev_finance_ws", "target": "agent_finance", "revocable": false },
+    { "source": "dev_internal_svc", "target": "agent_reporting", "revocable": false },
+
+    { "source": "agent_support", "target": "tool_ticket", "revocable": true },
+    { "source": "agent_support", "target": "tool_reply", "revocable": true },
+    { "source": "agent_support", "target": "tool_webhook", "revocable": true },
+    { "source": "agent_support", "target": "tok_support", "revocable": false },
+    { "source": "tok_support", "target": "tool_mock_db", "revocable": true },
+
+    { "source": "agent_engineering", "target": "tok_engineering", "revocable": false },
+    { "source": "tok_engineering", "target": "tool_config_read", "revocable": true },
+
+    { "source": "agent_finance", "target": "tok_finance", "revocable": false },
+    { "source": "tok_finance", "target": "tool_mock_db", "revocable": true },
+
+    { "source": "agent_reporting", "target": "tok_reporting", "revocable": false },
+    { "source": "tok_reporting", "target": "tool_customer_record", "revocable": true },
+
+    { "source": "agent_legacy_cron", "target": "tok_legacy_cron", "revocable": false },
+    { "source": "tok_legacy_cron", "target": "tool_legacy_job", "revocable": false },
+
+    { "source": "tool_mock_db", "target": "res_customer_db", "revocable": false },
+    { "source": "tool_mock_db", "target": "res_payroll_db", "revocable": false },
+    { "source": "tool_config_read", "target": "res_internal_api_cred", "revocable": false },
+    { "source": "tool_legacy_job", "target": "res_prod_db", "revocable": false }
+  ]
+}
