@@ -9,6 +9,7 @@ import type {
   RemediationPreview,
   SimulationAuditEvent,
   SimulationComparison,
+  SimulationOptions,
   SimulationRun,
   StudioAnalysis,
   StudioScenario,
@@ -118,6 +119,11 @@ export const studioApi = {
       `/studio/organisations/${encodeURIComponent(orgId)}/versions/${encodeURIComponent(versionId)}/analysis`,
     ),
 
+  getSimulationOptions: (orgId: string, versionId: string) =>
+    studioRequest<SimulationOptions>(
+      `/studio/organisations/${encodeURIComponent(orgId)}/versions/${encodeURIComponent(versionId)}/simulation-options`,
+    ),
+
   previewRemediation: (
     orgId: string,
     versionId: string,
@@ -161,6 +167,7 @@ export const studioApi = {
     graph_version_id: string;
     scenario_id: string;
     agent_id?: string;
+    taint_tool?: string;
     target_tool?: string;
     target_resource?: string;
   }) =>
@@ -174,6 +181,7 @@ export const studioApi = {
     graph_version_id: string;
     scenario_id: string;
     agent_id?: string;
+    taint_tool?: string;
     target_tool?: string;
     target_resource?: string;
   }) =>
@@ -187,6 +195,7 @@ export const studioApi = {
     graph_version_id: string;
     scenario_id: string;
     agent_id?: string;
+    taint_tool?: string;
     target_tool?: string;
     target_resource?: string;
   }) =>

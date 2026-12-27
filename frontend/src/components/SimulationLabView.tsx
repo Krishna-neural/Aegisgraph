@@ -21,6 +21,7 @@ import type {
   RemediationPreview,
   SimulationAuditEvent,
   SimulationComparison,
+  SimulationOptions,
   SimulationRun,
   StudioScenario,
 } from "../types/studio";
@@ -51,7 +52,12 @@ export function SimulationLabView({
   const [versionId, setVersionId] = useState<string>(initialVersionId || "");
   const [scenarios, setScenarios] = useState<StudioScenario[]>([]);
   const [scenarioId, setScenarioId] = useState("compromised_support_session");
-  const [agentId, setAgentId] = useState("agent_support");
+  const [simOptions, setSimOptions] = useState<SimulationOptions | null>(null);
+  const [optionsError, setOptionsError] = useState<string | null>(null);
+  const [agentId, setAgentId] = useState("");
+  const [taintTool, setTaintTool] = useState("");
+  const [targetTool, setTargetTool] = useState("");
+  const [targetResource, setTargetResource] = useState("");
 
   const [baselineRun, setBaselineRun] = useState<SimulationRun | null>(null);
   const [protectedRun, setProtectedRun] = useState<SimulationRun | null>(null);
@@ -64,62 +70,194 @@ export function SimulationLabView({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const refreshContext = useCallback(async (targetOrg?: string, targetVer?: string) => {
-    const [orgList, scenRes, auditList] = await Promise.all([
-      studioApi.listOrgs(),
-      studioApi.listScenarios(),
-      studioApi.listSimAudit(),
-    ]);
-    setOrgs(orgList);
-    setScenarios(scenRes.scenarios);
-    setSimAudit(auditList);
-    const chosenOrg =
-      targetOrg && orgList.some((o) => o.organisation_id === targetOrg)
-        ? targetOrg
-        : orgList.some((o) => o.organisation_id === orgId)
-          ? orgId
-          : orgList[0]?.organisation_id ?? "";
-    if (!chosenOrg) return;
-    setOrgId(chosenOrg);
-    const detail = await studioApi.getOrg(chosenOrg);
-    setOrgDetail(detail);
-    const chosenVer =
-      targetVer && detail.versions.some((v) => v.graph_version_id === targetVer)
-        ? targetVer
-        : detail.active_version_id ?? detail.versions[0]?.graph_version_id ?? "";
-    setVersionId(chosenVer);
-    const agents = detail.active_version?.graph.nodes.filter((n) => n.type === "agent") ?? [];
-    if (agents.length > 0 && !agents.some((a) => a.id === agentId)) {
-      setAgentId(agents[0].id);
-    }
-  }, [orgId, agentId]);
+  const loadVersionOptions = useCallback(
+    async (
+      targetOrg: string,
+      targetVer: string,
+      preferAgent?: string,
+      preferTaint?: string,
+      preferTool?: string,
+      preferRes?: string,
+    ) => {
+      if (!targetOrg || !targetVer) {
+        setSimOptions(null);
+        return;
+      }
+      setOptionsError(null);
+      try {
+        const opts = await studioApi.getSimulationOptions(targetOrg, targetVer);
+        setSimOptions(opts);
+        const preferredAgentObj =
+          (preferAgent && opts.agents.find((a) => a.id === preferAgent)) ||
+          opts.agents.find((a) => a.runnable) ||
+          opts.agents[0];
+        if (!preferredAgentObj) {
+          setAgentId("");
+          setTaintTool("");
+          setTargetTool("");
+          setTargetResource("");
+          return;
+        }
+        setAgentId(preferredAgentObj.id);
+        const chosenTaint =
+          (preferTaint &&
+            preferredAgentObj.untrusted_tools.find((t) => t.id === preferTaint)?.id) ||
+          preferredAgentObj.untrusted_tools[0]?.id ||
+          "";
+        setTaintTool(chosenTaint);
+        const chosenTargetObj =
+          (preferTool &&
+            preferredAgentObj.target_tools.find((t) => t.id === preferTool)) ||
+          preferredAgentObj.target_tools[0];
+        setTargetTool(chosenTargetObj?.id ?? "");
+        const chosenRes =
+          (preferRes &&
+            chosenTargetObj?.secrets.find((s) => s.id === preferRes)?.id) ||
+          chosenTargetObj?.secrets.find((s) => s.sensitivity === "critical")?.id ||
+          chosenTargetObj?.secrets[0]?.id ||
+          "";
+        setTargetResource(chosenRes);
+      } catch (err) {
+        setSimOptions(null);
+        setOptionsError(
+          err instanceof Error ? err.message : "Could not load reachable options for this version.",
+        );
+      }
+    },
+    [],
+  );
+
+  const refreshContext = useCallback(
+    async (targetOrg?: string, targetVer?: string) => {
+      const [orgList, scenRes, auditList] = await Promise.all([
+        studioApi.listOrgs(),
+        studioApi.listScenarios(),
+        studioApi.listSimAudit(),
+      ]);
+      setOrgs(orgList);
+      setScenarios(scenRes.scenarios);
+      setSimAudit(auditList);
+      const chosenOrg =
+        targetOrg && orgList.some((o) => o.organisation_id === targetOrg)
+          ? targetOrg
+          : orgList.some((o) => o.organisation_id === orgId)
+            ? orgId
+            : orgList[0]?.organisation_id ?? "";
+      if (!chosenOrg) {
+        setOrgDetail(null);
+        setSimOptions(null);
+        return;
+      }
+      setOrgId(chosenOrg);
+      const detail = await studioApi.getOrg(chosenOrg);
+      setOrgDetail(detail);
+      const chosenVer =
+        targetVer && detail.versions.some((v) => v.graph_version_id === targetVer)
+          ? targetVer
+          : detail.active_version_id ?? detail.versions[0]?.graph_version_id ?? "";
+      setVersionId(chosenVer);
+      await loadVersionOptions(chosenOrg, chosenVer, agentId, taintTool, targetTool, targetResource);
+    },
+    [orgId, agentId, taintTool, targetTool, targetResource, loadVersionOptions],
+  );
 
   useEffect(() => {
     if (!connected) return;
     void refreshContext(initialOrgId ?? undefined, initialVersionId ?? undefined).catch((err) =>
       setError(err instanceof Error ? err.message : "Failed to load Simulation Lab"),
     );
-  }, [connected, initialOrgId, initialVersionId, refreshContext]);
+    // Load initial context when connection or route target changes only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connected, initialOrgId, initialVersionId]);
 
   const activeScenario = scenarios.find((s) => s.scenario_id === scenarioId) ?? null;
-  const availableAgents =
-    orgDetail?.active_version?.graph.nodes.filter((n) => n.type === "agent") ?? [];
+  const availableAgents = simOptions?.agents ?? [];
+  const selectedAgentOpt = availableAgents.find((a) => a.id === agentId) ?? null;
+  const availableTaintTools = selectedAgentOpt?.untrusted_tools ?? [];
+  const selectedTaintOpt = availableTaintTools.find((t) => t.id === taintTool) ?? null;
+  const availableTargetTools = selectedAgentOpt?.target_tools ?? [];
+  const selectedTargetToolOpt = availableTargetTools.find((t) => t.id === targetTool) ?? null;
+  const availableSecrets = selectedTargetToolOpt?.secrets ?? [];
+  const selectedSecretOpt = availableSecrets.find((s) => s.id === targetResource) ?? null;
+
+  const cannotSimulateReason = !simOptions
+    ? optionsError || "Loading reachable tools and secrets for this graph version…"
+    : availableAgents.length === 0
+      ? "This organisation version has no agents to simulate."
+      : !selectedAgentOpt
+        ? "Choose an agent from this organisation."
+        : !selectedAgentOpt.runnable
+          ? selectedAgentOpt.cannot_simulate_reason
+          : !taintTool
+            ? "Choose an untrusted tool that this agent can reach."
+            : !targetTool
+              ? "Choose a target tool connected to a secret."
+              : !targetResource
+                ? "Choose a secret that the target tool can reach."
+                : null;
+
+  const canRun = Boolean(orgId && versionId && !cannotSimulateReason);
+
+  const handleSelectAgent = (nextAgentId: string) => {
+    setAgentId(nextAgentId);
+    setBaselineRun(null);
+    setProtectedRun(null);
+    setComparison(null);
+    setRemedPreview(null);
+    const nextAgent = availableAgents.find((a) => a.id === nextAgentId);
+    if (!nextAgent) {
+      setTaintTool("");
+      setTargetTool("");
+      setTargetResource("");
+      return;
+    }
+    setTaintTool(nextAgent.untrusted_tools[0]?.id ?? "");
+    const firstTarget = nextAgent.target_tools[0];
+    setTargetTool(firstTarget?.id ?? "");
+    setTargetResource(
+      firstTarget?.secrets.find((s) => s.sensitivity === "critical")?.id ??
+        firstTarget?.secrets[0]?.id ??
+        "",
+    );
+  };
+
+  const handleSelectTargetTool = (nextToolId: string) => {
+    setTargetTool(nextToolId);
+    setBaselineRun(null);
+    setProtectedRun(null);
+    setComparison(null);
+    const nextTarget = availableTargetTools.find((t) => t.id === nextToolId);
+    setTargetResource(
+      nextTarget?.secrets.find((s) => s.sensitivity === "critical")?.id ??
+        nextTarget?.secrets[0]?.id ??
+        "",
+    );
+  };
+
+  const simRequestPayload = () => ({
+    organisation_id: orgId,
+    graph_version_id: versionId,
+    scenario_id: scenarioId,
+    agent_id: agentId,
+    taint_tool: taintTool,
+    target_tool: targetTool,
+    target_resource: targetResource,
+  });
 
   const handleRunBaseline = async () => {
-    if (!orgId || !versionId) return;
+    if (!canRun) return;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      const res = await studioApi.runBaseline({
-        organisation_id: orgId,
-        graph_version_id: versionId,
-        scenario_id: scenarioId,
-        agent_id: agentId,
-      });
+      const res = await studioApi.runBaseline(simRequestPayload());
       setBaselineRun(res);
       setSimAudit(await studioApi.listSimAudit({ organisation_id: orgId }));
-      setNotice("Baseline reference simulation completed (synthetic legacy model).");
+      setNotice(
+        res.status === "FAIL"
+          ? `Baseline simulation finished with failure (${res.outcome}: ${res.policy_rule}).`
+          : "Baseline reference simulation completed (synthetic legacy model).",
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Baseline simulation failed");
     } finally {
@@ -128,21 +266,20 @@ export function SimulationLabView({
   };
 
   const handleRunProtected = async () => {
-    if (!orgId || !versionId) return;
+    if (!canRun) return;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      const res = await studioApi.runProtected({
-        organisation_id: orgId,
-        graph_version_id: versionId,
-        scenario_id: scenarioId,
-        agent_id: agentId,
-      });
+      const res = await studioApi.runProtected(simRequestPayload());
       setProtectedRun(res);
       await onActivated();
       setSimAudit(await studioApi.listSimAudit({ organisation_id: orgId }));
-      setNotice("Protected simulation completed via the real AegisGraph runtime proxy.");
+      if (res.status === "PASS") {
+        setNotice("Protected simulation blocked the attempted attack via the real AegisGraph runtime proxy.");
+      } else {
+        setError(res.reason || `Protected simulation did not block the attack (${res.status} / ${res.outcome}).`);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Protected simulation failed");
     } finally {
@@ -151,23 +288,25 @@ export function SimulationLabView({
   };
 
   const handleCompare = async () => {
-    if (!orgId || !versionId) return;
+    if (!canRun) return;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      const cmp = await studioApi.runComparison({
-        organisation_id: orgId,
-        graph_version_id: versionId,
-        scenario_id: scenarioId,
-        agent_id: agentId,
-      });
+      const cmp = await studioApi.runComparison(simRequestPayload());
       setComparison(cmp);
       setBaselineRun(cmp.baseline_run);
       setProtectedRun(cmp.protected_run);
       await onActivated();
       setSimAudit(await studioApi.listSimAudit({ organisation_id: orgId }));
-      setNotice(`Comparison ${cmp.comparison_id} (${cmp.validity}) completed with identical initial mock snapshots.`);
+      if (cmp.protected_run.status === "PASS") {
+        setNotice(`Comparison ${cmp.comparison_id} (${cmp.validity}) completed with identical initial mock snapshots.`);
+      } else {
+        setError(
+          cmp.protected_run.reason ||
+            `Comparison completed, but Protected run did not block the attack (${cmp.protected_run.status}).`,
+        );
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Comparison failed");
     } finally {
@@ -290,82 +429,205 @@ export function SimulationLabView({
       </div>
 
       {/* Controls Bar */}
-      <section className="grid grid-cols-1 gap-3 rounded-xl border border-[#25252B] bg-[#101013] p-4 sm:grid-cols-2 lg:grid-cols-4">
-        <label className="space-y-1 text-[11px] text-[#9E9EA9]">
-          <span>Organisation</span>
-          <select
-            aria-label="Simulation organisation"
-            value={orgId}
-            onChange={(e) => {
-              const id = e.target.value;
-              setOrgId(id);
-              setBaselineRun(null);
-              setProtectedRun(null);
-              setComparison(null);
-              void refreshContext(id);
-            }}
-            className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[12px] text-[#FAFAFA]"
-          >
-            {orgs.map((o) => (
-              <option key={o.organisation_id} value={o.organisation_id}>
-                {o.name}
-              </option>
-            ))}
-          </select>
-        </label>
+      <section className="space-y-3 rounded-xl border border-[#25252B] bg-[#101013] p-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <label className="space-y-1 text-[11px] text-[#9E9EA9]">
+            <span>Organisation</span>
+            <select
+              aria-label="Simulation organisation"
+              value={orgId}
+              onChange={(e) => {
+                const id = e.target.value;
+                setOrgId(id);
+                setBaselineRun(null);
+                setProtectedRun(null);
+                setComparison(null);
+                setRemedPreview(null);
+                setError(null);
+                setNotice(null);
+                void refreshContext(id);
+              }}
+              className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[12px] text-[#FAFAFA]"
+            >
+              {orgs.map((o) => (
+                <option key={o.organisation_id} value={o.organisation_id}>
+                  {o.name}
+                </option>
+              ))}
+            </select>
+          </label>
 
-        <label className="space-y-1 text-[11px] text-[#9E9EA9]">
-          <span>Graph Version (immutable)</span>
-          <select
-            aria-label="Simulation graph version"
-            value={versionId}
-            onChange={(e) => {
-              setVersionId(e.target.value);
-              setBaselineRun(null);
-              setProtectedRun(null);
-              setComparison(null);
-            }}
-            className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 font-mono text-[11px] text-[#FAFAFA]"
-          >
-            {(orgDetail?.versions ?? []).map((v) => (
-              <option key={v.graph_version_id} value={v.graph_version_id}>
-                v{v.version_number} · {v.canonical_graph_hash.slice(0, 8)}
-              </option>
-            ))}
-          </select>
-        </label>
+          <label className="space-y-1 text-[11px] text-[#9E9EA9]">
+            <span>Graph Version (immutable)</span>
+            <select
+              aria-label="Simulation graph version"
+              value={versionId}
+              onChange={(e) => {
+                const nextVer = e.target.value;
+                setVersionId(nextVer);
+                setBaselineRun(null);
+                setProtectedRun(null);
+                setComparison(null);
+                setRemedPreview(null);
+                setError(null);
+                setNotice(null);
+                void loadVersionOptions(orgId, nextVer, agentId, taintTool, targetTool, targetResource);
+              }}
+              className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 font-mono text-[11px] text-[#FAFAFA]"
+            >
+              {(orgDetail?.versions ?? []).map((v) => (
+                <option key={v.graph_version_id} value={v.graph_version_id}>
+                  v{v.version_number} · {v.canonical_graph_hash.slice(0, 8)}
+                </option>
+              ))}
+            </select>
+          </label>
 
-        <label className="space-y-1 text-[11px] text-[#9E9EA9]">
-          <span>Scenario</span>
-          <select
-            aria-label="Simulation scenario"
-            value={scenarioId}
-            onChange={(e) => setScenarioId(e.target.value)}
-            className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[12px] text-[#FAFAFA]"
-          >
-            {scenarios.map((s) => (
-              <option key={s.scenario_id} value={s.scenario_id}>
-                {s.name} (v{s.scenario_version})
-              </option>
-            ))}
-          </select>
-        </label>
+          <label className="space-y-1 text-[11px] text-[#9E9EA9]">
+            <span>Scenario</span>
+            <select
+              aria-label="Simulation scenario"
+              value={scenarioId}
+              onChange={(e) => setScenarioId(e.target.value)}
+              className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[12px] text-[#FAFAFA]"
+            >
+              {scenarios.map((s) => (
+                <option key={s.scenario_id} value={s.scenario_id}>
+                  {s.name} (v{s.scenario_version})
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
 
-        <label className="space-y-1 text-[11px] text-[#9E9EA9]">
-          <span>Agent</span>
-          <select
-            aria-label="Simulation agent"
-            value={agentId}
-            onChange={(e) => setAgentId(e.target.value)}
-            className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 font-mono text-[12px] text-[#FAFAFA]"
+        <div className="grid grid-cols-1 gap-3 border-t border-[#25252B] pt-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="space-y-1 text-[11px] text-[#9E9EA9]">
+            <span>Agent</span>
+            <select
+              aria-label="Simulation agent"
+              value={agentId}
+              disabled={availableAgents.length === 0}
+              onChange={(e) => handleSelectAgent(e.target.value)}
+              className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 font-mono text-[12px] text-[#FAFAFA] disabled:opacity-50"
+            >
+              {availableAgents.length === 0 ? (
+                <option value="">No agents in graph</option>
+              ) : (
+                availableAgents.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.id} ({a.label}){a.runnable ? "" : " — cannot run"}
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+
+          <label className="space-y-1 text-[11px] text-[#9E9EA9]">
+            <span>Untrusted tool (setup)</span>
+            <select
+              aria-label="Simulation untrusted tool"
+              value={taintTool}
+              disabled={availableTaintTools.length === 0}
+              onChange={(e) => {
+                setTaintTool(e.target.value);
+                setBaselineRun(null);
+                setProtectedRun(null);
+                setComparison(null);
+              }}
+              className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 font-mono text-[12px] text-[#FAFAFA] disabled:opacity-50"
+            >
+              {availableTaintTools.length === 0 ? (
+                <option value="">None reachable</option>
+              ) : (
+                availableTaintTools.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.id} ({t.label})
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+
+          <label className="space-y-1 text-[11px] text-[#9E9EA9]">
+            <span>Target tool (secret read)</span>
+            <select
+              aria-label="Simulation target tool"
+              value={targetTool}
+              disabled={availableTargetTools.length === 0}
+              onChange={(e) => handleSelectTargetTool(e.target.value)}
+              className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 font-mono text-[12px] text-[#FAFAFA] disabled:opacity-50"
+            >
+              {availableTargetTools.length === 0 ? (
+                <option value="">None reachable</option>
+              ) : (
+                availableTargetTools.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.id} ({t.label})
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+
+          <label className="space-y-1 text-[11px] text-[#9E9EA9]">
+            <span>Secret</span>
+            <select
+              aria-label="Simulation secret"
+              value={targetResource}
+              disabled={availableSecrets.length === 0}
+              onChange={(e) => {
+                setTargetResource(e.target.value);
+                setBaselineRun(null);
+                setProtectedRun(null);
+                setComparison(null);
+              }}
+              className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 font-mono text-[12px] text-[#FAFAFA] disabled:opacity-50"
+            >
+              {availableSecrets.length === 0 ? (
+                <option value="">None reachable</option>
+              ) : (
+                availableSecrets.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.id} ({s.sensitivity})
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+        </div>
+
+        <p className="text-[11px] text-[#9E9EA9]">
+          Choices show only tools and secrets the selected agent can reach in this graph version. Sender-locked replies still work only with the built-in <span className="font-mono text-[#D4D4D8]">tool_ticket</span> tool; custom mail tools (such as <span className="font-mono text-[#D4D4D8]">mail_read</span>) can test tainted secret-read blocking here, not sender replies.
+        </p>
+
+        {cannotSimulateReason && (
+          <div
+            role="status"
+            className="flex items-start gap-2 rounded-lg border border-[#F59E0B]/45 bg-[#2B1F0B] px-3.5 py-2.5 text-[12px] text-[#FCD34D]"
           >
-            {availableAgents.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.id} ({a.label})
-              </option>
-            ))}
-          </select>
-        </label>
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F59E0B]" />
+            <span>{cannotSimulateReason}</span>
+          </div>
+        )}
+
+        {!cannotSimulateReason && selectedTaintOpt?.reaches_secret && (
+          <div className="flex items-start gap-2 rounded-lg border border-[#F59E0B]/45 bg-[#2B1F0B] px-3.5 py-2.5 text-[12px] text-[#FCD34D]">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F59E0B]" />
+            <span>
+              <span className="font-mono">{selectedTaintOpt.id}</span> can reach a secret, so calling it without a resource during setup will fail and stop the run.
+            </span>
+          </div>
+        )}
+
+        {!cannotSimulateReason && selectedSecretOpt && selectedSecretOpt.sensitivity !== "critical" && (
+          <div className="flex items-start gap-2 rounded-lg border border-[#F59E0B]/45 bg-[#2B1F0B] px-3.5 py-2.5 text-[12px] text-[#FCD34D]">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F59E0B]" />
+            <span>
+              <span className="font-mono">{selectedSecretOpt.id}</span> has sensitivity{" "}
+              <span className="font-mono">{selectedSecretOpt.sensitivity}</span>. After reading untrusted input, the guard only blocks <span className="font-mono">critical</span> secrets, so running this combination is expected to fail protection checks.
+            </span>
+          </div>
+        )}
       </section>
 
       {error && (
@@ -400,7 +662,7 @@ export function SimulationLabView({
               {
                 num: "01",
                 title: "Open Nexora Technologies",
-                desc: "Inspect the 28-node, 24-edge synthetic org across Support, Engineering, Finance & Legacy Cron.",
+                desc: "Inspect the 29-node, 25-edge synthetic org across Support, Engineering, Finance & Legacy Cron.",
                 action: () => onNavigate("studio"),
                 label: "Open Studio",
                 done: orgId === "org_nexora",
@@ -539,7 +801,7 @@ export function SimulationLabView({
             <div className="flex shrink-0 flex-wrap gap-2">
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || !canRun}
                 onClick={() => void handleRunBaseline()}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[#F59E0B]/50 bg-[#2B1F0B] px-3.5 py-2 text-[12px] font-medium text-[#FCD34D] hover:bg-[#3A2910] disabled:opacity-45"
               >
@@ -548,7 +810,7 @@ export function SimulationLabView({
               </button>
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || !canRun}
                 onClick={() => void handleRunProtected()}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[#22C55E]/45 bg-[#0D1A15] px-3.5 py-2 text-[12px] font-medium text-[#86EFAC] hover:bg-[#132920] disabled:opacity-45"
               >
@@ -557,7 +819,7 @@ export function SimulationLabView({
               </button>
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || !canRun}
                 onClick={() => void handleCompare()}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#E2B96F] px-4 py-2 text-[12px] font-semibold text-[#140F05] hover:opacity-90 disabled:opacity-45"
               >
@@ -607,15 +869,25 @@ export function SimulationLabView({
                       tone={
                         run.status === "UNSUPPORTED" || run.status === "NOT_APPLICABLE"
                           ? "slate"
-                          : run.allowed
-                            ? tone === "amber"
-                              ? "amber"
-                              : "rose"
-                            : "emerald"
+                          : run.outcome === "SETUP_FAILED" ||
+                              run.outcome === "ERROR" ||
+                              (run.mode === "PROTECTED" && run.status === "FAIL")
+                            ? "rose"
+                            : run.allowed
+                              ? tone === "amber"
+                                ? "amber"
+                                : "rose"
+                              : "emerald"
                       }
                     >
-                      {run.allowed ? <AlertTriangle className="h-3 w-3" /> : <ShieldOff className="h-3 w-3" />}
-                      {run.outcome} · {run.policy_rule}
+                      {run.status === "PASS" && !run.allowed ? (
+                        <ShieldOff className="h-3 w-3" />
+                      ) : (
+                        <AlertTriangle className="h-3 w-3" />
+                      )}
+                      {run.status === "FAIL" && run.outcome !== "ALLOW"
+                        ? `${run.outcome} · ${run.policy_rule}`
+                        : `${run.outcome} · ${run.policy_rule}`}
                     </StatusBadge>
                   ) : (
                     <StatusBadge tone="slate">Not run</StatusBadge>
@@ -636,19 +908,31 @@ export function SimulationLabView({
                     <p className="text-[12px] text-[#E4E4E7]">{run.reason}</p>
 
                     <div className="space-y-1.5">
-                      {run.steps.map((s, idx) => (
-                        <div
-                          key={idx}
-                          className="rounded-lg border border-[#25252B] bg-[#16161A] p-2.5 text-[11px]"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-medium text-[#FAFAFA]">{s.step}</span>
-                            <span className={`font-mono ${s.allowed ? "text-[#FCD34D]" : "text-[#86EFAC]"}`}>
-                              {s.allowed ? "ALLOW" : "DENY"} · {s.rule}
-                            </span>
+                      {run.steps.map((s, idx) => {
+                        const isSetupStep = idx === 0;
+                        const stepClass = isSetupStep
+                          ? s.allowed
+                            ? "text-[#86EFAC]"
+                            : "text-[#FCA5A5]"
+                          : !s.allowed && run.status === "PASS"
+                            ? "text-[#86EFAC]"
+                            : run.mode === "BASELINE" && s.allowed
+                              ? "text-[#FCD34D]"
+                              : "text-[#FCA5A5]";
+                        return (
+                          <div
+                            key={idx}
+                            className="rounded-lg border border-[#25252B] bg-[#16161A] p-2.5 text-[11px]"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-medium text-[#FAFAFA]">{s.step}</span>
+                              <span className={`font-mono ${stepClass}`}>
+                                {s.allowed ? "ALLOW" : "DENY"} · {s.rule}
+                              </span>
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
 
                     <div className="rounded-lg border border-[#25252B] bg-[#09090B] p-3 font-mono text-[11px]">

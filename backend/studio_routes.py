@@ -75,6 +75,7 @@ class RunSimulationRequest(BaseModel):
     graph_version_id: str
     scenario_id: str = "compromised_support_session"
     agent_id: str | None = None
+    taint_tool: str | None = None
     target_tool: str | None = None
     target_resource: str | None = None
 
@@ -235,6 +236,15 @@ def build_studio_router(
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
 
+    @router.get("/organisations/{org_id}/versions/{version_id}/simulation-options")
+    def get_simulation_options(
+        org_id: str, version_id: str, request: Request
+    ) -> dict[str, Any]:
+        try:
+            return request.app.state.studio.get_simulation_options(org_id, version_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+
     @router.post(
         "/organisations/{org_id}/versions/{version_id}/remediation/preview",
         dependencies=[Depends(verify_local_origin)],
@@ -317,6 +327,7 @@ def build_studio_router(
                 version_id=body.graph_version_id,
                 scenario_id=body.scenario_id,
                 agent_id=body.agent_id,
+                taint_tool=body.taint_tool,
                 target_tool=body.target_tool,
                 target_resource=body.target_resource,
             )
@@ -338,6 +349,7 @@ def build_studio_router(
                 version_id=body.graph_version_id,
                 scenario_id=body.scenario_id,
                 agent_id=body.agent_id,
+                taint_tool=body.taint_tool,
                 target_tool=body.target_tool,
                 target_resource=body.target_resource,
             )
@@ -359,6 +371,7 @@ def build_studio_router(
                 version_id=body.graph_version_id,
                 scenario_id=body.scenario_id,
                 agent_id=body.agent_id,
+                taint_tool=body.taint_tool,
                 target_tool=body.target_tool,
                 target_resource=body.target_resource,
             )

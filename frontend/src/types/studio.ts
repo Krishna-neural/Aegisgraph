@@ -148,6 +148,40 @@ export interface MockResourceCatalogItem {
   records: Record<string, unknown>[];
 }
 
+export interface SimulationUntrustedToolOption {
+  id: string;
+  label: string;
+  reaches_secret: boolean;
+}
+
+export interface SimulationSecretOption {
+  id: string;
+  label: string;
+  sensitivity: string;
+}
+
+export interface SimulationTargetToolOption {
+  id: string;
+  label: string;
+  secrets: SimulationSecretOption[];
+}
+
+export interface SimulationAgentOption {
+  id: string;
+  label: string;
+  untrusted_tools: SimulationUntrustedToolOption[];
+  target_tools: SimulationTargetToolOption[];
+  runnable: boolean;
+  cannot_simulate_reason: string | null;
+}
+
+export interface SimulationOptions {
+  organisation_id: string;
+  graph_version_id: string;
+  canonical_graph_hash: string;
+  agents: SimulationAgentOption[];
+}
+
 export interface SimulationRun {
   run_id: string;
   comparison_id: string | null;
@@ -160,6 +194,7 @@ export interface SimulationRun {
   policy_profile: string;
   disclaimer?: string;
   agent: string;
+  taint_tool?: string;
   tool: string;
   resource: string;
   status: "PASS" | "FAIL" | "UNSUPPORTED" | "NOT_APPLICABLE" | "ERROR";
@@ -204,6 +239,7 @@ export interface SimulationComparison {
   scenario_id: string;
   scenario_version: string;
   agent: string;
+  taint_tool?: string;
   tool: string;
   resource: string;
   initial_mock_state_hash: string;

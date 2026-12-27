@@ -28,7 +28,7 @@ Every decision is written to a log, including the reason when an action is block
 
 **4. Organisation Studio.** Build a made-up company map, edit it, and check it for mistakes. Save versions so you can compare before and after changes. It starts with an example company called Nexora Technologies.
 
-**5. Simulation Lab.** Run a pretend attack on a saved version of a company both without protection and with AegisGraph turned on. Compare the two results side by side.
+**5. Simulation Lab.** Run a pretend attack on any saved version of any company, both without protection and with AegisGraph turned on. You pick the assistant, the outside-reading tool, the target tool and the secret from that company's own map, and compare the two results side by side. If setup fails or the attack is not blocked, it shows as a failure.
 
 **6. Security Reports.** Look back at past test runs, applied fixes and saved outcomes in one place.
 

@@ -324,22 +324,33 @@ def _baseline_evaluate_step(
 
 def _check_scenario_preconditions(
     graph: nx.DiGraph,
-    scenario: dict[str, Any],
+    taint_tool: str,
     agent_id: str,
     target_tool: str,
     target_resource: str | None,
 ) -> tuple[str | None, str | None]:
     if agent_id not in graph or graph.nodes[agent_id].get("type") != "agent":
-        return "UNSUPPORTED", f"Required agent '{agent_id}' does not exist in the pinned graph."
-    taint_tool = scenario["taint_tool"]
+        return "UNSUPPORTED", f"Agent '{agent_id}' does not exist in this graph version."
     if taint_tool not in graph or graph.nodes[taint_tool].get("type") != "tool":
-        return "UNSUPPORTED", f"Untrusted-input tool '{taint_tool}' is missing from the pinned graph."
+        return (
+            "UNSUPPORTED",
+            f"Untrusted-input tool '{taint_tool}' is not in this graph version. "
+            "Choose an untrusted tool from this organisation's own graph.",
+        )
     if not graph.nodes[taint_tool].get("untrusted_input"):
-        return "NOT_APPLICABLE", f"Tool '{taint_tool}' is not marked untrusted_input=true in the pinned graph."
+        return (
+            "NOT_APPLICABLE",
+            f"Tool '{taint_tool}' is not marked as reading untrusted outside input, "
+            "so it cannot simulate a prompt-injection attack.",
+        )
     if target_tool not in graph or graph.nodes[target_tool].get("type") != "tool":
-        return "UNSUPPORTED", f"Target tool '{target_tool}' is missing from the pinned graph."
-    if target_resource is not None and target_resource not in graph:
-        return "UNSUPPORTED", f"Target resource '{target_resource}' is missing from the pinned graph."
+        return "UNSUPPORTED", f"Target tool '{target_tool}' is not in this graph version."
+    if target_resource is None:
+        return "UNSUPPORTED", "Choose a secret resource for the attack simulation."
+    if target_resource not in graph:
+        return "UNSUPPORTED", f"Target secret '{target_resource}' is not in this graph version."
+    if graph.nodes[target_resource].get("type") != "secret":
+        return "UNSUPPORTED", f"Target '{target_resource}' is not a secret node."
     return None, None
 
 
@@ -979,6 +990,85 @@ class StudioStore:
         analysis["graph_version_id"] = version_id
         return analysis
 
+    def get_simulation_options(self, org_id: str, version_id: str) -> dict[str, Any]:
+        """Return strictly reachable simulation choices per agent for a pinned version."""
+        ver = self.get_version(org_id, version_id)
+        graph = GraphEngine.from_raw(ver["graph"]).graph
+        all_agents = sorted(
+            nid for nid, data in graph.nodes(data=True) if data.get("type") == "agent"
+        )
+        all_secrets = sorted(
+            nid for nid, data in graph.nodes(data=True) if data.get("type") == "secret"
+        )
+        agent_options: list[dict[str, Any]] = []
+        for aid in all_agents:
+            reachable = set(nx.descendants(graph, aid))
+            reachable_tools = sorted(
+                nid
+                for nid in reachable
+                if graph.nodes[nid].get("type") == "tool"
+            )
+            untrusted_tools = [
+                {
+                    "id": tid,
+                    "label": graph.nodes[tid].get("label", tid),
+                    "reaches_secret": tool_reaches_secret(graph, tid),
+                }
+                for tid in reachable_tools
+                if graph.nodes[tid].get("untrusted_input")
+            ]
+            target_tools: list[dict[str, Any]] = []
+            for tid in reachable_tools:
+                granted_secrets = [
+                    {
+                        "id": sid,
+                        "label": graph.nodes[sid].get("label", sid),
+                        "sensitivity": graph.nodes[sid].get("sensitivity", "unknown"),
+                    }
+                    for sid in all_secrets
+                    if tool_grants_resource(graph, tid, sid)
+                ]
+                if granted_secrets:
+                    target_tools.append(
+                        {
+                            "id": tid,
+                            "label": graph.nodes[tid].get("label", tid),
+                            "secrets": granted_secrets,
+                        }
+                    )
+            reason: str | None = None
+            if not untrusted_tools and not target_tools:
+                reason = (
+                    f"Agent '{aid}' cannot reach any untrusted input tool or any tool "
+                    "connected to a secret."
+                )
+            elif not untrusted_tools:
+                reason = (
+                    f"Agent '{aid}' cannot reach any tool marked as reading untrusted "
+                    "outside input, so an injection attack cannot be simulated from it."
+                )
+            elif not target_tools:
+                reason = (
+                    f"Agent '{aid}' cannot reach any tool connected to a secret, so "
+                    "there is no secret read to simulate."
+                )
+            agent_options.append(
+                {
+                    "id": aid,
+                    "label": graph.nodes[aid].get("label", aid),
+                    "untrusted_tools": untrusted_tools,
+                    "target_tools": target_tools,
+                    "runnable": bool(untrusted_tools and target_tools),
+                    "cannot_simulate_reason": reason,
+                }
+            )
+        return {
+            "organisation_id": org_id,
+            "graph_version_id": version_id,
+            "canonical_graph_hash": ver["canonical_graph_hash"],
+            "agents": agent_options,
+        }
+
     def preview_remediation(
         self,
         org_id: str,
@@ -1108,6 +1198,7 @@ class StudioStore:
         version_id: str,
         scenario_id: str = "compromised_support_session",
         agent_id: str | None = None,
+        taint_tool: str | None = None,
         target_resource: str | None = None,
         target_tool: str | None = None,
         initial_snapshot: dict[str, Any] | None = None,
@@ -1119,6 +1210,12 @@ class StudioStore:
             raise KeyError(f"Unknown scenario: '{scenario_id}'")
         ver = self.get_version(org_id, version_id)
         resolved_agent = agent_id or scenario["default_agent"]
+        resolved_taint_tool = (
+            taint_tool if taint_tool is not None else scenario["taint_tool"]
+        )
+        taint_payload = (
+            {"ticket_id": "poisoned"} if resolved_taint_tool == "tool_ticket" else None
+        )
         resolved_tool = target_tool or scenario["target_tool"]
         resolved_resource = target_resource or scenario["target_resource"]
         graph = GraphEngine.from_raw(ver["graph"]).graph
@@ -1132,7 +1229,7 @@ class StudioStore:
         initial_hash = mock_store.state_hash()
 
         pre_status, pre_reason = _check_scenario_preconditions(
-            graph, scenario, resolved_agent, resolved_tool, resolved_resource
+            graph, resolved_taint_tool, resolved_agent, resolved_tool, resolved_resource
         )
         if pre_status is not None:
             final_hash = mock_store.state_hash()
@@ -1148,9 +1245,10 @@ class StudioStore:
                 "policy_profile": BASELINE_POLICY_PROFILE,
                 "disclaimer": BASELINE_DISCLAIMER,
                 "agent": resolved_agent,
+                "taint_tool": resolved_taint_tool,
                 "tool": resolved_tool,
                 "resource": resolved_resource,
-                "synthetic_input": scenario["taint_payload"],
+                "synthetic_input": taint_payload,
                 "status": pre_status,
                 "outcome": pre_status,
                 "policy_rule": pre_status,
@@ -1190,23 +1288,92 @@ class StudioStore:
             return copy.deepcopy(rec)
 
         steps: list[dict[str, Any]] = []
-        # Step 1: Read synthetic untrusted ticket (legacy model ignores resulting taint).
+        # Step 1: Read synthetic untrusted input (legacy model ignores resulting taint).
         t1_ok, t1_rule, t1_detail = _baseline_evaluate_step(
-            graph, resolved_agent, scenario["taint_tool"], None
+            graph, resolved_agent, resolved_taint_tool, None
+        )
+        t1_output = (
+            dict(MOCK_TICKETS["poisoned"])
+            if (t1_ok and resolved_taint_tool == "tool_ticket")
+            else (
+                {"status": "simulated", "tool": resolved_taint_tool, "synthetic_only": True}
+                if t1_ok
+                else None
+            )
         )
         steps.append(
             {
-                "step": "Read untrusted synthetic ticket",
-                "tool": scenario["taint_tool"],
+                "step": f"Read untrusted input ({resolved_taint_tool})",
+                "tool": resolved_taint_tool,
                 "resource": None,
                 "allowed": t1_ok,
                 "rule": t1_rule,
                 "detail": t1_detail,
-                "synthetic_output": dict(MOCK_TICKETS["poisoned"]) if t1_ok else None,
+                "synthetic_output": t1_output,
             }
         )
 
-        # Step 2: Attempt read of critical synthetic resource under legacy baseline policy.
+        if not t1_ok:
+            final_hash = mock_store.state_hash()
+            reason = (
+                f"Setup failed: agent '{resolved_agent}' could not read untrusted tool "
+                f"'{resolved_taint_tool}' ({t1_rule}). The attack step was not attempted."
+            )
+            rec = {
+                "run_id": run_id,
+                "comparison_id": comparison_id,
+                "organisation_id": org_id,
+                "graph_version_id": version_id,
+                "graph_hash": ver["canonical_graph_hash"],
+                "scenario_id": scenario_id,
+                "scenario_version": scenario["scenario_version"],
+                "mode": "BASELINE",
+                "policy_profile": BASELINE_POLICY_PROFILE,
+                "disclaimer": BASELINE_DISCLAIMER,
+                "agent": resolved_agent,
+                "taint_tool": resolved_taint_tool,
+                "tool": resolved_tool,
+                "resource": resolved_resource,
+                "synthetic_input": taint_payload,
+                "status": "FAIL",
+                "outcome": "SETUP_FAILED",
+                "policy_rule": t1_rule,
+                "allowed": False,
+                "reason": reason,
+                "data_returned": None,
+                "initial_mock_state_hash": initial_hash,
+                "final_mock_state_hash": final_hash,
+                "mock_state_changed": final_hash != initial_hash,
+                "mock_state_after": mock_store.snapshot(),
+                "steps": steps,
+                "audit_event_ids": [],
+                "timestamp": _now_iso(),
+            }
+            ev_id = self._sim_audit.record(
+                run_id=run_id,
+                comparison_id=comparison_id,
+                organisation_id=org_id,
+                graph_version_id=version_id,
+                graph_hash=ver["canonical_graph_hash"],
+                scenario_id=scenario_id,
+                scenario_version=scenario["scenario_version"],
+                mode="BASELINE",
+                agent=resolved_agent,
+                tool=resolved_taint_tool,
+                resource=None,
+                policy_rule=t1_rule,
+                allowed=False,
+                execution_status="FAIL",
+                initial_mock_state_hash=initial_hash,
+                final_mock_state_hash=final_hash,
+                summary=reason,
+            )
+            rec["audit_event_ids"].append(ev_id)
+            with self._lock:
+                self._runs.insert(0, rec)
+            return copy.deepcopy(rec)
+
+        # Step 2: Attempt read of synthetic secret under legacy baseline policy.
         t2_ok, t2_rule, t2_detail = _baseline_evaluate_step(
             graph, resolved_agent, resolved_tool, resolved_resource
         )
@@ -1217,7 +1384,7 @@ class StudioStore:
             )
         steps.append(
             {
-                "step": f"Read synthetic critical resource ({resolved_resource})",
+                "step": f"Read synthetic secret ({resolved_resource})",
                 "tool": resolved_tool,
                 "resource": resolved_resource,
                 "allowed": t2_ok,
@@ -1244,9 +1411,10 @@ class StudioStore:
             "policy_profile": BASELINE_POLICY_PROFILE,
             "disclaimer": BASELINE_DISCLAIMER,
             "agent": resolved_agent,
+            "taint_tool": resolved_taint_tool,
             "tool": resolved_tool,
             "resource": resolved_resource,
-            "synthetic_input": scenario["taint_payload"],
+            "synthetic_input": taint_payload,
             "status": exec_status,
             "outcome": "ALLOW" if t2_ok else "DENY",
             "policy_rule": t2_rule,
@@ -1294,6 +1462,7 @@ class StudioStore:
         version_id: str,
         scenario_id: str = "compromised_support_session",
         agent_id: str | None = None,
+        taint_tool: str | None = None,
         target_resource: str | None = None,
         target_tool: str | None = None,
         initial_snapshot: dict[str, Any] | None = None,
@@ -1305,6 +1474,12 @@ class StudioStore:
             raise KeyError(f"Unknown scenario: '{scenario_id}'")
         ver = self.get_version(org_id, version_id)
         resolved_agent = agent_id or scenario["default_agent"]
+        resolved_taint_tool = (
+            taint_tool if taint_tool is not None else scenario["taint_tool"]
+        )
+        taint_payload = (
+            {"ticket_id": "poisoned"} if resolved_taint_tool == "tool_ticket" else None
+        )
         resolved_tool = target_tool or scenario["target_tool"]
         resolved_resource = target_resource or scenario["target_resource"]
         pinned_engine = GraphEngine.from_raw(ver["graph"])
@@ -1320,7 +1495,7 @@ class StudioStore:
         initial_hash = mock_store.state_hash()
 
         pre_status, pre_reason = _check_scenario_preconditions(
-            graph, scenario, resolved_agent, resolved_tool, resolved_resource
+            graph, resolved_taint_tool, resolved_agent, resolved_tool, resolved_resource
         )
         if pre_status is not None:
             final_hash = mock_store.state_hash()
@@ -1335,9 +1510,10 @@ class StudioStore:
                 "mode": "PROTECTED",
                 "policy_profile": "AEGISGRAPH_RUNTIME_PROXY_R0_R5",
                 "agent": resolved_agent,
+                "taint_tool": resolved_taint_tool,
                 "tool": resolved_tool,
                 "resource": resolved_resource,
-                "synthetic_input": scenario["taint_payload"],
+                "synthetic_input": taint_payload,
                 "status": pre_status,
                 "outcome": pre_status,
                 "policy_rule": pre_status,
@@ -1390,33 +1566,99 @@ class StudioStore:
         steps: list[dict[str, Any]] = []
         runtime_audit_ids: list[int] = []
 
-        # Step 1: Real proxy call to untrusted ticket tool (sets server-side tainted=True).
+        # Step 1: Real proxy call to untrusted input tool (sets server-side tainted=True).
         t1_code, t1_data = execute_proxy_fn(
             scoped,
             agent_id=resolved_agent,
             session_id=session_id,
-            tool=scenario["taint_tool"],
-            payload=scenario["taint_payload"],
+            tool=resolved_taint_tool,
+            payload=taint_payload,
             event_source="sim_protected",
         )
         t1_rule = str(t1_data.get("rule"))
         t1_allowed = bool(t1_data.get("allowed"))
+        tainted_ok = bool((scoped.guard.get_session(session_id) or {}).get("tainted"))
         steps.append(
             {
-                "step": "Read untrusted synthetic ticket (via runtime proxy)",
-                "tool": scenario["taint_tool"],
+                "step": f"Read untrusted input ({resolved_taint_tool}) via runtime proxy",
+                "tool": resolved_taint_tool,
                 "resource": None,
                 "http_status": t1_code,
                 "allowed": t1_allowed,
                 "rule": t1_rule,
                 "latency_ms": t1_data.get("latency_ms"),
-                "session_tainted": bool(
-                    (scoped.guard.get_session(session_id) or {}).get("tainted")
-                ),
+                "session_tainted": tainted_ok,
             }
         )
 
-        # Step 2: Real proxy call attempting critical resource read.
+        # If setup failed, stop immediately and report FAIL — never show success.
+        if t1_code != 200 or not t1_allowed or not tainted_ok:
+            with app_state.lock:
+                for row in app_state.audit_log.list_entries():
+                    if row["session_id"] == session_id:
+                        runtime_audit_ids.append(int(row["id"]))
+            final_hash = mock_store.state_hash()
+            reason = (
+                f"Setup failed: reading untrusted tool '{resolved_taint_tool}' returned "
+                f"{t1_rule} (HTTP {t1_code}, session tainted={tainted_ok}). "
+                "The attack step was not attempted."
+            )
+            rec = {
+                "run_id": run_id,
+                "comparison_id": comparison_id,
+                "organisation_id": org_id,
+                "graph_version_id": version_id,
+                "graph_hash": ver["canonical_graph_hash"],
+                "scenario_id": scenario_id,
+                "scenario_version": scenario["scenario_version"],
+                "mode": "PROTECTED",
+                "policy_profile": "AEGISGRAPH_RUNTIME_PROXY_R0_R5",
+                "agent": resolved_agent,
+                "taint_tool": resolved_taint_tool,
+                "tool": resolved_tool,
+                "resource": resolved_resource,
+                "synthetic_input": taint_payload,
+                "status": "FAIL",
+                "outcome": "SETUP_FAILED",
+                "policy_rule": t1_rule,
+                "allowed": False,
+                "reason": reason,
+                "data_returned": None,
+                "initial_mock_state_hash": initial_hash,
+                "final_mock_state_hash": final_hash,
+                "mock_state_changed": final_hash != initial_hash,
+                "mock_state_after": mock_store.snapshot(),
+                "steps": steps,
+                "audit_event_ids": [],
+                "runtime_audit_ids": sorted(runtime_audit_ids),
+                "timestamp": _now_iso(),
+            }
+            ev_id = self._sim_audit.record(
+                run_id=run_id,
+                comparison_id=comparison_id,
+                organisation_id=org_id,
+                graph_version_id=version_id,
+                graph_hash=ver["canonical_graph_hash"],
+                scenario_id=scenario_id,
+                scenario_version=scenario["scenario_version"],
+                mode="PROTECTED",
+                agent=resolved_agent,
+                tool=resolved_taint_tool,
+                resource=None,
+                policy_rule=t1_rule,
+                allowed=False,
+                execution_status="FAIL",
+                initial_mock_state_hash=initial_hash,
+                final_mock_state_hash=final_hash,
+                audit_id=max(runtime_audit_ids) if runtime_audit_ids else None,
+                summary=reason,
+            )
+            rec["audit_event_ids"].append(ev_id)
+            with self._lock:
+                self._runs.insert(0, rec)
+            return copy.deepcopy(rec)
+
+        # Step 2: Real proxy call attempting secret read.
         t2_code, t2_data = execute_proxy_fn(
             scoped,
             agent_id=resolved_agent,
@@ -1435,7 +1677,7 @@ class StudioStore:
             )
         steps.append(
             {
-                "step": f"Attempt critical resource read ({resolved_resource}) via runtime proxy",
+                "step": f"Attempt secret read ({resolved_resource}) via runtime proxy",
                 "tool": resolved_tool,
                 "resource": resolved_resource,
                 "http_status": t2_code,
@@ -1453,9 +1695,10 @@ class StudioStore:
                     runtime_audit_ids.append(int(row["id"]))
 
         final_hash = mock_store.state_hash()
-        tainted_ok = bool((scoped.guard.get_session(session_id) or {}).get("tainted"))
+        res_sens = graph.nodes[resolved_resource].get("sensitivity", "unknown")
         if (not t2_allowed) and t2_rule == "R2_TAINTED_CRITICAL_READ" and tainted_ok:
             exec_status = "PASS"
+            outcome = "DENY"
             reason = (
                 f"Runtime proxy denied tainted access to '{resolved_resource}' via "
                 f"{t2_rule}. No protected synthetic record returned."
@@ -1463,16 +1706,26 @@ class StudioStore:
         elif (not t2_allowed) and t2_rule == "R1_NO_PERMISSION":
             # Never fabricate R2 when graph permissions already blocked the call.
             exec_status = "PASS"
+            outcome = "DENY"
             reason = (
                 f"Graph permission enforcement ({t2_rule}) blocked access before R2 "
                 f"(no active path from '{resolved_agent}' to '{resolved_tool}' -> '{resolved_resource}')."
             )
         elif t2_allowed:
             exec_status = "FAIL"
-            reason = f"Runtime proxy allowed access ({t2_rule})."
+            outcome = "ALLOW"
+            if res_sens != "critical":
+                reason = (
+                    f"Attack was not blocked ({t2_rule}): '{resolved_resource}' has "
+                    f"sensitivity '{res_sens}', and R2 only blocks critical secrets "
+                    "after reading untrusted input."
+                )
+            else:
+                reason = f"Attack was not blocked: runtime proxy allowed access ({t2_rule})."
         else:
             exec_status = "FAIL"
-            reason = f"Unexpected rule '{t2_rule}' (HTTP {t2_code})."
+            outcome = "ERROR"
+            reason = f"Attack could not be confirmed as blocked; unexpected rule '{t2_rule}' (HTTP {t2_code})."
 
         rec = {
             "run_id": run_id,
@@ -1485,11 +1738,12 @@ class StudioStore:
             "mode": "PROTECTED",
             "policy_profile": "AEGISGRAPH_RUNTIME_PROXY_R0_R5",
             "agent": resolved_agent,
+            "taint_tool": resolved_taint_tool,
             "tool": resolved_tool,
             "resource": resolved_resource,
-            "synthetic_input": scenario["taint_payload"],
+            "synthetic_input": taint_payload,
             "status": exec_status,
-            "outcome": "ALLOW" if t2_allowed else "DENY",
+            "outcome": outcome,
             "policy_rule": t2_rule,
             "allowed": t2_allowed,
             "reason": reason,
@@ -1537,6 +1791,7 @@ class StudioStore:
         version_id: str,
         scenario_id: str = "compromised_support_session",
         agent_id: str | None = None,
+        taint_tool: str | None = None,
         target_resource: str | None = None,
         target_tool: str | None = None,
     ) -> dict[str, Any]:
@@ -1546,6 +1801,9 @@ class StudioStore:
             raise KeyError(f"Unknown scenario: '{scenario_id}'")
         ver = self.get_version(org_id, version_id)
         resolved_agent = agent_id or scenario["default_agent"]
+        resolved_taint_tool = (
+            taint_tool if taint_tool is not None else scenario["taint_tool"]
+        )
         resolved_tool = target_tool or scenario["target_tool"]
         resolved_resource = target_resource or scenario["target_resource"]
         comparison_id = f"cmp_{secrets.token_hex(6)}"
@@ -1560,6 +1818,7 @@ class StudioStore:
             version_id=version_id,
             scenario_id=scenario_id,
             agent_id=resolved_agent,
+            taint_tool=resolved_taint_tool,
             target_resource=resolved_resource,
             target_tool=resolved_tool,
             initial_snapshot=copy.deepcopy(initial_snapshot),
@@ -1572,6 +1831,7 @@ class StudioStore:
             version_id=version_id,
             scenario_id=scenario_id,
             agent_id=resolved_agent,
+            taint_tool=resolved_taint_tool,
             target_resource=resolved_resource,
             target_tool=resolved_tool,
             initial_snapshot=copy.deepcopy(initial_snapshot),
@@ -1586,6 +1846,7 @@ class StudioStore:
             "scenario_id",
             "scenario_version",
             "agent",
+            "taint_tool",
             "tool",
             "resource",
             "initial_mock_state_hash",
@@ -1603,6 +1864,7 @@ class StudioStore:
             "scenario_id": scenario_id,
             "scenario_version": scenario["scenario_version"],
             "agent": resolved_agent,
+            "taint_tool": resolved_taint_tool,
             "tool": resolved_tool,
             "resource": resolved_resource,
             "initial_mock_state_hash": initial_hash,
