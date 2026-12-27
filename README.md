@@ -2,6 +2,29 @@
 
 **AegisGraph shows what your AI assistant can get into, and stops it from leaking secrets when someone tricks it.**
 
+Access control for AI agents, built for small teams. Fixed rules make each decision, not an AI.
+
+![The same scripted attack with the guard off and on](docs/images/guard-off-vs-on.png)
+
+![A map of which assistants can reach which secrets](docs/images/attack-path.png)
+
+## Test results
+
+| Check | Result |
+| :--- | :--- |
+| Scripted attacks blocked | 20 of 20 |
+| Scripted normal tasks allowed | 20 of 20 |
+| A separate made-up company, 5 normal tasks and 5 attacks (rerun after fixing two errors in our test inputs) | It wrongly blocked 1 normal task and missed 1 attack |
+
+These are our own scripted cases on pretend tools. They do not prove it stops unknown attacks. See [the full evidence](docs/PHASE7_EVIDENCE.md).
+
+**The task it wrongly blocked:** a reply after reading a custom mail tool, because the sender was not recorded.
+**The attack it missed:** a fake secret written backwards and sent from a new conversation.
+
+## How it is different
+
+Gateways that block risky agent actions already exist, such as [AgentGate](https://github.com/CarlosAlejandroPerezCeron/agentgate) and [MCPKernel](https://pypi.org/project/mcpkernel/). AegisGraph focuses on one thing for small teams: see who can reach what on a map, remove access that is too broad, and use that same map to check the assistant's actions.
+
 > This is a hackathon prototype. It runs on your own computer with made-up data and pretend tools. It does not connect to real email, databases or company accounts.
 
 ## The problem
@@ -65,17 +88,18 @@ The overview also shows high-importance secrets separately from critical ones.
 ## What it cannot do yet
 
 - It only guards actions that are sent through it.
-- The tools are pretend. Removing a connection on screen does not change any real account.
-- It creates a fresh access code each time it starts. If the AI assistant runs as the same computer user as AegisGraph, it could still read that code. Run the assistant as a separate user or inside a container.
-- It can block genuine work, such as looking up a database after reading a customer message.
-- It can miss leaks. For example, it may not recognise a disguised secret sent from a new session.
-- Real email "From" addresses can be forged. In a real system, a sender address is only as trustworthy as the mail checks behind it.
-- On an imported simulated tool, marking it as limited to the sender's own data is your claim, not something AegisGraph verifies.
-- Any outside read without a sender (for example, a web page) switches off sender replies for the rest of that conversation.
-- Sender replies only work after reading messages through the built-in ticket tool (`tool_ticket`). A mail or inbox tool with a different name in an uploaded or Studio-built map has no sender record, so it switches off sender replies.
-- Companies and saved versions you build in My Organisation, plus which version was last activated, are saved in the local database file and survive a restart. Deleted companies stay deleted. Manual cuts on the normal screens (not saved as a My Organisation version) still reset when the program restarts.
-- If the local database file has damaged My Organisation entries, AegisGraph skips the damaged records, prints a warning, and falls back to the sample company instead of crashing.
-- The built-in test cases are scripted cases written to match the rules, so passing them does not prove it stops unknown attacks.
+- The tools are pretend. Removing a connection does not change any real account.
+- It can block genuine work, and it can miss disguised leaks.
+- Replying to a new sender works only with the built-in ticket tool.
+- If your assistant runs as the same computer user as AegisGraph, it could read the access code. Run the assistant separately.
+
+The [full list of limits](docs/TECHNICAL.md#known-limitations) has more detail.
+
+## What we will do next
+
+1. Run the assistant in its own container.
+2. Connect one real service, using a test account with fake data.
+3. Let a person approve a blocked action when it is genuine.
 
 ## For developers
 

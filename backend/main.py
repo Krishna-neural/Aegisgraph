@@ -1434,6 +1434,8 @@ def create_app(
                     ),
                 )
             agent_id = DEFAULT_DEMO_AGENT_ID
+            # Start each demo run with empty in-memory inbox and replies; never clear audit_log.
+            app_state.tools.clear()
             session_id = app_state.guard.create_session(agent_id)
             current_guard = app_state.guard.guard_on
 

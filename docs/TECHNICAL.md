@@ -1,6 +1,6 @@
 # AegisGraph (BlastGuard) — Technical Reference
 
-AegisGraph maps what AI agents can reach, shows the smallest revocable permissions that break risky paths, and enforces the same permission graph when agents call tools.
+AegisGraph maps what AI agents can reach, suggests removable permissions to break risky paths (combined per secret, not guaranteed to be the single fewest overall), and enforces the same permission graph when agents call tools.
 
 A local, deterministic graph-backed blast-radius simulator, organisation security studio, and runtime tool guard for AI-agent tool calls.
 
@@ -12,7 +12,7 @@ AI agents connected to developer tools can read untrusted external content (such
 
 AegisGraph addresses this with two layers backed by one shared permission graph:
 
-1. **Before execution (Blast-Radius Simulation):** Finds every critical secret reachable from a node or across the organization and computes the minimum number of revocable permissions to disconnect access.
+1. **Before execution (Blast-Radius Simulation):** Finds every critical secret reachable from a node or across the organization and computes removable permissions to disconnect cuttable access (for organization-wide combined cuts, per-target cuts are unioned independently and are not guaranteed to be the single fewest edges globally).
 2. **During execution (Runtime Policy Guard):** Routes every agent tool call through a deterministic proxy (`R0`–`R5`), tracks session taint and secret access server-side, validates outbound destinations separately from payloads, and writes secret-masked audit logs to SQLite.
 
 ---
@@ -128,7 +128,7 @@ R2 applies to critical secrets only; R3 applies to any secret. Reading the mediu
 │   └── sample_org.json          # 18-node, 18-edge organization permission graph
 ├── docs/
 │   ├── API_CONTRACT.md          # HTTP API contract & frontend notes
-│   ├── PHASE7_EVIDENCE.md       # Pre-registered Harborline predictions & Phase 7 report
+│   ├── PHASE7_EVIDENCE.md       # Harborline predictions written before the run (no separate timestamp) & Phase 7 report
 │   └── TECHNICAL.md             # Developer technical reference (this file)
 ├── frontend/
 │   ├── package.json
