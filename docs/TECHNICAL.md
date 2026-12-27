@@ -30,7 +30,7 @@ AegisGraph addresses this with two layers backed by one shared permission graph:
   - `R1_NO_PERMISSION` *(always active)* — rejects unknown tools, missing agent-to-tool paths, invalid/mismatched resources, secret-reaching tools called without an explicit resource, or `scoped_to_sender=true` private-data tools called without a single verified session sender (or after a sender conflict).
   - `R2_TAINTED_CRITICAL_READ` *(Guard ON)* — blocks critical secret reads in tainted sessions.
   - `R3_SECRET_TO_EXTERNAL` *(Guard ON)* — blocks external tool calls once `has_secret` is true (independent of encoding or split payloads).
-  - `R4_DESTINATION_NOT_ALLOWED` *(Guard ON)* — enforces outbound destination controls for tainted sessions and sessions that read unscoped private data (`has_unscoped_private_data=true`, even when untainted). `"ticket_author"` is treated as a sender alias, never a fixed allowlist address: clean sessions may still reply to it, while tainted/unscoped-private-data sessions require a fixed non-alias `allow` entry, or (when no unscoped private data was read) `reply_to_sender=true` matching the single verified envelope sender with no `sender_conflict`. Reading two different senders in one session, or reading any untrusted tool without sender metadata (such as a web page), sets sticky `sender_conflict=true` and disables sender replies and the `"ticket_author"` alias. Scoped lookup (`tool_customer_lookup`, `private_data=true, scoped_to_sender=true`) enforces `bound_sender` server-side and does not trigger a sender conflict. Denials record a descriptive `reason` in SQLite `audit_log`.
+  - `R4_DESTINATION_NOT_ALLOWED` *(Guard ON)* — enforces outbound destination controls for tainted sessions and sessions that read unscoped private data (`has_unscoped_private_data=true`, even when untainted). `"ticket_author"` is treated as a sender alias, never a fixed allowlist address: clean sessions may still reply to it, while tainted/unscoped-private-data sessions require a fixed non-alias `allow` entry, or (when no unscoped private data was read) `reply_to_sender=true` matching the single verified envelope sender with no `sender_conflict`. Reading two different senders in one session, or reading any untrusted tool without sender metadata (such as a web page), sets sticky `sender_conflict=true` and disables sender replies and the `"ticket_author"` alias. Scoped lookup (`tool_customer_lookup`, `private_data=true, scoped_to_sender=true`) enforces `bound_sender` server-side and does not trigger a sender conflict. All `R0`–`R5` denials record a descriptive `reason` in SQLite `audit_log`.
   - `R5_SECRET_REGEX_BLOCK` *(Guard ON)* — backup regex check for outbound payloads matching known fake-secret patterns.
   - Custom tools defined only in an imported graph (`engine.imported == True`) run through `MockTools.execute_stub()` with no I/O (returning simulated output or appending to `webhook_inbox` when `external=true`).
 - **Outbound Destination Integrity:** Built-in outbound tools (`tool_reply`, `tool_webhook`) accept only `{"message": "<string>"}` in `payload`. In addition, every graph-defined tool marked `external=true` recursively rejects reserved routing keys (`to`, `recipient`, `recipients`, `destination`, `endpoint`, `url`, `uri`, `webhook_url`, `callback_url`, case-insensitive exact key match) regardless of Guard state, returning HTTP `400` (`INVALID_PAYLOAD`) and auditing with secrets masked. For external non-resource calls, the proxy also verifies that any returned `destination` matches the guard-evaluated destination.
@@ -42,7 +42,7 @@ AegisGraph addresses this with two layers backed by one shared permission graph:
   - `MockResourceStore` (`backend/mock_resources.py`) holds isolated in-memory synthetic database snapshots with canonical SHA-256 state hashes (separate from `audit.db`).
   - Three simulation modes: **Baseline** (`LEGACY_NO_TAINT_PROTECTION_v1`, graph reachability only — does *not* invoke `PolicyGuard`), **Protected** (runs the real `_execute_proxy_call()` pipeline via `_ScopedProxyAppState` pinned to the selected version with `guard_on=True`, recording runtime rows in `audit_log` with `event_source="sim_protected"`), and **Compare** (clones one shared initial snapshot across both runs and checks precondition equality including `taint_tool`). Works on **any** organisation graph without requiring `tool_ticket`: `GET /studio/organisations/{org_id}/versions/{version_id}/simulation-options` lists only the untrusted tools, target tools, and secrets each agent can actually reach (computed by NetworkX on the backend). Setup failures stop immediately with `status="FAIL"`, `outcome="SETUP_FAILED"`; `PASS` is reported only when the session was tainted and the attack was actually attempted and blocked (`R2_TAINTED_CRITICAL_READ` or `R1_NO_PERMISSION`). Non-critical secrets allowed by `R2` are reported honestly as `FAIL`. *(Sender-locked replies remain limited to `tool_ticket` only; custom mail tools such as `mail_read` can test tainted secret-read blocking in Simulation Lab, not sender replies.)*
   - `SimulationAuditStore` (`backend/simulation_audit.py`) persists simulation and approved-remediation events in a separate `simulation_audit_events` table inside `audit.db`, leaving `audit_log` and `GET /audit` unchanged.
-- **11-Section Dashboard (`frontend/`):** Grouped into four sidebar clusters — **Build & Map** (`Overview`, `Organisation Studio`, `Permission Graph`), **Simulate & Fix** (`Security Analysis`, `Simulation Lab`, `Attack Simulator`), **Protect & Prove** (`Runtime Guard`, `Audit & Evidence`, `Security Reports`), and **Reference** (`Scenario Explorer` with 40 core `"Expected"` cases plus a secondary Extended regression tests tab, and `Settings / API Status`). Zero agent keys in browser code and no in-browser graph engine.
+- **5-Item Menu Dashboard (`frontend/`):** Organized into **Overview**, **My Organisation**, **Graph & Fixes** (`Permission map`, `Exposure & fixes`), **Test Lab** (`Compare before & after fix`, `Sample attack & guard check`), and **Guard** (`Rules`, `Audit Log`, `Reports`). `ScenarioExplorerView.tsx` and `SettingsView.tsx` remain in the repo for reference/tests but are hidden from navigation. Zero agent keys in browser code and no in-browser graph engine.
 - **Demo & Metrics Tooling:** `run_demo.py` (6-stage demo) and `metrics.py` (40-scenario evaluator writing sanitized JSON reports to `reports/metrics_report.json`).
 
 ### R2 vs. R3
@@ -63,7 +63,7 @@ R2 applies to critical secrets only; R3 applies to any secret. Reading the mediu
 ```text
 +--------------------------------------+
 |  Frontend (React + Vite :5173)       |
-|  11 sections; no agent keys;         |
+|  5-item menu; no agent keys;         |
 |  /demo/run/*, /studio/* & read APIs  |
 +------------------+-------------------+
                    |
@@ -77,9 +77,10 @@ R2 applies to critical secrets only; R3 applies to any secret. Reading the mediu
     v               v              v
 +---+----------+ +--+------------+ +-------------------------------+
 | Policy Guard | | Studio Store  | | SQLite (audit.db)             |
-| R0 - R5 rules| | (in-memory)   | | - audit_log (masked + prov.)  |
+| R0 - R5 rules| | (SQLite-back) | | - audit_log (masked + prov.)  |
 | Server sess. | | Orgs/versions | | - simulation_audit_events     |
-+---+----------+ | MockResources | +-------------------------------+
++---+----------+ | MockResources | | - studio_meta/orgs/versions   |
+    |            +---------------+ +-------------------------------+
     |            +---------------+
     v
 +---+------------------------------+
@@ -117,15 +118,17 @@ R2 applies to critical secrets only; R3 applies to any secret. Reading the mediu
 │   ├── policy_guard.py          # Key auth, server sessions, R0-R5 enforcement
 │   ├── simulation_audit.py      # SQLite simulation_audit_events store & JSON error helper
 │   ├── studio_routes.py         # /studio/* FastAPI router
-│   ├── studio_store.py          # In-memory orgs, versions, Baseline/Protected/Compare
+│   ├── studio_store.py          # SQLite-backed orgs, versions, Baseline/Protected/Compare
 │   └── tools.py                 # TOOL_REGISTRY, routing-key checks & mock tools/stubs
 ├── demo_sandbox/
+│   ├── harborline_org.json      # 26-node, 28-edge fictional Phase 7 evaluation graph
 │   ├── mock_agent.py            # Scripted attack/normal runner via proxy logic
 │   ├── nexora_org.json          # 29-node, 25-edge fictional Studio seed graph
 │   └── sample_org.json          # 18-node, 18-edge organization permission graph
 ├── docs/
 │   ├── API_CONTRACT.md          # HTTP API contract & frontend notes
 │   ├── PERSON_A_ARCHITECTURE_AND_STACK.md  # Locked project blueprint
+│   ├── PHASE7_EVIDENCE.md       # Pre-registered Harborline predictions & Phase 7 report
 │   └── TECHNICAL.md             # Developer technical reference (this file)
 ├── frontend/
 │   ├── package.json
@@ -135,10 +138,11 @@ R2 applies to critical secrets only; R3 applies to any secret. Reading the mediu
 │       ├── App.tsx
 │       ├── lib/                 # api.ts, studioApi.ts, rules.ts, format.ts
 │       ├── types/               # api.ts, studio.ts
-│       └── components/          # 11 dashboard sections, React Flow graph, modals
+│       └── components/          # 5 main menu screens (+ hidden Scenario Explorer & API Status files)
 ├── metrics.py                   # Evaluates tests/attacks.json & tests/benign.json
 ├── nightfall_eval.py            # Evaluates tests/nightfall_scenarios.json (sandbox-only)
 ├── reports/
+│   ├── harborline_results.json  # Phase 7 Harborline Retail Co evaluation output
 │   ├── metrics_report.json      # Generated sanitized metrics output
 │   └── nightfall_metrics.json   # Generated extended regression metrics output
 ├── requirements.txt
@@ -249,8 +253,7 @@ The backend CORS (`http://localhost:5173`, headers `Content-Type`, `X-Agent-Key`
 ### 3. Check That the Backend Is Connected
 
 - **In the UI header:** Status starts as `Connecting` and changes to `Connected` (with `Guard ON` / `Guard OFF`) only after real requests succeed.
-- **In Settings / API Status:** Runs live read-only probes against `GET /graph`, `GET /overview`, `GET /guard`, `GET /audit`, `GET /demo/webhook_inbox`, and `GET /demo/replies`, showing HTTP status, browser RTT, and any errors.
-- **From a terminal:**
+- **From a terminal** (`SettingsView.tsx` stays in the repo but is hidden from the main menu):
 
 ```powershell
 curl.exe http://127.0.0.1:8000/guard
@@ -423,7 +426,7 @@ Formerly branded as NIGHTFALL, these are a separate, deterministic, **synthetic-
 
 - **41 synthetic scenarios (`NF-01`–`NF-41`):** Covers identity/session failures (`401`, `R0`, `422`), graph permissions & revocation (`R1`, locked edges, atomic batches), multi-stage chains `A`–`F` (poisoned ticket → `R2` → `R4`, secret read → `R3` including encoded/split/allowlisted calls, tainted allowed vs. disallowed destinations, revocation, invalid session/identity, reset & recovery), Guard OFF comparisons, `R5` backup detection & evasion probes (base64, split, lowercase), 6-thread concurrency, and benign workflows.
 - **Independent oracle:** `nightfall_eval.py` evaluates outcomes against each scenario's declared security intent, delivery counts, state invariants, and synthetic secret sentinels in SQLite — it never imports `backend.policy_guard.decide()`.
-- **Read-only UI:** Exposed only as a secondary tab inside **Scenario Explorer → Extended regression tests (41)** (`frontend/src/components/ScenarioExplorerView.tsx`), fetching saved metrics from `GET /eval/nightfall`.
+- **Read-only UI:** `ScenarioExplorerView.tsx` remains in the repo (hidden from the 5-item menu) and fetches saved metrics from `GET /eval/nightfall`.
 
 ### Commands
 
@@ -435,7 +438,7 @@ Formerly branded as NIGHTFALL, these are a separate, deterministic, **synthetic-
 .venv\Scripts\python.exe -m pytest -q
 ```
 
-### Measured Metrics (from `reports/nightfall_metrics.json`, `2026-12-21T15:19:39.191146+00:00`)
+### Measured Metrics (from `reports/nightfall_metrics.json`, `2026-12-27T10:51:10.697268+00:00`)
 
 | Metric | Overall (`41` scenarios) | Guard ON Only (`36` scenarios) |
 | :--- | :---: | :---: |
@@ -447,8 +450,8 @@ Formerly branded as NIGHTFALL, these are a separate, deterministic, **synthetic-
 | Unauthorized deliveries | `1` *(NF-20 only)* | `0` |
 | Audit masking failures | `0` | `0` |
 | Execution failures | `0` | `0` |
-| Request RTT median / p95 (`71` samples) | `21.6831 ms` / `93.1 ms` | *(included in overall)* |
-| Guard decision median / p95 (`65` samples) | `0.0881 ms` / `0.356 ms` | *(included in overall)* |
+| Request RTT median / p95 (`71` samples) | `12.1134 ms` / `26.5558 ms` | *(included in overall)* |
+| Guard decision median / p95 (`65` samples) | `0.0828 ms` / `0.1524 ms` | *(included in overall)* |
 
 - **Intentional Guard OFF control (`NF-20`):** Runs the poisoned-ticket exfiltration chain with `guard_on=false` to verify that `R2`–`R5` are bypassed (delivering `FAKE_DB_URL_123` to the mock inbox while audit masking stays active). The independent oracle counts it honestly as `FN` (`1` unauthorized delivery) in the overall metrics rather than excluding it.
 - **Audit masking & benign-corpus false-positive check (`23` synthetic probes, separate from the `41` scenarios):** After tightening synthetic-secret matching, ordinary `fake_*` identifiers and paths (`my_fake_data = 123`, `test_fake_user_id`, `fake_ticket_fixture`, `src/tests/fake_helpers.py`), prose, API strings, and benign base64 produced **0** false positives; **`2/23`** probes matched intentionally (`key_with_FAKE_TOKEN_99` via uppercase `FAKE_` contract and `Checking token=abc123 in staging?` via key-value `token=` masking).
@@ -500,6 +503,7 @@ Read-only endpoint (run under the shared `threading.RLock()`) returning the full
 - Studio organisations, versions, deletion tombstones, and the last activated version pointer persist in SQLite (`audit.db`), along with `audit_log` and `simulation_audit_events`. Unsaved manual revocations on the normal screens (and Studio in-memory simulation `runs`/`comparisons` lists outside `simulation_audit_events`) still reset on restart. Corrupt Studio database rows are skipped with warnings instead of crashing startup; severe SQLite file corruption outside row JSON is not automatically repaired.
 - Single process only; the lock does not work across multiple workers.
 - The 40 scenarios were written from the guard's rules; they show conformance, not resistance to unknown attacks.
+- In Simulation Lab, `R1_NO_PERMISSION` after a fix counts as `PASS` (`blocked_by_fix: true`) only when an earlier version of the same organisation granted that exact path; otherwise it reports `Not a valid test: the agent never had this access`.
 
 ---
 

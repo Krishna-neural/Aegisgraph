@@ -73,8 +73,8 @@ The overview also shows high-importance secrets separately from critical ones.
 - On an imported simulated tool, marking it as limited to the sender's own data is your claim, not something AegisGraph verifies.
 - Any outside read without a sender (for example, a web page) switches off sender replies for the rest of that conversation.
 - Sender replies only work after reading messages through the built-in ticket tool (`tool_ticket`). A mail or inbox tool with a different name in an uploaded or Studio-built map has no sender record, so it switches off sender replies.
-- Companies and saved versions you build in Organisation Studio, plus which version was last activated, are saved in the local database file and survive a restart. Deleted companies stay deleted. Manual cuts on the normal screens (not saved as a Studio version) still reset when the program restarts.
-- If the local database file has damaged Studio entries, AegisGraph skips the damaged records, prints a warning, and falls back to the sample company instead of crashing.
+- Companies and saved versions you build in My Organisation, plus which version was last activated, are saved in the local database file and survive a restart. Deleted companies stay deleted. Manual cuts on the normal screens (not saved as a My Organisation version) still reset when the program restarts.
+- If the local database file has damaged My Organisation entries, AegisGraph skips the damaged records, prints a warning, and falls back to the sample company instead of crashing.
 - The built-in test cases are scripted cases written to match the rules, so passing them does not prove it stops unknown attacks.
 
 ## For developers
