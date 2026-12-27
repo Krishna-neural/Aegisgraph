@@ -87,6 +87,8 @@ export default function App() {
   const [selectedAuditEntry, setSelectedAuditEntry] = useState<AuditEntry | null>(null);
   const [simTargetOrgId, setSimTargetOrgId] = useState<string | null>(null);
   const [simTargetVersionId, setSimTargetVersionId] = useState<string | null>(null);
+  const [studioOrgId, setStudioOrgId] = useState<string>("org_nexora");
+  const [studioVersionId, setStudioVersionId] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const loadSeqRef = useRef(0);
   const simSeqRef = useRef(0);
@@ -577,6 +579,10 @@ export default function App() {
       {activeTab === "studio" && (
         <OrganisationStudioView
           connectionState={connectionState}
+          selectedOrgId={studioOrgId}
+          selectedVersionId={studioVersionId}
+          onSelectOrg={setStudioOrgId}
+          onSelectVersion={setStudioVersionId}
           onActivated={loadAll}
           onJumpToSimulation={(orgId, verId) => {
             setSimTargetOrgId(orgId);

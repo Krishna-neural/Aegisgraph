@@ -12,6 +12,7 @@ import {
   type Connection,
   type Edge,
   type Node,
+  type NodeChange,
   type NodeProps,
 } from "@xyflow/react";
 import {
@@ -134,22 +135,32 @@ function computeLayeredPositions(graph: GraphResponse): Map<string, { x: number;
 
 interface OrganisationStudioViewProps {
   connectionState: ConnectionState;
+  selectedOrgId: string;
+  selectedVersionId: string;
+  onSelectOrg: (orgId: string) => void;
+  onSelectVersion: (versionId: string) => void;
   onActivated: () => Promise<void>;
   onJumpToSimulation: (orgId: string, versionId: string) => void;
 }
 
 function StudioInner({
   connectionState,
+  selectedOrgId,
+  selectedVersionId,
+  onSelectOrg: setSelectedOrgId,
+  onSelectVersion: setSelectedVersionId,
   onActivated,
   onJumpToSimulation,
 }: OrganisationStudioViewProps) {
   const connected = connectionState === "connected";
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const lastVersionRef = useRef<string>(selectedVersionId);
+  const measuredRef = useRef<Map<string, { width: number; height: number }>>(new Map());
+  const prevCompactRef = useRef<boolean>(false);
+  const prevOrgRef = useRef<string>(selectedOrgId);
 
   const [orgs, setOrgs] = useState<OrganisationSummary[]>([]);
-  const [selectedOrgId, setSelectedOrgId] = useState<string>("org_nexora");
   const [orgDetail, setOrgDetail] = useState<OrganisationDetail | null>(null);
-  const [selectedVersionId, setSelectedVersionId] = useState<string>("");
 
   // Shared canonical draft state for Visual <-> JSON bidirectional sync.
   const [draftGraph, setDraftGraph] = useState<GraphResponse>({ nodes: [], edges: [] });
@@ -196,7 +207,7 @@ function StudioInner({
           ? selectedOrgId
           : list[0].organisation_id;
     setSelectedOrgId(target);
-  }, [selectedOrgId]);
+  }, [selectedOrgId, setSelectedOrgId]);
 
   const loadOrgDetail = useCallback(async (orgId: string, versionId?: string) => {
     const detail = await studioApi.getOrg(orgId);
@@ -205,6 +216,7 @@ function StudioInner({
       versionId && detail.versions.some((v) => v.graph_version_id === versionId)
         ? versionId
         : detail.active_version_id ?? detail.versions[detail.versions.length - 1]?.graph_version_id ?? "";
+    lastVersionRef.current = chosenVerId;
     setSelectedVersionId(chosenVerId);
     if (chosenVerId) {
       const ver = await studioApi.getVersion(orgId, chosenVerId);
@@ -230,7 +242,7 @@ function StudioInner({
       setDirty(false);
       setAnalysis(null);
     }
-  }, []);
+  }, [setSelectedVersionId]);
 
   useEffect(() => {
     if (!connected) return;
@@ -239,7 +251,7 @@ function StudioInner({
 
   useEffect(() => {
     if (!connected || !selectedOrgId) return;
-    void loadOrgDetail(selectedOrgId).catch((err) =>
+    void loadOrgDetail(selectedOrgId, lastVersionRef.current || undefined).catch((err) =>
       setErrorMsg(err instanceof Error ? err.message : "Failed to load organisation"),
     );
   }, [connected, selectedOrgId, loadOrgDetail]);
@@ -466,8 +478,10 @@ function StudioInner({
       setNewOrgName("");
       setNewOrgDesc("");
       setStatusMsg(`Created organisation '${created.name}'.`);
+      lastVersionRef.current = created.active_version_id ?? "";
+      setSelectedVersionId(created.active_version_id ?? "");
       await loadOrgs(created.organisation_id);
-      await loadOrgDetail(created.organisation_id);
+      await loadOrgDetail(created.organisation_id, created.active_version_id ?? undefined);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to create organisation");
     } finally {
@@ -481,6 +495,8 @@ function StudioInner({
     try {
       await studioApi.deleteOrg(orgDetail.organisation_id);
       setDeleteOpen(false);
+      lastVersionRef.current = "";
+      setSelectedVersionId("");
       setStatusMsg(`Deleted organisation '${orgDetail.name}'. Audit evidence preserved.`);
       await loadOrgs();
     } catch (err) {
@@ -602,9 +618,30 @@ function StudioInner({
     return map;
   }, [orgDetail]);
 
+  const handleNodesChange = useCallback((changes: NodeChange[]) => {
+    for (const ch of changes) {
+      if (
+        ch.type === "dimensions" &&
+        ch.dimensions &&
+        ch.dimensions.width > 0 &&
+        ch.dimensions.height > 0
+      ) {
+        measuredRef.current.set(ch.id, {
+          width: ch.dimensions.width,
+          height: ch.dimensions.height,
+        });
+      }
+    }
+  }, []);
+
   const rfElements = useMemo(() => {
     const q = search.trim().toLowerCase();
     const compact = draftGraph.nodes.length > 60;
+    if (prevCompactRef.current !== compact || prevOrgRef.current !== selectedOrgId) {
+      measuredRef.current.clear();
+      prevCompactRef.current = compact;
+      prevOrgRef.current = selectedOrgId;
+    }
     const positions = computeLayeredPositions(draftGraph);
     const visibleNodes = draftGraph.nodes.filter(
       (n) =>
@@ -612,17 +649,23 @@ function StudioInner({
         (!q || n.id.toLowerCase().includes(q) || (n.label ?? "").toLowerCase().includes(q)),
     );
     const visIds = new Set(visibleNodes.map((n) => n.id));
-    const nodes: Node<BuilderNodeData>[] = visibleNodes.map((n) => ({
-      id: n.id,
-      type: "studioNode",
-      position: positions.get(n.id) ?? { x: 0, y: 0 },
-      data: {
-        node: n,
-        compact,
-        department: nodeDeptMap.get(n.id),
-        selectedNode: n.id === selectedNodeId,
-      },
-    }));
+    const nodes: Node<BuilderNodeData>[] = visibleNodes.map((n) => {
+      const measured = measuredRef.current.get(n.id);
+      return {
+        id: n.id,
+        type: "studioNode",
+        position: positions.get(n.id) ?? { x: 0, y: 0 },
+        initialWidth: compact ? 140 : 196,
+        initialHeight: compact ? 36 : 58,
+        ...(measured ? { measured } : {}),
+        data: {
+          node: n,
+          compact,
+          department: nodeDeptMap.get(n.id),
+          selectedNode: n.id === selectedNodeId,
+        },
+      };
+    });
     const edges: Edge[] = draftGraph.edges
       .filter((e) => visIds.has(e.source) && visIds.has(e.target))
       .map((e) => {
@@ -640,7 +683,7 @@ function StudioInner({
         };
       });
     return { nodes, edges };
-  }, [draftGraph, search, typeFilter, selectedNodeId, selectedEdgePair, nodeDeptMap]);
+  }, [draftGraph, search, typeFilter, selectedNodeId, selectedEdgePair, nodeDeptMap, selectedOrgId]);
 
   const selectedNode = draftGraph.nodes.find((n) => n.id === selectedNodeId) ?? null;
   const selectedEdge =
@@ -667,7 +710,11 @@ function StudioInner({
           <select
             aria-label="Select organisation"
             value={selectedOrgId}
-            onChange={(e) => setSelectedOrgId(e.target.value)}
+            onChange={(e) => {
+              lastVersionRef.current = "";
+              setSelectedVersionId("");
+              setSelectedOrgId(e.target.value);
+            }}
             className="h-8 rounded-lg border border-[#25252B] bg-[#16161A] px-2.5 text-[12px] font-medium text-[#FAFAFA] focus:border-[#E2B96F] focus:outline-none"
           >
             {orgs.map((o) => (
@@ -687,7 +734,11 @@ function StudioInner({
           <select
             aria-label="Select graph version"
             value={selectedVersionId}
-            onChange={(e) => orgDetail && void loadOrgDetail(orgDetail.organisation_id, e.target.value)}
+            onChange={(e) => {
+              lastVersionRef.current = e.target.value;
+              setSelectedVersionId(e.target.value);
+              if (orgDetail) void loadOrgDetail(orgDetail.organisation_id, e.target.value);
+            }}
             className="h-8 rounded-lg border border-[#25252B] bg-[#16161A] px-2.5 font-mono text-[11px] text-[#D4D4D8] focus:border-[#E2B96F] focus:outline-none"
           >
             {(orgDetail?.versions ?? []).map((v) => (
@@ -930,6 +981,7 @@ function StudioInner({
               nodes={rfElements.nodes}
               edges={rfElements.edges}
               nodeTypes={STUDIO_NODE_TYPES}
+              onNodesChange={handleNodesChange}
               fitView
               minZoom={0.2}
               onNodeClick={(_e, node) => {
