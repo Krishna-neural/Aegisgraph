@@ -313,3 +313,77 @@ def test_customer_record_normal_task_and_attack(tmp_path: Path) -> None:
         assert a_hook.status_code == 403
         assert a_hook.json()["rule"] == "R4_DESTINATION_NOT_ALLOWED"
         assert client.get("/demo/webhook_inbox").json() == []
+
+
+def test_studio_new_org_starter_graph_and_cautious_tool_defaults(tmp_path: Path) -> None:
+    """Catch Bug 1 (starter graph missing 'external') and Bug 2 (cautious tool defaults)."""
+    import re
+
+    tsx_path = (
+        Path(__file__).resolve().parent.parent
+        / "frontend"
+        / "src"
+        / "components"
+        / "OrganisationStudioView.tsx"
+    )
+    tsx = tsx_path.read_text(encoding="utf-8")
+
+    # Verify the actual starter graph literal in OrganisationStudioView.tsx matches
+    # what handleCreateOrg sends to POST /studio/organisations.
+    starter_match = re.search(
+        r"const starter:\s*GraphResponse\s*=\s*(\{[\s\S]*?\n\s*\});",
+        tsx,
+    )
+    assert starter_match is not None, "Could not locate starter graph in OrganisationStudioView.tsx"
+    starter_block = starter_match.group(1)
+    assert '"tool_ticket"' in starter_block
+    assert "untrusted_input: true" in starter_block
+    assert "external: false" in starter_block
+
+    # Verify handleAddNode defaults both safety flags to true (cautious choice).
+    add_match = re.search(
+        r"const handleAddNode = [\s\S]*?const newNode: GraphNode = \{([\s\S]*?)\};",
+        tsx,
+    )
+    assert add_match is not None, "Could not locate handleAddNode in OrganisationStudioView.tsx"
+    assert "untrusted_input: true, external: true" in add_match.group(1)
+
+    client, _ = _make_client(tmp_path)
+    with client:
+        # Exact pre-fix starter graph (missing 'external' on tool_ticket) MUST be rejected.
+        old_starter = {
+            "nodes": [
+                {"id": "agent_1", "label": "Starter Agent", "type": "agent"},
+                {"id": "tool_ticket", "label": "Read Ticket", "type": "tool", "untrusted_input": True},
+            ],
+            "edges": [{"source": "agent_1", "target": "tool_ticket", "revocable": True}],
+        }
+        bad = client.post(
+            "/studio/organisations",
+            json={"name": "Broken Starter Org", "initial_graph": old_starter},
+        )
+        assert bad.status_code == 400
+        assert "tool_ticket" in bad.json()["detail"]
+        assert "external" in bad.json()["detail"]
+
+        # Exact fixed starter graph sent by the frontend MUST succeed.
+        fixed_starter = {
+            "nodes": [
+                {"id": "agent_1", "label": "Starter Agent", "type": "agent"},
+                {
+                    "id": "tool_ticket",
+                    "label": "Read Ticket",
+                    "type": "tool",
+                    "untrusted_input": True,
+                    "external": False,
+                },
+            ],
+            "edges": [{"source": "agent_1", "target": "tool_ticket", "revocable": True}],
+        }
+        ok = client.post(
+            "/studio/organisations",
+            json={"name": "Fixed Starter Org", "initial_graph": fixed_starter},
+        )
+        assert ok.status_code == 200
+        assert ok.json()["node_count"] == 2
+        assert ok.json()["edge_count"] == 1

@@ -314,7 +314,7 @@ function StudioInner({
       label: `${TYPE_META[type].label} ${idx}`,
       type,
       ...(type === "secret" ? { sensitivity: "medium" } : {}),
-      ...(type === "tool" ? { untrusted_input: false, external: false, allow: [] } : {}),
+      ...(type === "tool" ? { untrusted_input: true, external: true, allow: [] } : {}),
     };
     commitDraftGraph({ nodes: [...draftGraph.nodes, newNode], edges: draftGraph.edges });
     setSelectedNodeId(id);
@@ -453,7 +453,7 @@ function StudioInner({
       const starter: GraphResponse = {
         nodes: [
           { id: "agent_1", label: "Starter Agent", type: "agent" },
-          { id: "tool_ticket", label: "Read Ticket", type: "tool", untrusted_input: true },
+          { id: "tool_ticket", label: "Read Ticket", type: "tool", untrusted_input: true, external: false },
         ],
         edges: [{ source: "agent_1", target: "tool_ticket", revocable: true }],
       };
@@ -1209,25 +1209,37 @@ function StudioInner({
               )}
               {selectedNode.type === "tool" && (
                 <>
-                  <label className="flex items-center gap-2 text-[11px] text-[#E4E4E7]">
+                  <label className="flex items-start gap-2 text-[11px] text-[#E4E4E7]">
                     <input
                       type="checkbox"
+                      className="mt-0.5"
                       checked={Boolean(selectedNode.untrusted_input)}
                       onChange={(e) =>
                         handleUpdateNode(selectedNode.id, { untrusted_input: e.target.checked })
                       }
                     />
-                    untrusted_input
+                    <span>
+                      <span className="font-mono text-[#FAFAFA]">untrusted_input</span>
+                      <span className="block text-[10px] leading-4 text-[#9E9EA9]">
+                        Reads content from outside (tickets, emails, web). Untick only if this tool reads strictly internal data.
+                      </span>
+                    </span>
                   </label>
-                  <label className="flex items-center gap-2 text-[11px] text-[#E4E4E7]">
+                  <label className="flex items-start gap-2 text-[11px] text-[#E4E4E7]">
                     <input
                       type="checkbox"
+                      className="mt-0.5"
                       checked={Boolean(selectedNode.external)}
                       onChange={(e) =>
                         handleUpdateNode(selectedNode.id, { external: e.target.checked })
                       }
                     />
-                    external
+                    <span>
+                      <span className="font-mono text-[#FAFAFA]">external</span>
+                      <span className="block text-[10px] leading-4 text-[#9E9EA9]">
+                        Sends data outside (replies, webhooks, APIs). Untick only if this tool never sends data out.
+                      </span>
+                    </span>
                   </label>
                   <label className="block space-y-1">
                     <span className="text-[11px] text-[#9E9EA9]">Allowlist (comma-separated)</span>
