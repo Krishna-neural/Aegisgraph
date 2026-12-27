@@ -444,7 +444,7 @@ function StudioInner({
       const saved = await studioApi.saveVersion(orgDetail.organisation_id, {
         graph: JSON.parse(draftJson) as GraphResponse,
         parent_version_id: selectedVersionId || null,
-        change_summary: saveSummary.trim() || "Saved draft from Organisation Studio.",
+        change_summary: saveSummary.trim() || "Saved draft from My Organisation.",
       });
       setSaveSummary("");
       setStatusMsg(`Saved version v${saved.version_number} (${saved.canonical_graph_hash.slice(0, 8)}).`);
@@ -467,7 +467,7 @@ function StudioInner({
     setErrorMsg(null);
     try {
       const res = await studioApi.activateVersion(orgDetail.organisation_id, selectedVersionId);
-      setStatusMsg(`Activated ${res.graph_label} (${res.canonical_graph_hash.slice(0, 8)}) for both simulator & runtime guard.`);
+      setStatusMsg(`Activated ${res.graph_label} (${res.canonical_graph_hash.slice(0, 8)}) for both Test Lab and Guard.`);
       await onActivated();
       await loadOrgs(orgDetail.organisation_id);
       await loadOrgDetail(orgDetail.organisation_id, selectedVersionId);
@@ -737,8 +737,10 @@ function StudioInner({
 
   if (!connected) {
     return (
-      <div className="flex h-full items-center justify-center p-8 text-[13px] text-[#9E9EA9]">
-        Backend disconnected. Start Uvicorn to open Organisation Studio.
+      <div className="flex h-full items-center justify-center p-8 text-center text-[13px] text-[#9E9EA9]">
+        {connectionState === "unauthorized"
+          ? "AegisGraph is running, but this tab has no access code. Open the link shown in the terminal where you ran python start.py."
+          : "Backend disconnected. Start Uvicorn to open My Organisation."}
       </div>
     );
   }

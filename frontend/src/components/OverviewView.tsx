@@ -143,6 +143,41 @@ export function OverviewView({
               </p>
             </div>
           </div>
+        ) : connectionState === "unauthorized" ? (
+          <>
+            <div className="flex max-w-3xl flex-col gap-4">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <StatusBadge tone="amber">
+                  <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
+                  No access code
+                </StatusBadge>
+                <span className="inline-flex items-center gap-1.5 font-mono text-[12px] text-[#9E9EA9]">
+                  <Clock className="h-3.5 w-3.5" />
+                  {lastRefresh ? formatDateTime(lastRefresh) : "Not available"}
+                </span>
+              </div>
+              <h1
+                id="overview-hero-heading"
+                className="text-[26px] font-semibold leading-9 tracking-[-0.6px] text-[#F4F4F5] sm:text-[30px] sm:leading-[38px]"
+              >
+                AegisGraph is running, but this tab has no access code. Open the link shown in the terminal where you ran python start.py.
+              </h1>
+              <p className="text-[14px] leading-[22px] text-[#9E9EA9]">
+                The local server at <span className="font-mono text-[#F4F4F5]">{API_HOST}</span> answered, but rejected this tab&apos;s request. Paste the full link from the terminal into this tab, or open it directly.
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onRetry}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#E2B96F] px-5 py-3 text-[14px] font-medium text-[#140F05] transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F] disabled:opacity-50"
+              >
+                <RefreshCw className={`h-4 w-4 ${busy ? "animate-spin" : ""}`} />
+                Reconnect
+              </button>
+            </div>
+          </>
         ) : !connected ? (
           <>
             <div className="flex max-w-3xl flex-col gap-4">
@@ -518,6 +553,11 @@ export function OverviewView({
                 <Loader2 className="h-3 w-3 animate-spin" />
                 Connecting
               </StatusBadge>
+            ) : connectionState === "unauthorized" ? (
+              <StatusBadge tone="amber">
+                <ShieldAlert className="h-3 w-3" />
+                No access code
+              </StatusBadge>
             ) : (
               <StatusBadge tone="rose">
                 <WifiOff className="h-3 w-3" />
@@ -601,7 +641,11 @@ export function OverviewView({
             </button>
           </div>
           {!connected ? (
-            <p className="mt-4 text-[13px] text-[#9E9EA9]">Not available while disconnected.</p>
+            <p className="mt-4 text-[13px] text-[#9E9EA9]">
+              {connectionState === "unauthorized"
+                ? "Open the link with the access code to view suggested fixes."
+                : "Not available while disconnected."}
+            </p>
           ) : (overview?.revocations.length ?? 0) === 0 ? (
             <p className="mt-4 flex items-center gap-2 text-[13px] text-[#86EFAC]">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -669,7 +713,7 @@ export function OverviewView({
           </div>
           {ruleChartData.length === 0 ? (
             <div className="flex flex-1 items-center justify-center py-12 text-center text-[13px] text-[#9E9EA9]">
-              No audit events yet. Run a demo in Attack Simulator to populate this chart.
+              No audit events yet. Run a demo in Test Lab to populate this chart.
             </div>
           ) : (
             <div className="mt-4 h-56 w-full">
@@ -722,7 +766,11 @@ export function OverviewView({
           <div className="flex items-center gap-2.5">
             <h2 className="text-[16px] font-semibold text-[#F4F4F5]">Recent activity</h2>
             <span className="font-mono text-[12px] text-[#9E9EA9]">
-              {connected ? "Live" : "Offline"}
+              {connected
+                ? "Live"
+                : connectionState === "unauthorized"
+                  ? "No access code"
+                  : "Offline"}
             </span>
           </div>
           <button
@@ -742,8 +790,10 @@ export function OverviewView({
             </p>
             <p className="max-w-md text-[13px] text-[#9E9EA9]">
               {connected
-                ? "Run the attack or normal demo to see how AegisGraph evaluates agent tool calls in real time."
-                : "Backend disconnected. Start the local server and click Refresh."}
+                ? "Run the attack or normal demo in Test Lab to see how AegisGraph evaluates agent tool calls in real time."
+                : connectionState === "unauthorized"
+                  ? "AegisGraph is running, but this tab has no access code. Open the link shown in the terminal where you ran python start.py."
+                  : "Backend disconnected. Start the local server and click Refresh."}
             </p>
           </div>
         ) : (

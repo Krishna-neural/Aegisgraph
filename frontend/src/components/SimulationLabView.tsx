@@ -217,7 +217,7 @@ export function SimulationLabView({
   useEffect(() => {
     if (!connected) return;
     void refreshContext(initialOrgId ?? undefined, initialVersionId ?? undefined).catch((err) =>
-      setError(err instanceof Error ? err.message : "Failed to load Simulation Lab"),
+      setError(err instanceof Error ? err.message : "Failed to load Test Lab"),
     );
     // Load initial context when connection or route target changes only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -475,8 +475,10 @@ export function SimulationLabView({
 
   if (!connected) {
     return (
-      <div className="flex h-full items-center justify-center p-8 text-[13px] text-[#9E9EA9]">
-        Backend disconnected. Start Uvicorn to open Simulation Lab.
+      <div className="flex h-full items-center justify-center p-8 text-center text-[13px] text-[#9E9EA9]">
+        {connectionState === "unauthorized"
+          ? "AegisGraph is running, but this tab has no access code. Open the link shown in the terminal where you ran python start.py."
+          : "Backend disconnected. Start Uvicorn to open Test Lab."}
       </div>
     );
   }
@@ -871,7 +873,7 @@ export function SimulationLabView({
               },
               {
                 num: "06",
-                title: "Open Audit & Evidence",
+                title: "Open Audit Log",
                 desc: "Inspect saved test-run records linked to real audit log entries.",
                 action: () => onNavigate("audit"),
                 label: "Open Audit Log",

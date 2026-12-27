@@ -163,8 +163,10 @@ export function RevocationAnalysisView({
       </div>
 
       {!connected ? (
-        <div className="rounded-xl border border-[#EF4444]/60 bg-[#2C1116] p-5 text-[13px] text-[#FCA5A5]">
-          Backend disconnected. Revocation analysis is not available.
+        <div className="rounded-xl border border-[#F59E0B]/50 bg-[#2B1F0B] p-5 text-[13px] text-[#FCD34D]">
+          {connectionState === "unauthorized"
+            ? "AegisGraph is running, but this tab has no access code. Open the link shown in the terminal where you ran python start.py."
+            : "Backend disconnected. Exposure & fixes is not available."}
         </div>
       ) : (
         <>

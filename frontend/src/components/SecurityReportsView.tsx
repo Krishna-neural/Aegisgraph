@@ -85,8 +85,10 @@ export function SecurityReportsView({ connectionState }: { connectionState: Conn
 
   if (!connected) {
     return (
-      <div className="flex h-full items-center justify-center p-8 text-[13px] text-[#9E9EA9]">
-        Backend disconnected. Start Uvicorn to generate security reports.
+      <div className="flex h-full items-center justify-center p-8 text-center text-[13px] text-[#9E9EA9]">
+        {connectionState === "unauthorized"
+          ? "AegisGraph is running, but this tab has no access code. Open the link shown in the terminal where you ran python start.py."
+          : "Backend disconnected. Start Uvicorn to generate reports."}
       </div>
     );
   }
@@ -96,7 +98,7 @@ export function SecurityReportsView({ connectionState }: { connectionState: Conn
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-[26px] font-semibold leading-9 tracking-[-0.6px] text-[#F4F4F5] sm:text-[30px]">
-            Security reports
+            Reports
           </h1>
           <p className="mt-1 text-[13px] text-[#9E9EA9]">
             Export synthetic organisation analysis, suggested connection removals, before-and-after comparisons, and audit records.

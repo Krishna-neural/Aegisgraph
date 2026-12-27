@@ -1704,7 +1704,7 @@ function BlastGraphInner({
       <ConfirmDialog
         open={confirmResetOpen}
         title="Reset backend demo state?"
-        description="Restores the baseline permission graph, clears all sessions, webhook inbox, replies, and audit logs, and turns Runtime Guard ON."
+        description="Restores the baseline permission graph, clears all sessions, webhook inbox, replies, and audit logs, and turns Guard ON."
         confirmLabel="Reset backend"
         confirmTone="rose"
         busy={busy}

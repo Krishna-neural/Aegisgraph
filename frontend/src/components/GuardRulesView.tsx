@@ -62,8 +62,10 @@ export function GuardRulesView({
       </div>
 
       {!connected && (
-        <div className="rounded-xl border border-[#EF4444]/60 bg-[#2C1116] px-4 py-3 text-[13px] text-[#FCA5A5]">
-          Backend disconnected. Guard state is not available.
+        <div className="rounded-xl border border-[#F59E0B]/50 bg-[#2B1F0B] px-4 py-3 text-[13px] text-[#FCD34D]">
+          {connectionState === "unauthorized"
+            ? "AegisGraph is running, but this tab has no access code. Open the link shown in the terminal where you ran python start.py."
+            : "Backend disconnected. Guard state is not available."}
         </div>
       )}
 
