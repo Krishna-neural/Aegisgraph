@@ -128,7 +128,6 @@ R2 applies to critical secrets only; R3 applies to any secret. Reading the mediu
 │   └── sample_org.json          # 18-node, 18-edge organization permission graph
 ├── docs/
 │   ├── API_CONTRACT.md          # HTTP API contract & frontend notes
-│   ├── PERSON_A_ARCHITECTURE_AND_STACK.md  # Locked project blueprint
 │   ├── PHASE7_EVIDENCE.md       # Pre-registered Harborline predictions & Phase 7 report
 │   └── TECHNICAL.md             # Developer technical reference (this file)
 ├── frontend/
