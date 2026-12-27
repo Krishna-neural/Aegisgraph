@@ -465,6 +465,7 @@ export interface SelectedEdgeInfo {
   source: string;
   target: string;
   revocable: boolean;
+  required?: boolean;
   revoked: boolean;
   recommendedCut: boolean;
 }
@@ -752,6 +753,7 @@ function BlastGraphInner({
         source: edge.source,
         target: edge.target,
         revocable: edge.revocable,
+        required: Boolean(edge.required),
         revoked: false,
         recommendedCut: cutEdges.has(key),
       });

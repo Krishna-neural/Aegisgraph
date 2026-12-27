@@ -1,4 +1,4 @@
-import type { GraphEdge, GraphNode, GraphResponse } from "./api";
+import type { CutImpactResponse, GraphEdge, GraphNode, GraphResponse } from "./api";
 
 export interface DepartmentMeta {
   id: string;
@@ -111,6 +111,7 @@ export interface RemediationPreview {
   source_graph_hash: string;
   proposed_edges: [string, string][];
   proposed_graph_hash: string;
+  impact?: CutImpactResponse;
   before: {
     critical_reachable: string[];
     exposure_paths: string[][];

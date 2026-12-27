@@ -1,5 +1,6 @@
 import type {
   AuditEntry,
+  CutImpactResponse,
   DrillResponse,
   DemoRunResponse,
   DemoScenario,
@@ -277,6 +278,12 @@ export const api = {
       `/simulate/compromise/${encodeURIComponent(nodeId)}`,
       { method: "POST" },
     ),
+
+  previewRevocations: (edges: [string, string][]) =>
+    request<CutImpactResponse>("/revocations/preview", {
+      method: "POST",
+      body: JSON.stringify({ edges }),
+    }),
 
   applyRevocations: (edges: [string, string][]) =>
     request<GraphResponse>(

@@ -14,7 +14,7 @@ Imagine a support assistant that reads customer messages. One message hides an i
 
 **1. It draws a map of access.** People, assistants, keys, tools and secrets appear as dots joined by lines. You can see which paths lead to your most important secrets.
 
-**2. It suggests what to remove.** It finds the fewest connections to cut so those secrets can no longer be reached. Check each suggestion, because a cut can also remove access that someone needs.
+**2. It suggests what to remove.** It finds the fewest connections to cut so those secrets can no longer be reached. Connections marked as required are never suggested for removal; if no safe cut exists, AegisGraph says so and names the blocking path. Before you confirm any cut, AegisGraph shows every person, device, assistant or token that will lose access to any tool or secret, and warns you if you try to remove a required connection by hand.
 
 **3. It guards each action.** Before the assistant uses a simulated tool, AegisGraph checks fixed rules. No AI makes this decision. For example:
 
@@ -74,7 +74,8 @@ The overview also shows high-importance secrets separately from critical ones.
 - On an imported simulated tool, marking it as limited to the sender's own data is your claim, not something AegisGraph verifies.
 - Any outside read without a sender (for example, a web page) switches off sender replies for the rest of that conversation.
 - Sender replies only work after reading messages through the built-in ticket tool (`tool_ticket`). A mail or inbox tool with a different name in an uploaded or Studio-built map has no sender record, so it switches off sender replies.
-- Changes to the map, and companies you build in Organisation Studio, are lost when the program restarts. Only the event logs are kept on disk.
+- Companies and saved versions you build in Organisation Studio, plus which version was last activated, are saved in the local database file and survive a restart. Deleted companies stay deleted. Manual cuts on the normal screens (not saved as a Studio version) still reset when the program restarts.
+- If the local database file has damaged Studio entries, AegisGraph skips the damaged records, prints a warning, and falls back to the sample company instead of crashing.
 - The built-in test cases are scripted cases written to match the rules, so passing them does not prove it stops unknown attacks.
 
 ## For developers

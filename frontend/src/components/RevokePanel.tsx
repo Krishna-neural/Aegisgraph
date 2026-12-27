@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -7,7 +7,9 @@ import {
   Scissors,
   ShieldAlert,
 } from "lucide-react";
+import { api } from "../lib/api";
 import type {
+  CutImpactResponse,
   GraphNode,
   GraphResponse,
   NodeReachResponse,
@@ -21,6 +23,7 @@ import type {
   SelectedEdgeInfo,
 } from "./BlastGraph";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { CutImpactList } from "./CutImpactList";
 
 function groupByDepth(nodes: ReachNode[]): [number, ReachNode[]][] {
   const map = new Map<number, ReachNode[]>();
@@ -78,6 +81,38 @@ export function RevokePanel({
   onApplyRevocation,
 }: RevokePanelProps) {
   const [pendingEdges, setPendingEdges] = useState<[string, string][] | null>(null);
+  const [cutImpact, setCutImpact] = useState<CutImpactResponse | null>(null);
+  const [impactLoading, setImpactLoading] = useState(false);
+  const [impactError, setImpactError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!pendingEdges || pendingEdges.length === 0) {
+      setCutImpact(null);
+      setImpactError(null);
+      setImpactLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setImpactLoading(true);
+    setImpactError(null);
+    setCutImpact(null);
+    api
+      .previewRevocations(pendingEdges)
+      .then((res) => {
+        if (!cancelled) setCutImpact(res);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setImpactError(err instanceof Error ? err.message : "Failed to load cut impact.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setImpactLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingEdges]);
 
   const nodeById = useMemo(
     () => new Map(graph.nodes.map((n) => [n.id, n])),
@@ -339,6 +374,12 @@ export function RevokePanel({
                       {selectedEdge.revocable ? "Yes" : "Locked"}
                     </dd>
                   </div>
+                  {selectedEdge.required && (
+                    <div className="flex justify-between py-2.5">
+                      <dt className="text-[#71717A]">Required</dt>
+                      <dd className="text-[#FCD34D]">Yes (never auto-cut)</dd>
+                    </div>
+                  )}
                   {selectedEdge.recommendedCut && (
                     <div className="flex justify-between py-2.5">
                       <dt className="text-[#71717A]">Minimum cut</dt>
@@ -786,24 +827,39 @@ export function RevokePanel({
 
       <ConfirmDialog
         open={pendingEdges !== null}
-        title="Revoke permission?"
-        description="Calls POST /revocations/apply to remove the selected revocable edge(s) from the active backend permission graph."
-        confirmLabel="Confirm revoke"
-        confirmTone="rose"
-        busy={busy}
+        title={
+          (cutImpact?.required_edges.length ?? 0) > 0
+            ? "Revoke required permission?"
+            : "Revoke permission?"
+        }
+        description="Review every node that loses access to a tool or secret before removing these edge(s) from the active graph."
+        confirmLabel={
+          (cutImpact?.required_edges.length ?? 0) > 0
+            ? "Revoke required edge"
+            : "Confirm revoke"
+        }
+        confirmTone={(cutImpact?.required_edges.length ?? 0) > 0 ? "amber" : "rose"}
+        busy={busy || impactLoading || Boolean(impactError)}
         onCancel={() => setPendingEdges(null)}
         onConfirm={() => void handleConfirmRevoke()}
       >
         {pendingEdges && (
-          <ul className="space-y-1.5 rounded-lg border border-white/[0.08] bg-[#09090B] p-3 font-mono text-[12px] text-[#FCA5A5]">
-            {pendingEdges.map(([src, tgt]) => (
-              <li key={`${src}->${tgt}`} className="flex items-center gap-1.5">
-                <span>{src}</span>
-                <ArrowRight className="h-3 w-3 text-[#EF4444]" />
-                <span>{tgt}</span>
-              </li>
-            ))}
-          </ul>
+          <div className="space-y-3">
+            <ul className="space-y-1.5 rounded-lg border border-white/[0.08] bg-[#09090B] p-3 font-mono text-[12px] text-[#FCA5A5]">
+              {pendingEdges.map(([src, tgt]) => (
+                <li key={`${src}->${tgt}`} className="flex items-center gap-1.5">
+                  <span>{src}</span>
+                  <ArrowRight className="h-3 w-3 text-[#EF4444]" />
+                  <span>{tgt}</span>
+                </li>
+              ))}
+            </ul>
+            <CutImpactList
+              impact={cutImpact}
+              loading={impactLoading}
+              error={impactError}
+            />
+          </div>
         )}
       </ConfirmDialog>
     </aside>

@@ -474,7 +474,7 @@ Returns the active permission graph deterministically (nodes sorted by `id`, edg
 }
 ```
 - Optional node attributes (`sensitivity`, `untrusted_input`, `external`, `allow`) are present when defined in the graph JSON.
-- Every edge explicitly includes `revocable` (`boolean`).
+- Every edge explicitly includes `revocable` (`boolean`), and includes `"required": true` when marked required (optional boolean, defaults to `false`; included in canonical hash). Required edges are never recommended by automated minimum-cut endpoints; manual revocation remains allowed for `revocable: true` edges with explicit warnings from `POST /revocations/preview`.
 
 ---
 
@@ -688,6 +688,13 @@ Toggles runtime taint/secret/allowlist/regex enforcement (`R2`–`R5`). Does **n
 ```
 
 ---
+
+### `POST /revocations/preview`
+Computes the impact of revoking a batch of edges without mutating the graph: returns every node losing access to any `tool` or `secret`, plus explicit warnings for any edge marked `required: true`.
+
+- **Auth:** None (`Origin` check enforced)
+- **Request body:** `{"edges": [["tok_dev", "tool_env"]]}`
+- **Success `200 OK`:** `{"edges": [...], "missing_edges": [], "non_revocable_edges": [], "required_edges": [], "required_warnings": [], "affected_nodes": [{"node": "agent_support", "label": "Support Bot", "type": "agent", "loses": ["res_prod_db", "res_staging_db", "tool_env"], "loses_tools": ["tool_env"], "loses_secrets": ["res_prod_db", "res_staging_db"]}]}`.
 
 ### `POST /revocations/apply`
 Atomically validates and removes a batch of revocable edges from the live graph shared by both the simulator and the runtime proxy. If any edge is missing, malformed, or `revocable: false`, **no** edges are removed.

@@ -17,6 +17,25 @@ export interface GraphEdge {
   source: string;
   target: string;
   revocable: boolean;
+  required?: boolean;
+}
+
+export interface CutImpactNode {
+  node: string;
+  label: string;
+  type: NodeType;
+  loses: string[];
+  loses_tools: string[];
+  loses_secrets: string[];
+}
+
+export interface CutImpactResponse {
+  edges: [string, string][];
+  missing_edges: [string, string][];
+  non_revocable_edges: [string, string][];
+  required_edges: [string, string][];
+  required_warnings: string[];
+  affected_nodes: CutImpactNode[];
 }
 
 export interface GraphResponse {

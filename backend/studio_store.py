@@ -10,6 +10,7 @@ import copy
 import json
 import re
 import secrets
+import sqlite3
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,6 +23,7 @@ from backend.graph_engine import (
     VALID_NODE_TYPES,
     VALID_SENSITIVITIES,
     GraphEngine,
+    compute_cut_impact,
     compute_graph_hash,
     tool_grants_resource,
     tool_reaches_secret,
@@ -168,6 +170,10 @@ def classify_validation_error(error_msg: str) -> dict[str, Any]:
         category = "invalid_edge_property"
         target = f"{m_edge_pair.group(1)}->{m_edge_pair.group(2)}" if m_edge_pair else None
         suggestion = "Set 'revocable' to a boolean (true or false)."
+    elif "required" in lower:
+        category = "invalid_edge_property"
+        target = f"{m_edge_pair.group(1)}->{m_edge_pair.group(2)}" if m_edge_pair else None
+        suggestion = "Set 'required' to a boolean (true or false)."
     elif (
         "untrusted_input" in lower
         or "external" in lower
@@ -361,24 +367,298 @@ class _ScopedProxyAppState:
         self.lock = lock
 
 
+_CREATE_STUDIO_META_SQL = """
+CREATE TABLE IF NOT EXISTS studio_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+)
+"""
+
+_CREATE_STUDIO_ORGS_SQL = """
+CREATE TABLE IF NOT EXISTS studio_organisations (
+    organisation_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    active_version_id TEXT,
+    departments_json TEXT NOT NULL,
+    version_ids_json TEXT NOT NULL,
+    deleted INTEGER NOT NULL DEFAULT 0
+)
+"""
+
+_CREATE_STUDIO_VERSIONS_SQL = """
+CREATE TABLE IF NOT EXISTS studio_versions (
+    graph_version_id TEXT PRIMARY KEY,
+    organisation_id TEXT NOT NULL,
+    version_number INTEGER NOT NULL,
+    graph_label TEXT NOT NULL,
+    canonical_graph_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    node_count INTEGER NOT NULL,
+    edge_count INTEGER NOT NULL,
+    critical_resource_count INTEGER NOT NULL,
+    validation_status TEXT NOT NULL,
+    parent_version_id TEXT,
+    change_summary TEXT NOT NULL,
+    graph_json TEXT NOT NULL
+)
+"""
+
+
 class StudioStore:
-    """Thread-safe store for organisations, immutable versions, and simulations."""
+    """Thread-safe SQLite-backed store for organisations, immutable versions, and simulations."""
 
     def __init__(
         self,
         *,
         sim_audit_store: SimulationAuditStore,
+        db_path: str | Path | None = None,
         nexora_graph_path: Path = NEXORA_GRAPH_PATH,
     ) -> None:
         self._lock = threading.RLock()
         self._sim_audit = sim_audit_store
         self._organisations: dict[str, dict[str, Any]] = {}
+        self._deleted_org_ids: set[str] = set()
         self._versions: dict[str, dict[str, Any]] = {}
         self._runs: list[dict[str, Any]] = []
         self._comparisons: list[dict[str, Any]] = []
         self._mock_catalog_baselines: dict[str, dict[str, Any]] = {}
+        self._last_activated: dict[str, str] | None = None
+        self.load_warnings: list[str] = []
         self._nexora_path = nexora_graph_path
-        self._seed_nexora()
+
+        resolved_db = Path(db_path) if db_path is not None else sim_audit_store.db_path
+        resolved_db.parent.mkdir(parents=True, exist_ok=True)
+        self._db_path = resolved_db
+        self._conn = sqlite3.connect(str(resolved_db), check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        with self._lock:
+            self._init_schema()
+            self._load_from_db()
+
+    def _init_schema(self) -> None:
+        self._conn.execute(_CREATE_STUDIO_META_SQL)
+        self._conn.execute(_CREATE_STUDIO_ORGS_SQL)
+        self._conn.execute(_CREATE_STUDIO_VERSIONS_SQL)
+        self._conn.commit()
+
+    def _warn(self, message: str) -> None:
+        self.load_warnings.append(message)
+        print(f"AegisGraph Studio warning: {message}", flush=True)
+
+    def _get_meta(self, key: str) -> str | None:
+        row = self._conn.execute(
+            "SELECT value FROM studio_meta WHERE key = ?",
+            (key,),
+        ).fetchone()
+        return str(row["value"]) if row is not None else None
+
+    def _set_meta(self, key: str, value: str | None) -> None:
+        if value is None:
+            self._conn.execute("DELETE FROM studio_meta WHERE key = ?", (key,))
+        else:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO studio_meta (key, value) VALUES (?, ?)",
+                (key, value),
+            )
+        self._conn.commit()
+
+    def _persist_org(self, org: dict[str, Any], *, deleted: bool = False) -> None:
+        self._conn.execute(
+            """
+            INSERT OR REPLACE INTO studio_organisations (
+                organisation_id, name, description, created_at, updated_at,
+                active_version_id, departments_json, version_ids_json, deleted
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                org["organisation_id"],
+                org["name"],
+                org["description"],
+                org["created_at"],
+                org["updated_at"],
+                org.get("active_version_id"),
+                json.dumps(org.get("departments", []), ensure_ascii=True),
+                json.dumps(org.get("version_ids", []), ensure_ascii=True),
+                int(bool(deleted)),
+            ),
+        )
+        self._conn.commit()
+
+    def _persist_version(self, ver: dict[str, Any]) -> None:
+        self._conn.execute(
+            """
+            INSERT OR REPLACE INTO studio_versions (
+                graph_version_id, organisation_id, version_number, graph_label,
+                canonical_graph_hash, created_at, node_count, edge_count,
+                critical_resource_count, validation_status, parent_version_id,
+                change_summary, graph_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                ver["graph_version_id"],
+                ver["organisation_id"],
+                ver["version_number"],
+                ver["graph_label"],
+                ver["canonical_graph_hash"],
+                ver["created_at"],
+                ver["node_count"],
+                ver["edge_count"],
+                ver["critical_resource_count"],
+                ver["validation_status"],
+                ver.get("parent_version_id"),
+                ver["change_summary"],
+                json.dumps(ver["graph"], ensure_ascii=True),
+            ),
+        )
+        self._conn.commit()
+
+    def _load_from_db(self) -> None:
+        try:
+            ver_rows = self._conn.execute(
+                "SELECT * FROM studio_versions ORDER BY version_number ASC, created_at ASC"
+            ).fetchall()
+        except sqlite3.DatabaseError as exc:
+            self._warn(f"Could not read studio_versions table: {exc}")
+            ver_rows = []
+
+        for row in ver_rows:
+            ver_id = str(row["graph_version_id"])
+            try:
+                graph_data = json.loads(row["graph_json"])
+                engine = GraphEngine.from_raw(graph_data)
+                actual_hash = engine.graph_hash()
+                if actual_hash != row["canonical_graph_hash"]:
+                    raise ValueError(
+                        f"hash mismatch (expected {row['canonical_graph_hash']}, got {actual_hash})"
+                    )
+                self._versions[ver_id] = {
+                    "graph_version_id": ver_id,
+                    "organisation_id": str(row["organisation_id"]),
+                    "version_number": int(row["version_number"]),
+                    "graph_label": str(row["graph_label"]),
+                    "canonical_graph_hash": actual_hash,
+                    "created_at": str(row["created_at"]),
+                    "node_count": int(row["node_count"]),
+                    "edge_count": int(row["edge_count"]),
+                    "critical_resource_count": int(row["critical_resource_count"]),
+                    "validation_status": str(row["validation_status"]),
+                    "parent_version_id": row["parent_version_id"],
+                    "change_summary": str(row["change_summary"]),
+                    "graph": engine.serialize(),
+                }
+            except Exception as exc:
+                self._warn(f"Skipped damaged Studio version '{ver_id}': {exc}")
+
+        try:
+            org_rows = self._conn.execute(
+                "SELECT * FROM studio_organisations ORDER BY created_at ASC"
+            ).fetchall()
+        except sqlite3.DatabaseError as exc:
+            self._warn(f"Could not read studio_organisations table: {exc}")
+            org_rows = []
+
+        for row in org_rows:
+            org_id = str(row["organisation_id"])
+            if int(row["deleted"] or 0):
+                self._deleted_org_ids.add(org_id)
+                continue
+            try:
+                departments = json.loads(row["departments_json"])
+                version_ids = json.loads(row["version_ids_json"])
+                if not isinstance(departments, list) or not isinstance(version_ids, list):
+                    raise ValueError("departments_json and version_ids_json must be lists")
+                valid_vids = [
+                    vid
+                    for vid in version_ids
+                    if isinstance(vid, str)
+                    and vid in self._versions
+                    and self._versions[vid]["organisation_id"] == org_id
+                ]
+                active_vid = row["active_version_id"]
+                if active_vid not in valid_vids:
+                    active_vid = valid_vids[-1] if valid_vids else None
+                self._organisations[org_id] = {
+                    "organisation_id": org_id,
+                    "name": str(row["name"]),
+                    "description": str(row["description"]),
+                    "created_at": str(row["created_at"]),
+                    "updated_at": str(row["updated_at"]),
+                    "active_version_id": active_vid,
+                    "version_ids": valid_vids,
+                    "departments": departments,
+                }
+                if active_vid and active_vid in self._versions:
+                    res_ids = sorted(
+                        n["id"]
+                        for n in self._versions[active_vid]["graph"]["nodes"]
+                        if n.get("type") == "secret"
+                    )
+                    self._mock_catalog_baselines[org_id] = build_initial_snapshot(res_ids)
+                else:
+                    self._mock_catalog_baselines[org_id] = build_initial_snapshot([])
+            except Exception as exc:
+                self._warn(f"Skipped damaged Studio organisation '{org_id}': {exc}")
+
+        seeded = self._get_meta("nexora_seeded")
+        if (
+            seeded != "1"
+            and "org_nexora" not in self._organisations
+            and "org_nexora" not in self._deleted_org_ids
+        ):
+            self._seed_nexora()
+
+        raw_last = self._get_meta("last_activated")
+        if raw_last:
+            try:
+                parsed = json.loads(raw_last)
+                if not isinstance(parsed, dict):
+                    raise ValueError("last_activated must be a JSON object")
+                org_id = parsed.get("organisation_id")
+                ver_id = parsed.get("graph_version_id")
+                if (
+                    isinstance(org_id, str)
+                    and isinstance(ver_id, str)
+                    and org_id in self._organisations
+                    and ver_id in self._versions
+                    and self._versions[ver_id]["organisation_id"] == org_id
+                ):
+                    self._last_activated = {
+                        "organisation_id": org_id,
+                        "graph_version_id": ver_id,
+                    }
+                else:
+                    self._warn(
+                        "Stored last_activated version is missing or damaged; falling back to sample_org.json."
+                    )
+                    self._set_meta("last_activated", None)
+            except Exception as exc:
+                self._warn(f"Corrupt last_activated metadata ignored: {exc}")
+                self._set_meta("last_activated", None)
+
+    def get_last_activated_version(self) -> dict[str, Any] | None:
+        """Return a deep copy of the last activated Studio version, if valid."""
+        with self._lock:
+            if not self._last_activated:
+                return None
+            org_id = self._last_activated["organisation_id"]
+            ver_id = self._last_activated["graph_version_id"]
+            if org_id not in self._organisations or ver_id not in self._versions:
+                return None
+            return copy.deepcopy(self._versions[ver_id])
+
+    def clear_last_activated(self) -> None:
+        """Clear the persisted last-activated Studio pointer (e.g. after /graph/sample or /reset)."""
+        with self._lock:
+            self._last_activated = None
+            self._set_meta("last_activated", None)
+
+    def close(self) -> None:
+        """Close the underlying SQLite connection."""
+        with self._lock:
+            self._conn.close()
 
     def _seed_nexora(self) -> None:
         if not self._nexora_path.is_file():
@@ -425,6 +705,10 @@ class StudioStore:
             n for n, d in g.nodes(data=True) if d.get("type") == "secret"
         )
         self._mock_catalog_baselines[org_id] = build_initial_snapshot(resource_ids)
+        self._deleted_org_ids.discard(org_id)
+        self._persist_version(self._versions[ver_id])
+        self._persist_org(self._organisations[org_id], deleted=False)
+        self._set_meta("nexora_seeded", "1")
 
     def _org_summary(self, org: dict[str, Any]) -> dict[str, Any]:
         active = self._versions.get(org["active_version_id"]) if org.get("active_version_id") else None
@@ -491,6 +775,8 @@ class StudioStore:
                 self._mock_catalog_baselines[org_id] = build_initial_snapshot(res_ids)
             else:
                 self._mock_catalog_baselines[org_id] = build_initial_snapshot([])
+            self._deleted_org_ids.discard(org_id)
+            self._persist_org(self._organisations[org_id], deleted=False)
             return self.get_organisation(org_id)
 
     def get_organisation(self, org_id: str) -> dict[str, Any]:
@@ -555,6 +841,7 @@ class StudioStore:
                     )
                 org["departments"] = cleaned
             org["updated_at"] = _now_iso()
+            self._persist_org(org, deleted=False)
             return self.get_organisation(org_id)
 
     def delete_organisation(self, org_id: str, *, confirm: bool) -> dict[str, Any]:
@@ -565,9 +852,14 @@ class StudioStore:
             if org is None:
                 raise KeyError(f"Unknown organisation: '{org_id}'")
             deleted_versions = len(org["version_ids"])
+            self._persist_org(org, deleted=True)
+            self._deleted_org_ids.add(org_id)
             del self._organisations[org_id]
             self._mock_catalog_baselines.pop(org_id, None)
-            # Keep immutable simulation audit evidence intact! Only remove org pointer.
+            if self._last_activated and self._last_activated["organisation_id"] == org_id:
+                self._last_activated = None
+                self._set_meta("last_activated", None)
+            # Keep immutable simulation audit evidence intact! Only mark org deleted.
             return {
                 "deleted": True,
                 "organisation_id": org_id,
@@ -621,6 +913,8 @@ class StudioStore:
         org["updated_at"] = ts
         if org["active_version_id"] is None:
             org["active_version_id"] = ver_id
+        self._persist_version(record)
+        self._persist_org(org, deleted=False)
         # Update org's mock baseline catalog with any new secret nodes without wiping existing defs.
         secret_ids = sorted(
             n["id"] for n in record["graph"]["nodes"] if n.get("type") == "secret"
@@ -666,6 +960,12 @@ class StudioStore:
             org = self._organisations[org_id]
             org["active_version_id"] = version_id
             org["updated_at"] = _now_iso()
+            self._persist_org(org, deleted=False)
+            self._last_activated = {
+                "organisation_id": org_id,
+                "graph_version_id": version_id,
+            }
+            self._set_meta("last_activated", json.dumps(self._last_activated))
             return copy.deepcopy(ver)
 
     def analyze_version(self, org_id: str, version_id: str) -> dict[str, Any]:
@@ -706,6 +1006,7 @@ class StudioStore:
                 p["path"] for p in before["unfixable_paths"]
             ]
 
+        impact = engine.cut_impact(proposed_edges)
         after_engine = GraphEngine.from_raw(ver["graph"])
         if proposed_edges:
             after_engine.apply_revocations(proposed_edges)
@@ -718,6 +1019,7 @@ class StudioStore:
             "source_graph_hash": ver["canonical_graph_hash"],
             "proposed_edges": proposed_edges,
             "proposed_graph_hash": after_engine.graph_hash(),
+            "impact": impact,
             "before": {
                 "critical_reachable": before["reachable_critical_resources"],
                 "exposure_paths": target_paths,
@@ -1355,6 +1657,12 @@ class StudioStore:
             if v1_id in self._versions:
                 org["active_version_id"] = v1_id
                 org["updated_at"] = _now_iso()
+                self._persist_org(org, deleted=False)
+                self._last_activated = {
+                    "organisation_id": "org_nexora",
+                    "graph_version_id": v1_id,
+                }
+                self._set_meta("last_activated", json.dumps(self._last_activated))
                 secret_ids = sorted(
                     n["id"]
                     for n in self._versions[v1_id]["graph"]["nodes"]

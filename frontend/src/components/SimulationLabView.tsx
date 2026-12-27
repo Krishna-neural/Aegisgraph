@@ -24,6 +24,7 @@ import type {
   SimulationRun,
   StudioScenario,
 } from "../types/studio";
+import { CutImpactList } from "./CutImpactList";
 import { StatusBadge } from "./StatusBadge";
 
 interface SimulationLabViewProps {
@@ -493,6 +494,7 @@ export function SimulationLabView({
                   </span>
                 ))}
               </div>
+              {remedPreview.impact && <CutImpactList impact={remedPreview.impact} />}
               {remedPreview.after.remaining_unfixable_paths.length > 0 && (
                 <p className="text-[#FCD34D]">
                   Note: {remedPreview.after.remaining_unfixable_paths.length} non-revocable path(s) remain unfixable automatically (e.g.,{" "}

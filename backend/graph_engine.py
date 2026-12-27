@@ -187,7 +187,17 @@ def build_graph(raw: Any) -> nx.DiGraph:
                 f"{ctx} ('{source}' -> '{target}'): 'revocable' must be a boolean"
             )
 
-        graph.add_edge(source, target, revocable=revocable)
+        edge_attrs: dict[str, Any] = {"revocable": revocable}
+        if "required" in edge:
+            required = edge["required"]
+            if not isinstance(required, bool):
+                raise ValueError(
+                    f"{ctx} ('{source}' -> '{target}'): 'required' must be a boolean"
+                )
+            if required:
+                edge_attrs["required"] = True
+
+        graph.add_edge(source, target, **edge_attrs)
 
     return graph
 
@@ -214,6 +224,11 @@ def serialize_graph(graph: nx.DiGraph) -> dict[str, list[dict[str, Any]]]:
             "source": source,
             "target": target,
             "revocable": bool(graph.edges[source, target].get("revocable", True)),
+            **(
+                {"required": True}
+                if bool(graph.edges[source, target].get("required", False))
+                else {}
+            ),
         }
         for source, target in sorted(graph.edges)
     ]
@@ -244,6 +259,7 @@ def canonical_graph_payload(graph: nx.DiGraph) -> dict[str, list[dict[str, Any]]
             "source": source,
             "target": target,
             "revocable": bool(graph.edges[source, target].get("revocable", True)),
+            "required": bool(graph.edges[source, target].get("required", False)),
         }
         for source, target in sorted(graph.edges)
     ]
@@ -465,14 +481,54 @@ def compute_path(
     return path
 
 
-def _non_revocable_reachable(graph: nx.DiGraph, source: str) -> set[str]:
-    """Return nodes reachable from source using only non-revocable edges."""
-    non_revocable = nx.DiGraph()
-    non_revocable.add_nodes_from(graph.nodes)
+def _is_protected_edge(data: dict[str, Any]) -> bool:
+    """Return True if automated min-cut must never recommend removing this edge."""
+    return (not data.get("revocable", True)) or bool(data.get("required", False))
+
+
+def _build_protected_subgraph(graph: nx.DiGraph) -> nx.DiGraph:
+    """Return a subgraph containing only non-revocable and required edges."""
+    protected = nx.DiGraph()
+    protected.add_nodes_from(graph.nodes)
     for u, v, data in graph.edges(data=True):
-        if not data.get("revocable", True):
-            non_revocable.add_edge(u, v)
-    return {source, *nx.descendants(non_revocable, source)}
+        if _is_protected_edge(data):
+            protected.add_edge(u, v)
+    return protected
+
+
+def _blocking_paths_message(
+    protected_graph: nx.DiGraph,
+    sources: Iterable[str],
+    uncuttable: Sequence[str],
+    cuttable: Sequence[str] = (),
+) -> str:
+    """Build a message naming uncuttable targets and their shortest blocking paths."""
+    src_list = sorted(set(sources))
+    blocking_paths: list[str] = []
+    for target in uncuttable:
+        candidates: list[list[str]] = []
+        for src in src_list:
+            path = shortest_path(protected_graph, src, target)
+            if path is not None:
+                candidates.append(path)
+        if candidates:
+            best = min(candidates, key=lambda p: (len(p), p))
+            blocking_paths.append(" -> ".join(best))
+    msg = f"No revocable cut exists for: {', '.join(uncuttable)}."
+    if blocking_paths:
+        msg += f" Blocking path(s): {'; '.join(blocking_paths)}."
+    if cuttable:
+        msg += (
+            " Computed minimum revocations for remaining target(s): "
+            f"{', '.join(cuttable)}."
+        )
+    return msg
+
+
+def _non_revocable_reachable(graph: nx.DiGraph, source: str) -> set[str]:
+    """Return nodes reachable from source using only non-revocable or required edges."""
+    protected = _build_protected_subgraph(graph)
+    return {source, *nx.descendants(protected, source)}
 
 
 def _unique_sink_id(graph: nx.DiGraph) -> str:
@@ -510,31 +566,27 @@ def _multi_source_min_revocations(
     if not unique_sources or not unique_targets:
         return [], None
 
-    # Nodes reachable from ANY source strictly along non-revocable edges.
-    non_revocable = nx.DiGraph()
-    non_revocable.add_nodes_from(graph.nodes)
-    for u, v, data in graph.edges(data=True):
-        if not data.get("revocable", True):
-            non_revocable.add_edge(u, v)
+    # Nodes reachable from ANY source strictly along non-revocable or required edges.
+    protected = _build_protected_subgraph(graph)
 
     unbounded_nodes: set[str] = set()
     for src in unique_sources:
         unbounded_nodes.add(src)
-        unbounded_nodes.update(nx.descendants(non_revocable, src))
+        unbounded_nodes.update(nx.descendants(protected, src))
 
     uncuttable = [t for t in unique_targets if t in unbounded_nodes]
     cuttable = [t for t in unique_targets if t not in unbounded_nodes]
 
     if not cuttable:
-        return [], f"No revocable cut exists for: {', '.join(uncuttable)}."
+        return [], _blocking_paths_message(protected, unique_sources, uncuttable)
 
     flow_graph = nx.DiGraph()
     flow_graph.add_nodes_from(graph.nodes)
     for u, v, data in graph.edges(data=True):
-        if data.get("revocable", True):
-            flow_graph.add_edge(u, v, capacity=1)
+        if _is_protected_edge(data):
+            flow_graph.add_edge(u, v)  # uncapacitated = never recommended for cut
         else:
-            flow_graph.add_edge(u, v)  # uncapacitated = infinite capacity
+            flow_graph.add_edge(u, v, capacity=1)
 
     super_source = _unique_temp_id(graph, "_SOURCE")
     super_sink = _unique_temp_id(graph, "_SINK", avoid={super_source})
@@ -547,7 +599,7 @@ def _multi_source_min_revocations(
         _, (part_a, part_b) = nx.minimum_cut(flow_graph, super_source, super_sink)
     except nx.NetworkXUnbounded:
         all_targets = sorted(uncuttable + cuttable)
-        return [], f"No revocable cut exists for: {', '.join(all_targets)}."
+        return [], _blocking_paths_message(protected, unique_sources, all_targets)
 
     revocations = sorted(
         (u, v) for u, v in graph.edges() if u in part_a and v in part_b
@@ -555,11 +607,7 @@ def _multi_source_min_revocations(
 
     message: str | None = None
     if uncuttable:
-        message = (
-            f"No revocable cut exists for: {', '.join(uncuttable)}. "
-            "Computed minimum revocations for remaining target(s): "
-            f"{', '.join(cuttable)}."
-        )
+        message = _blocking_paths_message(protected, unique_sources, uncuttable, cuttable)
     return revocations, message
 
 
@@ -587,22 +635,22 @@ def min_revocations(
         return [], None
 
     # A target has no finite revocable cut iff it is reachable from source
-    # strictly along non-revocable edges (including target == source).
-    unbounded_nodes = _non_revocable_reachable(graph, source)
+    # strictly along non-revocable or required edges (including target == source).
+    protected = _build_protected_subgraph(graph)
+    unbounded_nodes = {source, *nx.descendants(protected, source)}
     uncuttable = [t for t in unique_targets if t in unbounded_nodes]
     cuttable = [t for t in unique_targets if t not in unbounded_nodes]
 
     if not cuttable:
-        message = f"No revocable cut exists for: {', '.join(uncuttable)}."
-        return [], message
+        return [], _blocking_paths_message(protected, [source], uncuttable)
 
     flow_graph = nx.DiGraph()
     flow_graph.add_nodes_from(graph.nodes)
     for u, v, data in graph.edges(data=True):
-        if data.get("revocable", True):
-            flow_graph.add_edge(u, v, capacity=1)
+        if _is_protected_edge(data):
+            flow_graph.add_edge(u, v)  # uncapacitated = never recommended for cut
         else:
-            flow_graph.add_edge(u, v)  # uncapacitated = infinite capacity
+            flow_graph.add_edge(u, v, capacity=1)
 
     sink = _unique_sink_id(graph)
     for target in cuttable:
@@ -614,9 +662,8 @@ def min_revocations(
         _, (_, part_a) = nx.minimum_cut(flow_graph.reverse(copy=True), sink, source)
         part_b = set(flow_graph) - part_a
     except nx.NetworkXUnbounded:
-        all_targets = uncuttable + cuttable
-        message = f"No revocable cut exists for: {', '.join(sorted(all_targets))}."
-        return [], message
+        all_targets = sorted(uncuttable + cuttable)
+        return [], _blocking_paths_message(protected, [source], all_targets)
 
     revocations = sorted(
         (u, v) for u, v in graph.edges() if u in part_a and v in part_b
@@ -624,12 +671,78 @@ def min_revocations(
 
     message: str | None = None
     if uncuttable:
-        message = (
-            f"No revocable cut exists for: {', '.join(uncuttable)}. "
-            "Computed minimum revocations for remaining target(s): "
-            f"{', '.join(cuttable)}."
-        )
+        message = _blocking_paths_message(protected, [source], uncuttable, cuttable)
     return revocations, message
+
+
+def compute_cut_impact(
+    graph: nx.DiGraph,
+    edge_pairs: Iterable[Sequence[str]],
+) -> dict[str, Any]:
+    """Compute every node losing access to any tool or secret, plus required-edge warnings."""
+    edges = _validate_edge_pairs(edge_pairs)
+    missing_edges: list[list[str]] = []
+    non_revocable_edges: list[list[str]] = []
+    required_edges: list[list[str]] = []
+    required_warnings: list[str] = []
+    removable: list[tuple[str, str]] = []
+
+    for source, target in edges:
+        if not graph.has_edge(source, target):
+            missing_edges.append([source, target])
+            continue
+        data = graph.edges[source, target]
+        if bool(data.get("required", False)):
+            required_edges.append([source, target])
+            required_warnings.append(
+                f"Edge '{source}' -> '{target}' is marked required. "
+                "Revoking it may break essential access."
+            )
+        if not data.get("revocable", True):
+            non_revocable_edges.append([source, target])
+        else:
+            removable.append((source, target))
+
+    after = graph.copy()
+    after.remove_edges_from(removable)
+
+    affected_nodes: list[dict[str, Any]] = []
+    for node_id in sorted(graph.nodes):
+        before_access = {
+            target
+            for target in nx.descendants(graph, node_id)
+            if graph.nodes[target].get("type") in {"tool", "secret"}
+        }
+        after_access = {
+            target
+            for target in nx.descendants(after, node_id)
+            if after.nodes[target].get("type") in {"tool", "secret"}
+        }
+        lost = sorted(before_access - after_access)
+        if lost:
+            affected_nodes.append(
+                {
+                    "node": node_id,
+                    "label": graph.nodes[node_id].get("label", node_id),
+                    "type": graph.nodes[node_id].get("type"),
+                    "loses": lost,
+                    "loses_tools": [
+                        nid for nid in lost if graph.nodes[nid].get("type") == "tool"
+                    ],
+                    "loses_secrets": [
+                        nid for nid in lost if graph.nodes[nid].get("type") == "secret"
+                    ],
+                }
+            )
+
+    return {
+        "edges": [[u, v] for u, v in edges],
+        "missing_edges": missing_edges,
+        "non_revocable_edges": non_revocable_edges,
+        "required_edges": required_edges,
+        "required_warnings": required_warnings,
+        "affected_nodes": affected_nodes,
+    }
 
 
 def _validate_edge_pairs(edge_pairs: Any) -> list[tuple[str, str]]:
@@ -817,12 +930,8 @@ class GraphEngine:
             if data.get("type") == "secret" and data.get("sensitivity") == "critical"
         )
 
-        # Build subgraph containing strictly non-revocable edges.
-        non_rev = nx.DiGraph()
-        non_rev.add_nodes_from(graph.nodes(data=True))
-        for u, v, data in graph.edges(data=True):
-            if not data.get("revocable", True):
-                non_rev.add_edge(u, v)
+        # Build subgraph containing strictly non-revocable or required edges.
+        non_rev = _build_protected_subgraph(graph)
 
         unfixable_paths: list[dict[str, Any]] = []
         revocable_paths: list[dict[str, Any]] = []
@@ -834,12 +943,37 @@ class GraphEngine:
                     locked_edges = [
                         [nr_path[i], nr_path[i + 1]] for i in range(len(nr_path) - 1)
                     ]
+                    required_on_path = [
+                        [nr_path[i], nr_path[i + 1]]
+                        for i in range(len(nr_path) - 1)
+                        if bool(graph.edges[nr_path[i], nr_path[i + 1]].get("required", False))
+                    ]
                     intermediate_tokens = [
                         n for n in nr_path[1:-1] if graph.nodes[n].get("type") == "token"
                     ]
                     intermediate_tools = [
                         n for n in nr_path[1:-1] if graph.nodes[n].get("type") == "tool"
                     ]
+                    if required_on_path:
+                        reason_text = (
+                            "This path is protected by required or non-revocable edges, "
+                            "so minimum-cut recommendations will not remove it automatically."
+                        )
+                        rec_text = (
+                            f"Review required edge(s) {', '.join(f'{u}->{v}' for u, v in required_on_path)} "
+                            f"or introduce an alternative revocable boundary along {' -> '.join(nr_path)}."
+                        )
+                    else:
+                        reason_text = (
+                            "Every edge along this path is marked revocable=false, "
+                            "so minimum-cut revocation treats the path as infinite capacity "
+                            "and cannot disconnect it automatically."
+                        )
+                        rec_text = (
+                            f"Introduce a revocable authorization boundary or replace the "
+                            f"static credential along {' -> '.join(nr_path)} "
+                            f"(locked edges: {', '.join(f'{u}->{v}' for u, v in locked_edges)})."
+                        )
                     unfixable_paths.append(
                         {
                             "agent": agent,
@@ -848,16 +982,9 @@ class GraphEngine:
                             "target": target,
                             "path": nr_path,
                             "locked_edges": locked_edges,
-                            "reason": (
-                                "Every edge along this path is marked revocable=false, "
-                                "so minimum-cut revocation treats the path as infinite capacity "
-                                "and cannot disconnect it automatically."
-                            ),
-                            "recommendation": (
-                                f"Introduce a revocable authorization boundary or replace the "
-                                f"static credential along {' -> '.join(nr_path)} "
-                                f"(locked edges: {', '.join(f'{u}->{v}' for u, v in locked_edges)})."
-                            ),
+                            "required_edges": required_on_path,
+                            "reason": reason_text,
+                            "recommendation": rec_text,
                             "status": "RECOMMENDED",
                         }
                     )
@@ -1046,18 +1173,31 @@ class GraphEngine:
             "message": exposure["message"],
         }
 
+    def cut_impact(
+        self,
+        edge_pairs: Iterable[Sequence[str]],
+    ) -> dict[str, Any]:
+        """Preview every node losing tool or secret access and required-edge warnings."""
+        return compute_cut_impact(self.graph, edge_pairs)
+
     def apply_revocations(
         self,
         edge_pairs: Iterable[Sequence[str]],
     ) -> dict[str, Any]:
         """Atomically validate and remove all requested revocable edges."""
         edges = _validate_edge_pairs(edge_pairs)
+        required_warnings: list[str] = []
 
         for source, target in edges:
             if not self.graph.has_edge(source, target):
                 raise ValueError(f"Edge does not exist: '{source}' -> '{target}'")
-            if not self.graph.edges[source, target].get("revocable", True):
+            edge_data = self.graph.edges[source, target]
+            if not edge_data.get("revocable", True):
                 raise ValueError(f"Edge is not revocable: '{source}' -> '{target}'")
+            if bool(edge_data.get("required", False)):
+                required_warnings.append(
+                    f"Edge '{source}' -> '{target}' is marked required."
+                )
 
         for source, target in edges:
             self.graph.remove_edge(source, target)
@@ -1065,6 +1205,7 @@ class GraphEngine:
         return {
             "revoked": [[source, target] for source, target in edges],
             "count": len(edges),
+            "required_warnings": required_warnings,
             "graph": self.serialize(),
         }
 

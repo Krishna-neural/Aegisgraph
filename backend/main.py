@@ -453,7 +453,26 @@ def create_app(
     tools = MockTools()
     audit_log = AuditLog(resolved_db_path)
     sim_audit = SimulationAuditStore(resolved_db_path)
-    studio = StudioStore(sim_audit_store=sim_audit)
+    studio = StudioStore(sim_audit_store=sim_audit, db_path=resolved_db_path)
+    graph_source = {
+        "mode": "default",
+        "label": resolved_graph_path.name,
+    }
+    last_ver = studio.get_last_activated_version()
+    if last_ver is not None:
+        try:
+            restored_engine = GraphEngine.from_raw(last_ver["graph"])
+            restored_engine.imported = True
+            graph_engine = restored_engine
+            graph_source = {
+                "mode": "uploaded",
+                "label": last_ver["graph_label"],
+            }
+        except ValueError as exc:
+            studio._warn(
+                f"Failed to restore last activated version '{last_ver.get('graph_version_id')}': {exc}"
+            )
+            studio.clear_last_activated()
     state_lock = threading.RLock()
 
     @asynccontextmanager
@@ -468,6 +487,7 @@ def create_app(
         try:
             yield
         finally:
+            studio.close()
             sim_audit.close()
             audit_log.close()
 
@@ -495,10 +515,7 @@ def create_app(
     application.state.admin_token = resolved_admin_token
     application.state.nightfall_report_path = resolved_nightfall_path
     application.state.default_graph_label = resolved_graph_path.name
-    application.state.graph_source = {
-        "mode": "default",
-        "label": resolved_graph_path.name,
-    }
+    application.state.graph_source = graph_source
 
     def require_agent(
         x_agent_key: str | None = Header(default=None, alias="X-Agent-Key"),
@@ -575,6 +592,30 @@ def create_app(
                 ) from exc
 
     @application.post(
+        "/revocations/preview",
+        dependencies=[Depends(verify_local_origin)],
+    )
+    def preview_revocations(
+        body: RevokeRequest,
+        request: Request,
+    ) -> dict[str, Any]:
+        """Preview every node losing tool or secret access and required-edge warnings."""
+        if not body.edges:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="edges must be a non-empty list of [source, target] pairs",
+            )
+        app_state = request.app.state
+        with app_state.lock:
+            try:
+                return app_state.graph_engine.cut_impact(body.edges)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=str(exc),
+                ) from exc
+
+    @application.post(
         "/revocations/apply",
         dependencies=[Depends(verify_local_origin), Depends(require_admin)],
     )
@@ -612,6 +653,7 @@ def create_app(
             app_state.tools.clear()
             app_state.audit_log.clear()
             app_state.guard.set_guard(True)
+            app_state.studio.clear_last_activated()
             return restored_graph
 
     @application.get("/graph/source")
@@ -655,6 +697,7 @@ def create_app(
             app_state.tools.clear()
             app_state.guard.set_guard(True)
             app_state.graph_source = {"mode": "uploaded", "label": clean_label}
+            app_state.studio.clear_last_activated()
             return engine.serialize()
 
     @application.post("/graph/validate", dependencies=[Depends(verify_local_origin)])
@@ -699,6 +742,7 @@ def create_app(
                 "mode": "default",
                 "label": app_state.default_graph_label,
             }
+            app_state.studio.clear_last_activated()
             return app_state.graph_engine.serialize()
 
     @application.get("/graph/reach/{node_id}")

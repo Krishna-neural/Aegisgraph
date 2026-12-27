@@ -50,6 +50,7 @@ import type {
   StudioValidationResult,
 } from "../types/studio";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { CutImpactList } from "./CutImpactList";
 import { StatusBadge } from "./StatusBadge";
 
 const NODE_TYPES_ORDER: NodeType[] = ["user", "device", "agent", "token", "tool", "secret"];
@@ -368,11 +369,15 @@ function StudioInner({
     });
   };
 
-  const handleUpdateEdge = (source: string, target: string, revocable: boolean) => {
+  const handleUpdateEdge = (
+    source: string,
+    target: string,
+    patch: { revocable?: boolean; required?: boolean },
+  ) => {
     commitDraftGraph({
       nodes: draftGraph.nodes,
       edges: draftGraph.edges.map((e) =>
-        e.source === source && e.target === target ? { ...e, revocable } : e,
+        e.source === source && e.target === target ? { ...e, ...patch } : e,
       ),
     });
   };
@@ -670,14 +675,21 @@ function StudioInner({
       .filter((e) => visIds.has(e.source) && visIds.has(e.target))
       .map((e) => {
         const isSel = selectedEdgePair?.[0] === e.source && selectedEdgePair?.[1] === e.target;
+        const edgeColor = isSel
+          ? "#E2B96F"
+          : !e.revocable
+            ? "#EF4444"
+            : e.required
+              ? "#F59E0B"
+              : "#71717A";
         return {
           id: `${e.source}->${e.target}`,
           source: e.source,
           target: e.target,
-          markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12, color: isSel ? "#E2B96F" : e.revocable ? "#71717A" : "#EF4444" },
+          markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12, color: edgeColor },
           style: {
-            stroke: isSel ? "#E2B96F" : e.revocable ? "#71717A" : "#EF4444",
-            strokeWidth: isSel ? 2.4 : 1.4,
+            stroke: edgeColor,
+            strokeWidth: isSel ? 2.4 : e.required ? 2 : 1.4,
             strokeDasharray: e.revocable ? "5 3" : undefined,
           },
         };
@@ -1159,6 +1171,7 @@ function StudioInner({
                   <div className="text-[#D4D4D8]">
                     Remaining critical reachable: {preview.after.critical_reachable.length}
                   </div>
+                  {preview.impact && <CutImpactList impact={preview.impact} />}
                   {preview.after.remaining_unfixable_paths.length > 0 && (
                     <div className="rounded border border-[#F59E0B]/40 bg-[#2B1F0B] p-2 text-[#FCD34D]">
                       {preview.after.remaining_unfixable_paths.length} non-revocable path(s) remain unfixable automatically.
@@ -1413,10 +1426,30 @@ function StudioInner({
                   type="checkbox"
                   checked={selectedEdge.revocable}
                   onChange={(e) =>
-                    handleUpdateEdge(selectedEdge.source, selectedEdge.target, e.target.checked)
+                    handleUpdateEdge(selectedEdge.source, selectedEdge.target, {
+                      revocable: e.target.checked,
+                    })
                   }
                 />
                 <span>Revocable permission edge</span>
+              </label>
+              <label className="flex items-start gap-2 text-[12px] text-[#E4E4E7]">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={Boolean(selectedEdge.required)}
+                  onChange={(e) =>
+                    handleUpdateEdge(selectedEdge.source, selectedEdge.target, {
+                      required: e.target.checked,
+                    })
+                  }
+                />
+                <span>
+                  <span>Required edge</span>
+                  <span className="block text-[10px] leading-4 text-[#9E9EA9]">
+                    Recommended cuts never remove this edge. Manual revocation shows an explicit warning.
+                  </span>
+                </span>
               </label>
               {!selectedEdge.revocable && (
                 <div className="flex items-center gap-1.5 text-[11px] text-[#FCD34D]">

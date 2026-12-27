@@ -11,12 +11,14 @@ import {
 import { api } from "../lib/api";
 import type {
   ConnectionState,
+  CutImpactResponse,
   GraphResponse,
   OverviewResponse,
   RemediationResponse,
   SimulateResponse,
 } from "../types/api";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { CutImpactList } from "./CutImpactList";
 import { StatusBadge } from "./StatusBadge";
 
 interface RevocationAnalysisViewProps {
@@ -45,7 +47,39 @@ export function RevocationAnalysisView({
   const connected = connectionState === "connected";
   const [selectedStart, setSelectedStart] = useState<string>("org");
   const [pendingEdges, setPendingEdges] = useState<[string, string][] | null>(null);
+  const [cutImpact, setCutImpact] = useState<CutImpactResponse | null>(null);
+  const [impactLoading, setImpactLoading] = useState(false);
+  const [impactError, setImpactError] = useState<string | null>(null);
   const [remediation, setRemediation] = useState<RemediationResponse | null>(null);
+
+  useEffect(() => {
+    if (!pendingEdges || pendingEdges.length === 0) {
+      setCutImpact(null);
+      setImpactError(null);
+      setImpactLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setImpactLoading(true);
+    setImpactError(null);
+    setCutImpact(null);
+    api
+      .previewRevocations(pendingEdges)
+      .then((res) => {
+        if (!cancelled) setCutImpact(res);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setImpactError(err instanceof Error ? err.message : "Failed to load cut impact.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setImpactLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingEdges]);
 
   useEffect(() => {
     if (!connected) {
@@ -383,6 +417,9 @@ export function RevocationAnalysisView({
                                 Locked
                               </StatusBadge>
                             )}
+                            {edge.required && (
+                              <StatusBadge tone="amber">Required</StatusBadge>
+                            )}
                             {isCut && <StatusBadge tone="rose">Recommended cut</StatusBadge>}
                           </div>
                         </td>
@@ -424,11 +461,19 @@ export function RevocationAnalysisView({
 
       <ConfirmDialog
         open={pendingEdges !== null && pendingEdges.length > 0}
-        title={`Revoke ${(pendingEdges?.length ?? 0) > 1 ? "these permissions" : "this permission"}?`}
-        description="Calls POST /revocations/apply atomically, then refreshes the live graph and exposure analysis."
-        confirmLabel="Confirm revoke"
-        confirmTone="rose"
-        busy={busy}
+        title={
+          (cutImpact?.required_edges.length ?? 0) > 0
+            ? "Revoke required permission?"
+            : `Revoke ${(pendingEdges?.length ?? 0) > 1 ? "these permissions" : "this permission"}?`
+        }
+        description="Review every node that loses access to a tool or secret before applying this change."
+        confirmLabel={
+          (cutImpact?.required_edges.length ?? 0) > 0
+            ? "Revoke required edge"
+            : "Confirm revoke"
+        }
+        confirmTone={(cutImpact?.required_edges.length ?? 0) > 0 ? "amber" : "rose"}
+        busy={busy || impactLoading || Boolean(impactError)}
         onCancel={() => setPendingEdges(null)}
         onConfirm={async () => {
           const edges = pendingEdges;
@@ -436,15 +481,22 @@ export function RevocationAnalysisView({
           if (edges) await onApplyRevocation(edges);
         }}
       >
-        <div className="space-y-1.5">
-          {(pendingEdges ?? []).map(([u, v]) => (
-            <div
-              key={`${u}->${v}`}
-              className="rounded-lg border border-[#EF4444]/60 bg-[#2C1116] px-3 py-2 font-mono text-[12px] text-[#FCA5A5]"
-            >
-              {u} → {v}
-            </div>
-          ))}
+        <div className="space-y-3">
+          <div className="space-y-1.5">
+            {(pendingEdges ?? []).map(([u, v]) => (
+              <div
+                key={`${u}->${v}`}
+                className="rounded-lg border border-[#EF4444]/60 bg-[#2C1116] px-3 py-2 font-mono text-[12px] text-[#FCA5A5]"
+              >
+                {u} → {v}
+              </div>
+            ))}
+          </div>
+          <CutImpactList
+            impact={cutImpact}
+            loading={impactLoading}
+            error={impactError}
+          />
         </div>
       </ConfirmDialog>
     </div>
