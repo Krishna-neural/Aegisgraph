@@ -599,8 +599,8 @@ def test_all_five_mock_tools_in_memory_and_no_network(
         {
           "nodes": [
             {"id": "agent_support", "type": "agent"},
-            {"id": "tool_repo", "type": "tool"},
-            {"id": "tool_env", "type": "tool"},
+            {"id": "tool_repo", "type": "tool", "untrusted_input": false, "external": false},
+            {"id": "tool_env", "type": "tool", "untrusted_input": false, "external": false},
             {"id": "res_missing_from_mock", "type": "secret", "sensitivity": "critical"}
           ],
           "edges": [

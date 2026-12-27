@@ -174,6 +174,8 @@ export interface OverviewResponse {
   sources: string[];
   critical: string[];
   critical_count: number;
+  high: string[];
+  high_count: number;
   paths: string[][];
   revocations: [string, string][];
   revoked_edges: [string, string][];

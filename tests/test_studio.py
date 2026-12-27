@@ -32,8 +32,8 @@ def _minimal_graph() -> dict[str, Any]:
             {"id": "dev_a", "label": "Laptop", "type": "device"},
             {"id": "agent_a", "label": "Support Agent", "type": "agent"},
             {"id": "tok_a", "label": "Token A", "type": "token"},
-            {"id": "tool_ticket", "label": "Ticket Tool", "type": "tool", "untrusted_input": True},
-            {"id": "tool_db", "label": "DB Tool", "type": "tool"},
+            {"id": "tool_ticket", "label": "Ticket Tool", "type": "tool", "untrusted_input": True, "external": False},
+            {"id": "tool_db", "label": "DB Tool", "type": "tool", "untrusted_input": False, "external": False},
             {"id": "res_cust", "label": "Customer DB", "type": "secret", "sensitivity": "critical"},
         ],
         "edges": [
@@ -99,7 +99,7 @@ def test_organisation_lifecycle_immutable_versions_and_metadata_hash_invariance(
 
         # Save v2 with a changed permission edge -> v1 remains strictly immutable!
         g2 = copy.deepcopy(_minimal_graph())
-        g2["nodes"].append({"id": "tool_extra", "type": "tool", "external": True, "allow": []})
+        g2["nodes"].append({"id": "tool_extra", "type": "tool", "untrusted_input": False, "external": True, "allow": []})
         g2["edges"].append({"source": "agent_a", "target": "tool_extra", "revocable": True})
         v2_resp = c.post(
             f"/studio/organisations/{org_id}/versions",

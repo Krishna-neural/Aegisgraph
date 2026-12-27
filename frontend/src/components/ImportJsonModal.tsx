@@ -178,7 +178,12 @@ export function ImportJsonModal({
               </h2>
               <p className="mt-0.5 text-[12px] text-[#9E9EA9]">
                 Strict schema only (<span className="font-mono text-[#D4D4D8]">nodes</span> and{" "}
-                <span className="font-mono text-[#D4D4D8]">edges</span>). Files are checked with{" "}
+                <span className="font-mono text-[#D4D4D8]">edges</span>). Every{" "}
+                <span className="font-mono text-[#D4D4D8]">tool</span> node must declare{" "}
+                <span className="font-mono text-[#D4D4D8]">untrusted_input</span> and{" "}
+                <span className="font-mono text-[#D4D4D8]">external</span> as booleans (
+                <span className="font-mono text-[#D4D4D8]">true</span> /{" "}
+                <span className="font-mono text-[#D4D4D8]">false</span>). Checked with{" "}
                 <span className="font-mono text-[#D4D4D8]">POST /graph/validate</span> before
                 activating via <span className="font-mono text-[#D4D4D8]">POST /graph/import</span>.
                 Never upload real credentials.
@@ -223,7 +228,7 @@ export function ImportJsonModal({
                   {fileName ? `Selected: ${fileName}` : "Drop a graph .json file here"}
                 </div>
                 <div className="text-[#71717A]">
-                  Max 500 nodes / 5,000 edges · valid types: user, device, agent, token, tool, secret
+                  Max 500 nodes / 5,000 edges · tool nodes require boolean untrusted_input and external
                 </div>
               </div>
             </div>
@@ -297,7 +302,7 @@ export function ImportJsonModal({
                 if (!e.target.value.trim()) setFileName(null);
               }}
               spellCheck={false}
-              placeholder='{"nodes": [{"id": "agent_support", "type": "agent"}], "edges": []}'
+              placeholder='{"nodes": [{"id": "agent_support", "type": "agent"}, {"id": "tool_mail", "type": "tool", "untrusted_input": true, "external": false}], "edges": [{"source": "agent_support", "target": "tool_mail"}]}'
               className="h-44 w-full rounded-lg border border-white/[0.08] bg-[#09090B] p-3 font-mono text-[12px] leading-5 text-[#F4F4F5] placeholder-[#52525E] focus:border-[#E2B96F]/70 focus:outline-none"
             />
           </div>
@@ -329,9 +334,9 @@ export function ImportJsonModal({
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#EF4444]" />
               <div className="space-y-1">
                 <div className="font-semibold text-[#FAFAFA]">Validation failed</div>
-                <div className="font-mono">{validation.error}</div>
+                <div className="break-words whitespace-pre-wrap font-mono">{validation.error}</div>
                 <div className="text-[11px] text-[#FCA5A5]/80">
-                  The active graph and audit log were not changed.
+                  Every tool node must set both untrusted_input and external to true or false. The active graph and audit log were not changed.
                 </div>
               </div>
             </div>

@@ -492,6 +492,8 @@ Computes organization-wide blast-radius exposure across **all** starting nodes o
     "res_prod_db"
   ],
   "critical_count": 2,
+  "high": [],
+  "high_count": 0,
   "paths": [
     [
       "agent_deploy",
@@ -521,6 +523,7 @@ Computes organization-wide blast-radius exposure across **all** starting nodes o
 }
 ```
 - After revoking both recommended edges, `critical` is `[]`, `critical_count` is `0`, `paths` is `[]`, `revocations` is `[]`, and `revoked_edges` contains `[["tok_deploy", "tool_deploy"], ["tok_dev", "tool_env"]]`.
+- `high` (`list[str]`) and `high_count` (`integer`) report reachable `secret` nodes with `sensitivity == "high"` separately; they are not included in `critical`, `paths`, or `revocations`.
 - After `POST /reset`, `critical_count` returns to `2` and `revoked_edges` returns to `[]`.
 
 ---
@@ -1048,7 +1051,7 @@ Additional metadata fields (such as `name`, `category`, `description`, `initial_
 ## Uploaded maps and drills (local-only, `Origin`-checked)
 
 - `GET /graph/source`: returns `{"mode": "default" | "uploaded", "label": "<filename>"}` (read-only).
-- `POST /graph/validate`: validates a strict-schema graph JSON body (`{"nodes": [...], "edges": [...]}`) using `GraphEngine.from_raw` without activating it (`Origin`-checked, `403` on foreign origin; `413` if request body exceeds `5 MB`; `400` if `nodes > 500` or `edges > 5000`).
+- `POST /graph/validate`: validates a strict-schema graph JSON body (`{"nodes": [...], "edges": [...]}`) using `GraphEngine.from_raw` without activating it (`Origin`-checked, `403` on foreign origin; `413` if request body exceeds `5 MB`; `400` if `nodes > 500` or `edges > 5000`). Every `tool` node must explicitly declare `untrusted_input` and `external` as booleans; missing or non-boolean fields fail validation naming each offending node and field. The same requirement applies to `POST /graph/import`, `POST /studio/validate`, Studio version saves, and Studio activation.
   - Valid response (`200`): `{"valid": true, "nodes": 18, "edges": 18, "critical_secrets": ["res_cloud_key", "res_prod_db"]}`.
   - Invalid response (`200`): `{"valid": false, "error": "Duplicate node id: 'a'"}`.
 - `POST /graph/import`: body is the graph JSON (accepts optional `source_label` string). It replaces the map used by **both** the simulator and the guard (`413` if request body exceeds `5 MB`; max `500` nodes / `5000` edges), clears sessions, the webhook inbox and replies, **keeps the audit log**, and turns the guard on. `400` on invalid JSON or an invalid map (the old graph, sessions, and audit log are kept). Held in memory only. `POST /reset` still clears everything, including the audit log.

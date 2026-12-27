@@ -170,7 +170,10 @@ def classify_validation_error(error_msg: str) -> dict[str, Any]:
     elif "untrusted_input" in lower or "external" in lower:
         category = "invalid_node_property"
         target = m_node.group(1) if m_node else None
-        suggestion = "Set boolean flags 'untrusted_input' and 'external' strictly to true or false."
+        suggestion = (
+            "Every tool node must explicitly declare both 'untrusted_input' and "
+            "'external' as booleans (true or false)."
+        )
     elif "must contain both" in lower or "must be an object" in lower or "must be a list" in lower:
         category = "structure_error"
         suggestion = "Provide a top-level JSON object containing 'nodes': [...] and 'edges': [...]."

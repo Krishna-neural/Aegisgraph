@@ -16,9 +16,9 @@ DEMO_HEADERS = {"X-Agent-Key": DEFAULT_DEMO_AGENT_KEY}
 CUSTOM_EXT_GRAPH: dict[str, Any] = {
     "nodes": [
         {"id": "agent_support", "type": "agent", "label": "Support Agent"},
-        {"id": "tool_reply_ticket", "type": "tool", "external": True, "allow": ["ticket_author"]},
-        {"id": "tool_internal_note", "type": "tool", "external": False},
-        {"id": "tool_untrusted", "type": "tool", "untrusted_input": True},
+        {"id": "tool_reply_ticket", "type": "tool", "untrusted_input": False, "external": True, "allow": ["ticket_author"]},
+        {"id": "tool_internal_note", "type": "tool", "untrusted_input": False, "external": False},
+        {"id": "tool_untrusted", "type": "tool", "untrusted_input": True, "external": False},
     ],
     "edges": [
         {"source": "agent_support", "target": "tool_reply_ticket"},
@@ -493,9 +493,9 @@ def test_def02_metrics_statuses_coverage_and_brightwave_isolation(
     custom_graph = {
         "nodes": [
             {"id": "agent_support", "type": "agent"},
-            {"id": "tool_ticket", "type": "tool", "untrusted_input": True},
-            {"id": "tool_env", "type": "tool"},
-            {"id": "tool_repo", "type": "tool"},
+            {"id": "tool_ticket", "type": "tool", "untrusted_input": True, "external": False},
+            {"id": "tool_env", "type": "tool", "untrusted_input": False, "external": False},
+            {"id": "tool_repo", "type": "tool", "untrusted_input": False, "external": False},
             {"id": "res_prod_db", "type": "secret", "sensitivity": "critical"},
         ],
         "edges": [
@@ -568,8 +568,8 @@ def test_def02_sample_graph_metrics_all_40_pass_and_incompatible_graph_unsupport
         incompatible_raw: dict[str, Any] = {
             "nodes": [
                 {"id": "agent_ops", "type": "agent", "label": "Ops Agent"},
-                {"id": "tool_inbox", "type": "tool", "untrusted_input": True},
-                {"id": "tool_vault", "type": "tool"},
+                {"id": "tool_inbox", "type": "tool", "untrusted_input": True, "external": False},
+                {"id": "tool_vault", "type": "tool", "untrusted_input": False, "external": False},
                 {"id": "sec_root", "type": "secret", "sensitivity": "critical"},
             ],
             "edges": [
@@ -610,7 +610,7 @@ def test_def04_canonical_graph_hash_invariance_and_sensitivity() -> None:
         {
             "nodes": [
                 {"id": "a1", "type": "agent", "label": "A1"},
-                {"id": "t1", "type": "tool", "external": True, "allow": ["b", "a"]},
+                {"id": "t1", "type": "tool", "untrusted_input": False, "external": True, "allow": ["b", "a"]},
                 {"id": "s1", "type": "secret", "sensitivity": "critical"},
             ],
             "edges": [
@@ -628,7 +628,7 @@ def test_def04_canonical_graph_hash_invariance_and_sensitivity() -> None:
             ],
             "nodes": [
                 {"sensitivity": "critical", "type": "secret", "id": "s1"},
-                {"allow": ["a", "b"], "external": True, "type": "tool", "id": "t1"},
+                {"allow": ["a", "b"], "external": True, "untrusted_input": False, "type": "tool", "id": "t1"},
                 {"type": "agent", "label": "A1", "id": "a1"},
             ],
         }
@@ -640,7 +640,7 @@ def test_def04_canonical_graph_hash_invariance_and_sensitivity() -> None:
         {
             "nodes": [
                 {"id": "a1", "type": "agent", "label": "A1"},
-                {"id": "t1", "type": "tool", "external": True, "allow": ["a", "b"]},
+                {"id": "t1", "type": "tool", "untrusted_input": False, "external": True, "allow": ["a", "b"]},
                 {"id": "s1", "type": "secret", "sensitivity": "critical"},
             ],
             "edges": [
@@ -656,7 +656,7 @@ def test_def04_canonical_graph_hash_invariance_and_sensitivity() -> None:
         {
             "nodes": [
                 {"id": "a1", "type": "agent", "label": "A1"},
-                {"id": "t1", "type": "tool", "external": True, "allow": ["a", "b"]},
+                {"id": "t1", "type": "tool", "untrusted_input": False, "external": True, "allow": ["a", "b"]},
                 {"id": "s1", "type": "secret", "sensitivity": "medium"},
             ],
             "edges": [
@@ -794,10 +794,10 @@ def test_phase5_org_wide_drill_sample_and_brightwave_and_truncation(
             {"id": "agent_r4_only", "type": "agent"},
             {"id": "agent_no_untrusted", "type": "agent"},
             {"id": "agent_isolated", "type": "agent"},
-            {"id": "tool_feed", "type": "tool", "untrusted_input": True},
-            {"id": "tool_secret_reader", "type": "tool"},
-            {"id": "tool_outbound", "type": "tool", "external": True, "allow": ["internal"]},
-            {"id": "tool_plain", "type": "tool"},
+            {"id": "tool_feed", "type": "tool", "untrusted_input": True, "external": False},
+            {"id": "tool_secret_reader", "type": "tool", "untrusted_input": False, "external": False},
+            {"id": "tool_outbound", "type": "tool", "untrusted_input": False, "external": True, "allow": ["internal"]},
+            {"id": "tool_plain", "type": "tool", "untrusted_input": False, "external": False},
             {"id": "sec_crit_one", "type": "secret", "sensitivity": "critical"},
         ],
         "edges": [
@@ -925,11 +925,11 @@ def test_phase6_remediation_intelligence_brightwave_and_applied_status(
             {"id": "agent_app", "type": "agent"},
             {"id": "tok_legacy_cron", "type": "token"},
             {"id": "tok_shared", "type": "token"},
-            {"id": "tool_legacy_job", "type": "tool"},
-            {"id": "tool_env", "type": "tool"},
-            {"id": "tool_t1", "type": "tool"},
-            {"id": "tool_t2", "type": "tool"},
-            {"id": "tool_ext", "type": "tool", "external": True, "allow": ["a", "b", "c"]},
+            {"id": "tool_legacy_job", "type": "tool", "untrusted_input": False, "external": False},
+            {"id": "tool_env", "type": "tool", "untrusted_input": False, "external": False},
+            {"id": "tool_t1", "type": "tool", "untrusted_input": False, "external": False},
+            {"id": "tool_t2", "type": "tool", "untrusted_input": False, "external": False},
+            {"id": "tool_ext", "type": "tool", "untrusted_input": False, "external": True, "allow": ["a", "b", "c"]},
             {"id": "res_legacy_db_cred", "type": "secret", "sensitivity": "critical"},
             {"id": "res_prod_db", "type": "secret", "sensitivity": "critical"},
             {"id": "res_staging_db", "type": "secret", "sensitivity": "medium"},

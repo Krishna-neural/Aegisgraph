@@ -52,6 +52,7 @@ def build_graph(raw: Any) -> nx.DiGraph:
 
     graph = nx.DiGraph()
     seen_ids: set[str] = set()
+    tool_flag_errors: list[str] = []
 
     for idx, node in enumerate(nodes):
         ctx = f"node[{idx}]"
@@ -91,14 +92,31 @@ def build_graph(raw: Any) -> nx.DiGraph:
                 )
             attrs["sensitivity"] = sensitivity
 
-        for bool_field in ("untrusted_input", "external"):
-            if bool_field in node:
-                val = node[bool_field]
-                if not isinstance(val, bool):
-                    raise ValueError(
+        if node_type == "tool":
+            missing_flags: list[str] = []
+            for bool_field in ("untrusted_input", "external"):
+                if bool_field not in node:
+                    missing_flags.append(bool_field)
+                elif not isinstance(node[bool_field], bool):
+                    tool_flag_errors.append(
                         f"node '{node_id}': '{bool_field}' must be a boolean"
                     )
-                attrs[bool_field] = val
+                else:
+                    attrs[bool_field] = node[bool_field]
+            if missing_flags:
+                fields_text = ", ".join(f"'{field}'" for field in missing_flags)
+                tool_flag_errors.append(
+                    f"node '{node_id}': missing required boolean {fields_text}"
+                )
+        else:
+            for bool_field in ("untrusted_input", "external"):
+                if bool_field in node:
+                    val = node[bool_field]
+                    if not isinstance(val, bool):
+                        raise ValueError(
+                            f"node '{node_id}': '{bool_field}' must be a boolean"
+                        )
+                    attrs[bool_field] = val
 
         if "allow" in node:
             allow = node["allow"]
@@ -111,6 +129,9 @@ def build_graph(raw: Any) -> nx.DiGraph:
             attrs["allow"] = list(allow)
 
         graph.add_node(node_id, **attrs)
+
+    if tool_flag_errors:
+        raise ValueError("; ".join(tool_flag_errors))
 
     seen_edges: set[tuple[str, str]] = set()
     for idx, edge in enumerate(edges):
@@ -700,9 +721,17 @@ class GraphEngine:
             if data.get("type") in EXPOSURE_SOURCE_TYPES
         )
         critical_set: set[str] = set()
+        high_set: set[str] = set()
         for src in sources:
             critical_set.update(self.reachable_critical(src))
+            high_set.update(
+                node
+                for node in nx.descendants(self.graph, src)
+                if self.graph.nodes[node].get("type") == "secret"
+                and self.graph.nodes[node].get("sensitivity") == "high"
+            )
         critical = sorted(critical_set)
+        high = sorted(high_set)
 
         paths: list[list[str]] = []
         for target in critical:
@@ -726,6 +755,8 @@ class GraphEngine:
             "sources": sources,
             "critical": critical,
             "critical_count": len(critical),
+            "high": high,
+            "high_count": len(high),
             "paths": paths,
             "revocations": [[u, v] for u, v in revocations],
             "revoked_edges": revoked_edges,

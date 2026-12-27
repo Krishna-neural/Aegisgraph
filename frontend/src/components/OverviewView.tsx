@@ -78,6 +78,7 @@ export function OverviewView({
 }: OverviewViewProps) {
   const connected = connectionState === "connected";
   const criticalCount = overview?.critical_count ?? 0;
+  const highCount = overview?.high_count ?? 0;
   const cutCount = overview?.revocations.length ?? 0;
   const revokedCount = overview?.revoked_edges.length ?? 0;
   const [showAllSecrets, setShowAllSecrets] = useState(false);
@@ -499,8 +500,8 @@ export function OverviewView({
         </article>
       </section>
 
-      {/* Secondary Status Strip (preserves all metadata from previous Overview) */}
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {/* Secondary Status Strip (preserves all metadata from previous Overview + separate high secret count) */}
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         <div className="rounded-lg border border-[#25252B] bg-[#101013] px-4 py-3">
           <div className="text-[11px] text-[#9E9EA9]">Connection</div>
           <div className="mt-1.5">
@@ -542,6 +543,26 @@ export function OverviewView({
                 OFF
               </StatusBadge>
             )}
+          </div>
+        </div>
+
+        <div
+          className="rounded-lg border border-[#25252B] bg-[#101013] px-4 py-3"
+          title={
+            connected && highCount > 0 ? overview?.high.join(", ") : undefined
+          }
+        >
+          <div className="text-[11px] text-[#9E9EA9]">High secrets reachable</div>
+          <div
+            className={`mt-1 font-mono text-[18px] font-semibold tabular-nums ${
+              !connected
+                ? "text-[#9E9EA9]"
+                : highCount > 0
+                  ? "text-[#FCD34D]"
+                  : "text-[#F4F4F5]"
+            }`}
+          >
+            {connected ? pad2(highCount) : "—"}
           </div>
         </div>
 

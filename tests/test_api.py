@@ -896,8 +896,8 @@ def test_import_graph_source_and_restore_sample(tmp_path: Path) -> None:
     custom = {
         "nodes": [
             {"id": "bot_x", "label": "Bot X", "type": "agent"},
-            {"id": "mail_x", "label": "Inbox", "type": "tool", "untrusted_input": True},
-            {"id": "vault_x", "label": "Vault", "type": "tool"},
+            {"id": "mail_x", "label": "Inbox", "type": "tool", "untrusted_input": True, "external": False},
+            {"id": "vault_x", "label": "Vault", "type": "tool", "untrusted_input": False, "external": False},
             {"id": "sec_x", "label": "PROD_API_KEY", "type": "secret", "sensitivity": "critical"},
         ],
         "edges": [

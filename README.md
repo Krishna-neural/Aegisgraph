@@ -76,7 +76,9 @@ Every time you restart the engine, it prints a new link.
 5. **Security Analysis:** apply the suggested cut and see the exposure drop.
 6. **Organisation Studio:** explore or edit Nexora Technologies, then test a saved version in **Simulation Lab** and review the result in **Security Reports**.
 
-You can also upload a map of your own as a JSON file. Start from [the sample](demo_sandbox/sample_org.json) or [Nexora Technologies](demo_sandbox/nexora_org.json).
+You can also upload a map of your own as a JSON file. Start from [the sample](demo_sandbox/sample_org.json) or [Nexora Technologies](demo_sandbox/nexora_org.json). Every tool in a map must say whether it reads outside messages and whether it sends data out. Incomplete maps are rejected and name each missing tool and label.
+
+The overview also shows high-importance secrets separately from critical ones.
 
 ## What it cannot do yet
 
