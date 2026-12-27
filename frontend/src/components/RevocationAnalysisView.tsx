@@ -11,12 +11,14 @@ import {
 import { api } from "../lib/api";
 import type {
   ConnectionState,
+  CutImpactResponse,
   GraphResponse,
   OverviewResponse,
   RemediationResponse,
   SimulateResponse,
 } from "../types/api";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { CutImpactList } from "./CutImpactList";
 import { StatusBadge } from "./StatusBadge";
 
 interface RevocationAnalysisViewProps {
@@ -45,7 +47,39 @@ export function RevocationAnalysisView({
   const connected = connectionState === "connected";
   const [selectedStart, setSelectedStart] = useState<string>("org");
   const [pendingEdges, setPendingEdges] = useState<[string, string][] | null>(null);
+  const [cutImpact, setCutImpact] = useState<CutImpactResponse | null>(null);
+  const [impactLoading, setImpactLoading] = useState(false);
+  const [impactError, setImpactError] = useState<string | null>(null);
   const [remediation, setRemediation] = useState<RemediationResponse | null>(null);
+
+  useEffect(() => {
+    if (!pendingEdges || pendingEdges.length === 0) {
+      setCutImpact(null);
+      setImpactError(null);
+      setImpactLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setImpactLoading(true);
+    setImpactError(null);
+    setCutImpact(null);
+    api
+      .previewRevocations(pendingEdges)
+      .then((res) => {
+        if (!cancelled) setCutImpact(res);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setImpactError(err instanceof Error ? err.message : "Failed to load cut impact.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setImpactLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingEdges]);
 
   useEffect(() => {
     if (!connected) {
@@ -87,18 +121,18 @@ export function RevocationAnalysisView({
     <div className="mx-auto flex w-full max-w-[1376px] flex-col gap-6 p-6 sm:p-8">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-[26px] font-semibold leading-9 tracking-[-0.6px] text-[#F4F4F5] sm:text-[30px] sm:leading-[38px]">
-            Revocation analysis
+          <h1 className="text-[24px] font-semibold leading-8 tracking-[-0.6px] text-[#F4F4F5] sm:text-[30px] sm:leading-[38px]">
+            Exposure &amp; fixes
           </h1>
           <p className="mt-1 text-[13px] text-[#9E9EA9]">
-            Choose a starting node (or organization-wide) to inspect reachable critical
-            secrets, shortest paths, minimum-cut recommendations, and revocable edges.
+            Choose a starting point (or the whole organisation) to see reachable critical
+            secrets, shortest paths, and suggested connections to remove (combined per secret, not guaranteed fewest overall).
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <select
-            aria-label="Choose starting node"
+            aria-label="Choose starting point"
             value={selectedStart}
             disabled={!connected || !graph}
             onChange={(e) => {
@@ -162,7 +196,7 @@ export function RevocationAnalysisView({
             <div className="rounded-xl border border-[#25252B] bg-[#101013] p-6 lg:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-[12px] font-medium tracking-[0.25px] text-[#9E9EA9]">
-                  Recommended minimum cut
+                  Suggested fix
                 </div>
                 {activeData && activeData.revocations.length > 0 && (
                   <button
@@ -187,7 +221,7 @@ export function RevocationAnalysisView({
               {!activeData ? (
                 <p className="mt-3 text-[13px] text-[#9E9EA9]">Loading cut…</p>
               ) : activeData.revocations.length === 0 ? (
-                <p className="mt-3 text-[13px] text-[#86EFAC]">No revocable cut required.</p>
+                <p className="mt-3 text-[13px] text-[#86EFAC]">No connections need to be removed.</p>
               ) : (
                 <div className="mt-3 flex flex-wrap gap-2">
                   {activeData.revocations.map(([u, v]) => (
@@ -256,23 +290,23 @@ export function RevocationAnalysisView({
                     {remediation.graph_label} ({remediation.graph_hash.slice(0, 8)}) ·{" "}
                     {remediation.agents_examined} agents ·{" "}
                     {remediation.critical_resources_examined} critical secrets ·{" "}
-                    {remediation.revocable_paths_count} revocable ·{" "}
-                    {remediation.unfixable_paths_count} non-revocable
+                    {remediation.revocable_paths_count} can remove ·{" "}
+                    {remediation.unfixable_paths_count} locked
                   </p>
                 </div>
                 <StatusBadge
                   tone={remediation.unfixable_paths_count > 0 ? "amber" : "emerald"}
                 >
                   {remediation.unfixable_paths_count > 0
-                    ? `${remediation.unfixable_paths_count} unfixable path${remediation.unfixable_paths_count === 1 ? "" : "s"}`
-                    : "All paths revocable"}
+                    ? `${remediation.unfixable_paths_count} locked path${remediation.unfixable_paths_count === 1 ? "" : "s"}`
+                    : "All paths can be removed"}
                 </StatusBadge>
               </div>
 
               {remediation.unfixable_paths.length > 0 && (
                 <div className="mt-4 space-y-3">
                   <div className="text-[11px] font-medium uppercase tracking-wider text-[#FCD34D]">
-                    Non-revocable paths (cannot be cut automatically)
+                    Locked paths (cannot be removed automatically)
                   </div>
                   {remediation.unfixable_paths.map((item, idx) => (
                     <div
@@ -376,12 +410,15 @@ export function RevocationAnalysisView({
                         <td className="px-6 py-3">
                           <div className="flex flex-wrap gap-1.5">
                             {edge.revocable ? (
-                              <StatusBadge tone="gold">Revocable</StatusBadge>
+                              <StatusBadge tone="gold">Can remove</StatusBadge>
                             ) : (
                               <StatusBadge tone="slate">
                                 <Lock className="h-3 w-3" />
                                 Locked
                               </StatusBadge>
+                            )}
+                            {edge.required && (
+                              <StatusBadge tone="amber">Required</StatusBadge>
                             )}
                             {isCut && <StatusBadge tone="rose">Recommended cut</StatusBadge>}
                           </div>
@@ -424,11 +461,19 @@ export function RevocationAnalysisView({
 
       <ConfirmDialog
         open={pendingEdges !== null && pendingEdges.length > 0}
-        title={`Revoke ${(pendingEdges?.length ?? 0) > 1 ? "these permissions" : "this permission"}?`}
-        description="Calls POST /revocations/apply atomically, then refreshes the live graph and exposure analysis."
-        confirmLabel="Confirm revoke"
-        confirmTone="rose"
-        busy={busy}
+        title={
+          (cutImpact?.required_edges.length ?? 0) > 0
+            ? "Revoke required permission?"
+            : `Revoke ${(pendingEdges?.length ?? 0) > 1 ? "these permissions" : "this permission"}?`
+        }
+        description="Review every node that loses access to a tool or secret before applying this change."
+        confirmLabel={
+          (cutImpact?.required_edges.length ?? 0) > 0
+            ? "Revoke required edge"
+            : "Confirm revoke"
+        }
+        confirmTone={(cutImpact?.required_edges.length ?? 0) > 0 ? "amber" : "rose"}
+        busy={busy || impactLoading || Boolean(impactError)}
         onCancel={() => setPendingEdges(null)}
         onConfirm={async () => {
           const edges = pendingEdges;
@@ -436,15 +481,22 @@ export function RevocationAnalysisView({
           if (edges) await onApplyRevocation(edges);
         }}
       >
-        <div className="space-y-1.5">
-          {(pendingEdges ?? []).map(([u, v]) => (
-            <div
-              key={`${u}->${v}`}
-              className="rounded-lg border border-[#EF4444]/60 bg-[#2C1116] px-3 py-2 font-mono text-[12px] text-[#FCA5A5]"
-            >
-              {u} → {v}
-            </div>
-          ))}
+        <div className="space-y-3">
+          <div className="space-y-1.5">
+            {(pendingEdges ?? []).map(([u, v]) => (
+              <div
+                key={`${u}->${v}`}
+                className="rounded-lg border border-[#EF4444]/60 bg-[#2C1116] px-3 py-2 font-mono text-[12px] text-[#FCA5A5]"
+              >
+                {u} → {v}
+              </div>
+            ))}
+          </div>
+          <CutImpactList
+            impact={cutImpact}
+            loading={impactLoading}
+            error={impactError}
+          />
         </div>
       </ConfirmDialog>
     </div>

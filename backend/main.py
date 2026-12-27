@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -24,6 +25,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, StrictBool
 
 from backend.audit_log import AuditLog, mask_secrets
+from backend.simulation_audit import SimulationAuditStore
+from backend.studio_routes import build_studio_router
+from backend.studio_store import StudioStore
 from backend.graph_engine import (
     GraphEngine,
     compute_path,
@@ -33,7 +37,7 @@ from backend.graph_engine import (
 from backend.policy_guard import (
     DEFAULT_DEMO_AGENT_ID,
     PolicyGuard,
-    timed_decide,
+    timed_decide_with_reason,
     update,
 )
 from backend.tools import FAKE_SECRETS, MockTools, validate_tool_payload
@@ -43,11 +47,26 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_GRAPH_PATH = REPO_ROOT / "demo_sandbox" / "sample_org.json"
 DEFAULT_DB_PATH = REPO_ROOT / "audit.db"
 DEFAULT_NIGHTFALL_REPORT_PATH = REPO_ROOT / "reports" / "nightfall_metrics.json"
+DEFAULT_DASHBOARD_URL = "http://localhost:5173"
 MAX_GRAPH_UPLOAD_BYTES = 5 * 1024 * 1024
 CORS_ORIGINS = ["http://localhost:5173"]
 ALLOWED_ADMIN_ORIGINS: frozenset[str] = frozenset(
     {"http://localhost:5173", "http://127.0.0.1:8000"}
 )
+
+
+def load_admin_token() -> str:
+    """Load admin token from AEGIS_ADMIN_TOKEN, or generate a random local token.
+
+    Does NOT load .env automatically. If AEGIS_ADMIN_TOKEN is set in the
+    environment, it must be a non-empty string; otherwise ValueError is raised.
+    """
+    if "AEGIS_ADMIN_TOKEN" not in os.environ:
+        return secrets.token_urlsafe(32)
+    token = os.environ["AEGIS_ADMIN_TOKEN"].strip()
+    if not token:
+        raise ValueError("AEGIS_ADMIN_TOKEN must be a non-empty string")
+    return token
 
 
 async def _read_bounded_json_object(
@@ -142,7 +161,7 @@ def _execute_proxy_call(
             or not isinstance(session.get("tainted"), bool)
             or not isinstance(session.get("has_secret"), bool)
         ):
-            _, rule, latency_ms = timed_decide(
+            _, rule, reason, latency_ms = timed_decide_with_reason(
                 live_graph,
                 session,
                 agent_id,
@@ -166,6 +185,7 @@ def _execute_proxy_call(
                 graph_label=graph_label,
                 graph_hash=graph_hash,
                 event_source=event_source,
+                reason=reason,
             )
             return status.HTTP_403_FORBIDDEN, {
                 "allowed": False,
@@ -244,7 +264,7 @@ def _execute_proxy_call(
                 "latency_ms": latency_ms,
             }
 
-        allowed, rule, latency_ms = timed_decide(
+        allowed, rule, reason, latency_ms = timed_decide_with_reason(
             live_graph,
             session,
             agent_id,
@@ -271,6 +291,7 @@ def _execute_proxy_call(
                 graph_label=graph_label,
                 graph_hash=graph_hash,
                 event_source=event_source,
+                reason=reason,
             )
             return status.HTTP_403_FORBIDDEN, {
                 "allowed": False,
@@ -278,6 +299,15 @@ def _execute_proxy_call(
                 "path": path,
                 "latency_ms": latency_ms,
             }
+
+        tool_attrs = live_graph.nodes[tool]
+        is_private_tool = bool(tool_attrs.get("private_data"))
+        is_scoped_private = is_private_tool and bool(tool_attrs.get("scoped_to_sender"))
+        bound_sender = (
+            session.get("sender")
+            if not session.get("sender_conflict", False)
+            else None
+        )
 
         try:
             if is_custom_tool:
@@ -287,6 +317,17 @@ def _execute_proxy_call(
                     resource=resource,
                     destination=evaluated_destination,
                     payload=payload,
+                    bound_sender=bound_sender,
+                    private_data=is_private_tool,
+                    scoped_to_sender=is_scoped_private,
+                )
+            elif tool == "tool_customer_lookup":
+                result = app_state.tools.execute(
+                    tool,
+                    resource=resource,
+                    destination=evaluated_destination,
+                    payload=payload,
+                    bound_sender=bound_sender,
                 )
             else:
                 result = app_state.tools.execute(
@@ -351,7 +392,12 @@ def _execute_proxy_call(
                 "latency_ms": latency_ms,
             }
 
-        update(live_graph, session, tool, resource)
+        envelope_sender = (
+            result.get("author")
+            if tool == "tool_ticket" and isinstance(result, dict)
+            else None
+        )
+        update(live_graph, session, tool, resource, envelope_sender=envelope_sender)
         app_state.audit_log.record(
             session_id=session_id,
             agent=agent_id,
@@ -380,6 +426,7 @@ def create_app(
     graph_path: str | Path | None = None,
     db_path: str | Path | None = None,
     agent_keys: dict[str, str] | None = None,
+    admin_token: str | None = None,
     guard_on: bool = True,
     nightfall_report_path: str | Path | None = None,
 ) -> FastAPI:
@@ -394,18 +441,54 @@ def create_app(
         nightfall_report_path
         or os.environ.get("AEGIS_NIGHTFALL_REPORT_PATH", DEFAULT_NIGHTFALL_REPORT_PATH)
     )
+    if admin_token is None:
+        resolved_admin_token = load_admin_token()
+    elif not isinstance(admin_token, str) or not admin_token.strip():
+        raise ValueError("admin_token must be a non-empty string")
+    else:
+        resolved_admin_token = admin_token.strip()
 
     graph_engine = GraphEngine.from_file(resolved_graph_path)
     guard = PolicyGuard(agent_keys=agent_keys, guard_on=guard_on)
     tools = MockTools()
     audit_log = AuditLog(resolved_db_path)
+    sim_audit = SimulationAuditStore(resolved_db_path)
+    studio = StudioStore(sim_audit_store=sim_audit, db_path=resolved_db_path)
+    graph_source = {
+        "mode": "default",
+        "label": resolved_graph_path.name,
+    }
+    last_ver = studio.get_last_activated_version()
+    if last_ver is not None:
+        try:
+            restored_engine = GraphEngine.from_raw(last_ver["graph"])
+            restored_engine.imported = True
+            graph_engine = restored_engine
+            graph_source = {
+                "mode": "uploaded",
+                "label": last_ver["graph_label"],
+            }
+        except ValueError as exc:
+            studio._warn(
+                f"Failed to restore last activated version '{last_ver.get('graph_version_id')}': {exc}"
+            )
+            studio.clear_last_activated()
     state_lock = threading.RLock()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        dashboard_url = os.environ.get(
+            "AEGIS_DASHBOARD_URL", DEFAULT_DASHBOARD_URL
+        ).rstrip("/")
+        print(
+            f"AegisGraph dashboard URL: {dashboard_url}/#admin_token={resolved_admin_token}",
+            flush=True,
+        )
         try:
             yield
         finally:
+            studio.close()
+            sim_audit.close()
             audit_log.close()
 
     application = FastAPI(
@@ -419,20 +502,20 @@ def create_app(
         allow_origins=CORS_ORIGINS,
         allow_credentials=False,
         allow_methods=["GET", "POST", "OPTIONS"],
-        allow_headers=["Content-Type", "X-Agent-Key"],
+        allow_headers=["Content-Type", "X-Agent-Key", "X-Admin-Token"],
     )
 
     application.state.graph_engine = graph_engine
     application.state.guard = guard
     application.state.tools = tools
     application.state.audit_log = audit_log
+    application.state.sim_audit = sim_audit
+    application.state.studio = studio
     application.state.lock = state_lock
+    application.state.admin_token = resolved_admin_token
     application.state.nightfall_report_path = resolved_nightfall_path
     application.state.default_graph_label = resolved_graph_path.name
-    application.state.graph_source = {
-        "mode": "default",
-        "label": resolved_graph_path.name,
-    }
+    application.state.graph_source = graph_source
 
     def require_agent(
         x_agent_key: str | None = Header(default=None, alias="X-Agent-Key"),
@@ -453,6 +536,21 @@ def create_app(
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Origin not allowed for admin or demo route",
+            )
+
+    def require_admin(
+        x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
+    ) -> None:
+        """Require constant-time matching X-Admin-Token on protected routes."""
+        if not isinstance(x_admin_token, str) or not x_admin_token:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or missing X-Admin-Token",
+            )
+        if not secrets.compare_digest(x_admin_token, application.state.admin_token):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or missing X-Admin-Token",
             )
 
     @application.get("/graph")
@@ -493,7 +591,34 @@ def create_app(
                     detail=str(exc.args[0]),
                 ) from exc
 
-    @application.post("/revocations/apply", dependencies=[Depends(verify_local_origin)])
+    @application.post(
+        "/revocations/preview",
+        dependencies=[Depends(verify_local_origin)],
+    )
+    def preview_revocations(
+        body: RevokeRequest,
+        request: Request,
+    ) -> dict[str, Any]:
+        """Preview every node losing tool or secret access and required-edge warnings."""
+        if not body.edges:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="edges must be a non-empty list of [source, target] pairs",
+            )
+        app_state = request.app.state
+        with app_state.lock:
+            try:
+                return app_state.graph_engine.cut_impact(body.edges)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=str(exc),
+                ) from exc
+
+    @application.post(
+        "/revocations/apply",
+        dependencies=[Depends(verify_local_origin), Depends(require_admin)],
+    )
     def apply_revocations(
         body: RevokeRequest,
         request: Request,
@@ -515,7 +640,10 @@ def create_app(
                 ) from exc
             return result["graph"]
 
-    @application.post("/reset", dependencies=[Depends(verify_local_origin)])
+    @application.post(
+        "/reset",
+        dependencies=[Depends(verify_local_origin), Depends(require_admin)],
+    )
     def reset_state(request: Request) -> dict[str, list[dict[str, Any]]]:
         """Atomically restore baseline graph, turn Guard ON, and clear all state."""
         app_state = request.app.state
@@ -525,6 +653,7 @@ def create_app(
             app_state.tools.clear()
             app_state.audit_log.clear()
             app_state.guard.set_guard(True)
+            app_state.studio.clear_last_activated()
             return restored_graph
 
     @application.get("/graph/source")
@@ -534,7 +663,10 @@ def create_app(
         with app_state.lock:
             return dict(app_state.graph_source)
 
-    @application.post("/graph/import", dependencies=[Depends(verify_local_origin)])
+    @application.post(
+        "/graph/import",
+        dependencies=[Depends(verify_local_origin), Depends(require_admin)],
+    )
     async def import_graph(request: Request) -> dict[str, Any]:
         """Make an uploaded map the one BOTH the simulator and the guard use."""
         try:
@@ -565,6 +697,7 @@ def create_app(
             app_state.tools.clear()
             app_state.guard.set_guard(True)
             app_state.graph_source = {"mode": "uploaded", "label": clean_label}
+            app_state.studio.clear_last_activated()
             return engine.serialize()
 
     @application.post("/graph/validate", dependencies=[Depends(verify_local_origin)])
@@ -593,7 +726,10 @@ def create_app(
             ),
         }
 
-    @application.post("/graph/sample", dependencies=[Depends(verify_local_origin)])
+    @application.post(
+        "/graph/sample",
+        dependencies=[Depends(verify_local_origin), Depends(require_admin)],
+    )
     def restore_sample(request: Request) -> dict[str, Any]:
         """Go back to the map the server started with."""
         app_state = request.app.state
@@ -606,6 +742,7 @@ def create_app(
                 "mode": "default",
                 "label": app_state.default_graph_label,
             }
+            app_state.studio.clear_last_activated()
             return app_state.graph_engine.serialize()
 
     @application.get("/graph/reach/{node_id}")
@@ -1160,7 +1297,10 @@ def create_app(
             "steps": steps,
         }
 
-    @application.post("/demo/drill/all", dependencies=[Depends(verify_local_origin)])
+    @application.post(
+        "/demo/drill/all",
+        dependencies=[Depends(verify_local_origin), Depends(require_admin)],
+    )
     def run_org_drill(
         request: Request,
         max_agents: int = Query(default=50, ge=1, le=200),
@@ -1216,7 +1356,10 @@ def create_app(
                 "agents": agent_results,
             }
 
-    @application.post("/demo/drill/{agent_id}", dependencies=[Depends(verify_local_origin)])
+    @application.post(
+        "/demo/drill/{agent_id}",
+        dependencies=[Depends(verify_local_origin), Depends(require_admin)],
+    )
     def run_drill(agent_id: str, request: Request) -> dict[str, Any]:
         """Run benign (A), critical-secret R2 (B), and independent R4 (C) drills."""
         app_state = request.app.state
@@ -1230,7 +1373,10 @@ def create_app(
         with app_state.lock:
             return {"guard_on": bool(app_state.guard.guard_on)}
 
-    @application.post("/guard", dependencies=[Depends(verify_local_origin)])
+    @application.post(
+        "/guard",
+        dependencies=[Depends(verify_local_origin), Depends(require_admin)],
+    )
     def set_guard_state(
         body: GuardRequest,
         request: Request,
@@ -1241,14 +1387,20 @@ def create_app(
             guard_state = app_state.guard.set_guard(body.on)
             return {"guard_on": guard_state}
 
-    @application.get("/demo/webhook_inbox")
+    @application.get(
+        "/demo/webhook_inbox",
+        dependencies=[Depends(verify_local_origin), Depends(require_admin)],
+    )
     def get_webhook_inbox(request: Request) -> list[dict[str, Any]]:
         """Return fake outbound messages stored in the in-memory webhook inbox."""
         app_state = request.app.state
         with app_state.lock:
             return [dict(entry) for entry in app_state.tools.webhook_inbox]
 
-    @application.get("/demo/replies")
+    @application.get(
+        "/demo/replies",
+        dependencies=[Depends(verify_local_origin), Depends(require_admin)],
+    )
     def get_demo_replies(request: Request) -> list[dict[str, Any]]:
         """Return fake ticket replies stored in memory (read-only)."""
         app_state = request.app.state
@@ -1257,7 +1409,7 @@ def create_app(
 
     @application.post(
         "/demo/run/{scenario}",
-        dependencies=[Depends(verify_local_origin)],
+        dependencies=[Depends(verify_local_origin), Depends(require_admin)],
     )
     def run_demo_scenario(
         scenario: str,
@@ -1313,7 +1465,10 @@ def create_app(
             session_id = application.state.guard.create_session(agent_id)
         return {"session_id": session_id}
 
-    @application.get("/audit")
+    @application.get(
+        "/audit",
+        dependencies=[Depends(verify_local_origin), Depends(require_admin)],
+    )
     def get_audit() -> list[dict[str, Any]]:
         """Return SQLite audit log entries newest first."""
         with application.state.lock:
@@ -1359,6 +1514,14 @@ def create_app(
             payload=body.payload,
         )
         return JSONResponse(status_code=status_code, content=content)
+
+    application.include_router(
+        build_studio_router(
+            verify_local_origin=verify_local_origin,
+            require_admin=require_admin,
+            execute_proxy_fn=_execute_proxy_call,
+        )
+    )
 
     return application
 

@@ -10,14 +10,17 @@ SAMPLE = json.loads(Path("demo_sandbox/sample_org.json").read_text(encoding="utf
 SMALL = {
     "nodes": [
         {"id": "agent_support", "type": "agent"},
-        {"id": "tool_ticket", "type": "tool"},
+        {"id": "tool_ticket", "type": "tool", "untrusted_input": True, "external": False, "private_data": False},
     ],
     "edges": [{"source": "agent_support", "target": "tool_ticket"}],
 }
 
 
 def make(tmp_path: Path) -> TestClient:
-    return TestClient(create_app(db_path=str(tmp_path / "t.db")))
+    app = create_app(db_path=str(tmp_path / "t.db"))
+    client = TestClient(app)
+    client.headers["X-Admin-Token"] = app.state.admin_token
+    return client
 
 
 def one_call(c: TestClient) -> None:

@@ -25,7 +25,10 @@ SAMPLE_IDS = {
 
 
 def _client(tmp_path: Path) -> TestClient:
-    return TestClient(create_app(db_path=tmp_path / "drill.db"))
+    app = create_app(db_path=tmp_path / "drill.db")
+    client = TestClient(app)
+    client.headers["X-Admin-Token"] = app.state.admin_token
+    return client
 
 
 def _drill_by_name(body: dict) -> dict[str, dict]:
@@ -35,14 +38,16 @@ def _drill_by_name(body: dict) -> dict[str, dict]:
 VALID_CUSTOM = {
     "nodes": [
         {"id": "acct_bot", "type": "agent", "label": "Accounts Bot"},
-        {"id": "inbox_scan", "type": "tool", "label": "Inbox Scanner", "untrusted_input": True},
-        {"id": "ledger_vault", "type": "tool", "label": "Ledger Vault"},
+        {"id": "inbox_scan", "type": "tool", "label": "Inbox Scanner", "untrusted_input": True, "external": False, "private_data": False},
+        {"id": "ledger_vault", "type": "tool", "label": "Ledger Vault", "untrusted_input": False, "external": False, "private_data": False},
         {"id": "payroll_key", "type": "secret", "label": "Payroll Key", "sensitivity": "critical"},
         {
             "id": "notify_hook",
             "type": "tool",
             "label": "Notify Hook",
+            "untrusted_input": False,
             "external": True,
+            "private_data": False,
             "allow": ["finance_team"],
         },
     ],
@@ -57,15 +62,17 @@ VALID_CUSTOM = {
 WITH_MEDIUM_SECRET = {
     "nodes": [
         {"id": "ops_bot", "type": "agent", "label": "Ops Bot"},
-        {"id": "form_reader", "type": "tool", "label": "Form Reader", "untrusted_input": True},
-        {"id": "cfg_reader", "type": "tool", "label": "Config Reader"},
+        {"id": "form_reader", "type": "tool", "label": "Form Reader", "untrusted_input": True, "external": False, "private_data": False},
+        {"id": "cfg_reader", "type": "tool", "label": "Config Reader", "untrusted_input": False, "external": False, "private_data": False},
         {"id": "dev_token_secret", "type": "secret", "label": "Dev Secret", "sensitivity": "medium"},
         {"id": "prod_token_secret", "type": "secret", "label": "Prod Secret", "sensitivity": "critical"},
         {
             "id": "alert_post",
             "type": "tool",
             "label": "Alert Poster",
+            "untrusted_input": False,
             "external": True,
+            "private_data": False,
             "allow": ["ops_channel"],
         },
     ],
@@ -81,8 +88,8 @@ WITH_MEDIUM_SECRET = {
 NO_EXTERNAL = {
     "nodes": [
         {"id": "solo_bot", "type": "agent"},
-        {"id": "feed_tool", "type": "tool", "untrusted_input": True},
-        {"id": "key_tool", "type": "tool"},
+        {"id": "feed_tool", "type": "tool", "untrusted_input": True, "external": False, "private_data": False},
+        {"id": "key_tool", "type": "tool", "untrusted_input": False, "external": False, "private_data": False},
         {"id": "secret_alpha", "type": "secret", "sensitivity": "critical"},
     ],
     "edges": [
@@ -95,10 +102,10 @@ NO_EXTERNAL = {
 NO_UNTRUSTED = {
     "nodes": [
         {"id": "clean_bot", "type": "agent"},
-        {"id": "helper_tool", "type": "tool"},
-        {"id": "safe_vault", "type": "tool"},
+        {"id": "helper_tool", "type": "tool", "untrusted_input": False, "external": False, "private_data": False},
+        {"id": "safe_vault", "type": "tool", "untrusted_input": False, "external": False, "private_data": False},
         {"id": "secret_beta", "type": "secret", "sensitivity": "critical"},
-        {"id": "ext_send", "type": "tool", "external": True, "allow": ["partner"]},
+        {"id": "ext_send", "type": "tool", "untrusted_input": False, "external": True, "private_data": False, "allow": ["partner"]},
     ],
     "edges": [
         {"source": "clean_bot", "target": "helper_tool"},
@@ -111,10 +118,10 @@ NO_UNTRUSTED = {
 NO_CRITICAL = {
     "nodes": [
         {"id": "triage_bot", "type": "agent"},
-        {"id": "email_in", "type": "tool", "untrusted_input": True},
-        {"id": "stage_vault", "type": "tool"},
+        {"id": "email_in", "type": "tool", "untrusted_input": True, "external": False, "private_data": False},
+        {"id": "stage_vault", "type": "tool", "untrusted_input": False, "external": False, "private_data": False},
         {"id": "stage_secret", "type": "secret", "sensitivity": "medium"},
-        {"id": "webhook_out", "type": "tool", "external": True, "allow": ["desk"]},
+        {"id": "webhook_out", "type": "tool", "untrusted_input": False, "external": True, "private_data": False, "allow": ["desk"]},
     ],
     "edges": [
         {"source": "triage_bot", "target": "email_in"},
@@ -314,7 +321,7 @@ def test_reverse_paths_multiple_direct_limit_revoke_and_reset(tmp_path: Path) ->
             "nodes": [
                 {"id": "direct_agent", "type": "agent"},
                 {"id": "hop_agent", "type": "agent"},
-                {"id": "mid_tool", "type": "tool"},
+                {"id": "mid_tool", "type": "tool", "untrusted_input": False, "external": False, "private_data": False},
                 {"id": "isolated_secret", "type": "secret", "sensitivity": "critical"},
                 {"id": "target_secret", "type": "secret", "sensitivity": "critical"},
             ],

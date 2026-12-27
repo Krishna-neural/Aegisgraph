@@ -148,7 +148,7 @@ def test_reachable_critical_and_excludes_non_critical() -> None:
                 {"id": "s_crit", "type": "secret", "sensitivity": "critical"},
                 {"id": "s_low", "type": "secret", "sensitivity": "low"},
                 {"id": "s_none", "type": "secret"},
-                {"id": "tool_crit", "type": "tool", "sensitivity": "critical"},
+                {"id": "tool_crit", "type": "tool", "sensitivity": "critical", "untrusted_input": False, "external": False, "private_data": False},
             ],
             "edges": [
                 {"source": "agent", "target": "s_crit"},
@@ -172,7 +172,7 @@ def test_arbitrary_depth_reachability() -> None:
                 {"id": "agent_1", "type": "agent"},
                 {"id": "tok_1", "type": "token"},
                 {"id": "tok_2", "type": "token"},
-                {"id": "tool_1", "type": "tool"},
+                {"id": "tool_1", "type": "tool", "untrusted_input": False, "external": False, "private_data": False},
                 {"id": "secret_deep", "type": "secret", "sensitivity": "critical"},
             ],
             "edges": [
@@ -257,7 +257,7 @@ def test_min_revocations_unbounded_path_returns_message() -> None:
             "nodes": [
                 {"id": "agent", "type": "agent"},
                 {"id": "tok", "type": "token"},
-                {"id": "tool", "type": "tool"},
+                {"id": "tool", "type": "tool", "untrusted_input": False, "external": False, "private_data": False},
                 {"id": "res_db", "type": "secret", "sensitivity": "critical"},
             ],
             "edges": [
@@ -279,7 +279,7 @@ def test_min_revocations_two_secrets_behind_one_revocable_edge() -> None:
             "nodes": [
                 {"id": "agent", "type": "agent"},
                 {"id": "tok", "type": "token"},
-                {"id": "tool", "type": "tool"},
+                {"id": "tool", "type": "tool", "untrusted_input": False, "external": False, "private_data": False},
                 {"id": "secret_a", "type": "secret", "sensitivity": "critical"},
                 {"id": "secret_b", "type": "secret", "sensitivity": "critical"},
             ],
@@ -303,7 +303,7 @@ def test_min_revocations_mixed_unbounded_and_cuttable_targets() -> None:
                 {"id": "agent", "type": "agent"},
                 {"id": "tok_fixed", "type": "token"},
                 {"id": "tok_rev", "type": "token"},
-                {"id": "_SINK", "type": "tool"},
+                {"id": "_SINK", "type": "tool", "untrusted_input": False, "external": False, "private_data": False},
                 {"id": "secret_fixed", "type": "secret", "sensitivity": "critical"},
                 {"id": "secret_cut", "type": "secret", "sensitivity": "critical"},
             ],
@@ -441,6 +441,7 @@ def test_apply_revocations_blocks_proxy_with_r1_then_reset_restores(
 ) -> None:
     app = create_app(db_path=tmp_path / "shared_audit.db", guard_on=True)
     with TestClient(app) as client:
+        client.headers["X-Admin-Token"] = app.state.admin_token
         session_id = client.post("/sessions", headers=DEMO_HEADERS).json()["session_id"]
 
         # Shared graph engine: apply revocation directly via Python API.

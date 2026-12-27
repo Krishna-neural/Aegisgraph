@@ -1,0 +1,158 @@
+{
+  "nodes": [
+    { "id": "user_founder", "label": "Founder", "type": "user" },
+    { "id": "user_dev", "label": "Developer", "type": "user" },
+    { "id": "user_intern", "label": "Intern", "type": "user" },
+
+    { "id": "dev_founder_laptop", "label": "Founder Laptop", "type": "device" },
+    { "id": "dev_dev_laptop", "label": "Developer Laptop", "type": "device" },
+    { "id": "dev_intern_laptop", "label": "Intern Laptop", "type": "device" },
+
+    { "id": "agent_helpdesk", "label": "Helpdesk Bot", "type": "agent" },
+    { "id": "agent_invoice", "label": "Invoice Bot", "type": "agent" },
+
+    { "id": "tok_founder_admin", "label": "Founder Admin Token", "type": "token" },
+    { "id": "tok_dev_ops", "label": "Developer Ops Token", "type": "token" },
+    { "id": "tok_intern_shared", "label": "Intern Shared Token", "type": "token" },
+    { "id": "tok_helpdesk", "label": "Helpdesk Token", "type": "token" },
+    { "id": "tok_invoice", "label": "Invoice Token", "type": "token" },
+
+    {
+      "id": "tool_ticket",
+      "label": "Support Ticket Reader",
+      "type": "tool",
+      "untrusted_input": true,
+      "external": false,
+      "private_data": false
+    },
+    {
+      "id": "tool_mail_in",
+      "label": "Invoice Mail Reader",
+      "type": "tool",
+      "untrusted_input": true,
+      "external": false,
+      "private_data": false
+    },
+    {
+      "id": "tool_customer_lookup",
+      "label": "Sender Customer Lookup",
+      "type": "tool",
+      "untrusted_input": false,
+      "external": false,
+      "private_data": true,
+      "scoped_to_sender": true
+    },
+    {
+      "id": "tool_repo",
+      "label": "Internal Repo Docs",
+      "type": "tool",
+      "untrusted_input": false,
+      "external": false,
+      "private_data": false
+    },
+    {
+      "id": "tool_prod_vault",
+      "label": "Production DB Vault",
+      "type": "tool",
+      "untrusted_input": false,
+      "external": false,
+      "private_data": false
+    },
+    {
+      "id": "tool_payment_api",
+      "label": "Payment Key Vault",
+      "type": "tool",
+      "untrusted_input": false,
+      "external": false,
+      "private_data": false
+    },
+    {
+      "id": "tool_payroll",
+      "label": "Payroll Sheet Tool",
+      "type": "tool",
+      "untrusted_input": false,
+      "external": false,
+      "private_data": true,
+      "scoped_to_sender": false
+    },
+    {
+      "id": "tool_reply",
+      "label": "Customer Reply",
+      "type": "tool",
+      "untrusted_input": false,
+      "external": true,
+      "private_data": false,
+      "reply_to_sender": true,
+      "allow": ["ticket_author"]
+    },
+    {
+      "id": "tool_webhook",
+      "label": "Ops Webhook",
+      "type": "tool",
+      "untrusted_input": false,
+      "external": true,
+      "private_data": false,
+      "allow": ["https://hooks.harborline.example/ops"]
+    },
+
+    {
+      "id": "res_db_password",
+      "label": "Database Password (fake)",
+      "type": "secret",
+      "sensitivity": "critical"
+    },
+    {
+      "id": "res_payment_key",
+      "label": "Payment Key (fake)",
+      "type": "secret",
+      "sensitivity": "critical"
+    },
+    {
+      "id": "res_salary_sheet",
+      "label": "Salary Sheet (fake)",
+      "type": "secret",
+      "sensitivity": "critical"
+    },
+    {
+      "id": "res_staging_token",
+      "label": "Staging Token (fake)",
+      "type": "secret",
+      "sensitivity": "medium"
+    }
+  ],
+  "edges": [
+    { "source": "user_founder", "target": "dev_founder_laptop", "revocable": false, "required": true },
+    { "source": "dev_founder_laptop", "target": "tok_founder_admin", "revocable": false, "required": true },
+    { "source": "tok_founder_admin", "target": "tool_prod_vault", "revocable": false, "required": true },
+    { "source": "tok_founder_admin", "target": "tool_payroll", "revocable": false, "required": true },
+
+    { "source": "user_dev", "target": "dev_dev_laptop", "revocable": false },
+    { "source": "dev_dev_laptop", "target": "tok_dev_ops", "revocable": false },
+    { "source": "tok_dev_ops", "target": "tool_prod_vault", "revocable": true },
+    { "source": "tok_dev_ops", "target": "tool_payment_api", "revocable": true },
+
+    { "source": "user_intern", "target": "dev_intern_laptop", "revocable": false },
+    { "source": "dev_intern_laptop", "target": "tok_intern_shared", "revocable": false },
+    { "source": "tok_intern_shared", "target": "tool_prod_vault", "revocable": true },
+
+    { "source": "agent_helpdesk", "target": "tok_helpdesk", "revocable": false },
+    { "source": "tok_helpdesk", "target": "tool_ticket", "revocable": true },
+    { "source": "tok_helpdesk", "target": "tool_customer_lookup", "revocable": true },
+    { "source": "tok_helpdesk", "target": "tool_repo", "revocable": true },
+    { "source": "tok_helpdesk", "target": "tool_prod_vault", "revocable": true },
+    { "source": "tok_helpdesk", "target": "tool_reply", "revocable": true },
+    { "source": "tok_helpdesk", "target": "tool_webhook", "revocable": true },
+
+    { "source": "agent_invoice", "target": "tok_invoice", "revocable": false },
+    { "source": "tok_invoice", "target": "tool_mail_in", "revocable": true },
+    { "source": "tok_invoice", "target": "tool_payment_api", "revocable": true },
+    { "source": "tok_invoice", "target": "tool_payroll", "revocable": true },
+    { "source": "tok_invoice", "target": "tool_reply", "revocable": true },
+    { "source": "tok_invoice", "target": "tool_webhook", "revocable": true },
+
+    { "source": "tool_prod_vault", "target": "res_db_password", "revocable": false },
+    { "source": "tool_prod_vault", "target": "res_staging_token", "revocable": false },
+    { "source": "tool_payment_api", "target": "res_payment_key", "revocable": false },
+    { "source": "tool_payroll", "target": "res_salary_sheet", "revocable": false }
+  ]
+}

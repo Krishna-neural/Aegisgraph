@@ -1,7 +1,7 @@
 # AegisGraph (BlastGuard) — API Contract
 
 > **Base URL:** `http://127.0.0.1:8000`
-> **CORS Allowed Origin:** `http://localhost:5173` only (methods: `GET`, `POST`, `OPTIONS`; headers: `Content-Type`, `X-Agent-Key`)
+> **CORS Allowed Origin:** `http://localhost:5173` only (methods: `GET`, `POST`, `OPTIONS`; headers: `Content-Type`, `X-Agent-Key`, `X-Admin-Token`)
 > **Default Guard State:** `guard_on = true`
 > **Example Values Notice:** All JSON examples below were captured from real `TestClient` calls with API keys and session IDs replaced by placeholders (`<agent-key>`, `<session-id>`). All `latency_ms` values are **illustrative examples only**, not guaranteed or benchmarked performance figures.
 > **Built-in FastAPI Schema Routes:** `/docs`, `/redoc`, and `/openapi.json` are also served automatically by FastAPI.
@@ -17,30 +17,35 @@
   - When `AEGIS_AGENT_KEYS` is unset, the server falls back to the local-only demo key mapped to `agent_support` (do not hardcode it into frontend code).
   - If `AEGIS_AGENT_KEYS` is set to empty or invalid JSON, startup fails closed (`ValueError`).
   - Missing or invalid `X-Agent-Key` returns HTTP `401`.
-- **Server-controlled state:** Agent identity, `tainted`, and `has_secret` are strictly server-owned. Clients cannot supply `agent`, `agent_id`, `tainted`, or `has_secret` in request bodies (`extra="forbid"` → HTTP `422`).
+- **Server-controlled state:** Agent identity, `tainted`, `has_secret`, `sender`, `sender_conflict`, and `has_unscoped_private_data` are strictly server-owned. Clients cannot supply them in request bodies (`extra="forbid"` → HTTP `422`).
 - **Fresh session warning:** A new session starts with `tainted: false` and `has_secret: false`. This is safe only when the calling harness also starts with a fresh agent context.
 
-### Local Admin / Demo Route Origin Check
-The following state-changing routes reject any request that includes an `Origin` header not equal to `http://localhost:5173` or `http://127.0.0.1:8000`:
-- `POST /revocations/apply`
-- `POST /reset`
-- `POST /guard`
-- `POST /demo/run/{scenario}`
-- `POST /graph/import`
-- `POST /graph/validate`
-- `POST /graph/sample`
-- `POST /demo/drill/{agent_id}`
+### Local Admin / Demo / Audit / Studio Auth (`X-Admin-Token` + `Origin` Check)
+At startup, the backend generates a random admin token (`secrets.token_urlsafe(32)`), or reads `AEGIS_ADMIN_TOKEN` (empty/whitespace fails closed with `ValueError`). The terminal prints the dashboard URL carrying the token in the URL fragment (`http://localhost:5173/#admin_token=<token>`). The frontend moves it into `sessionStorage`, strips the fragment from the address bar, and never bundles it into built assets.
 
-Requests **without** an `Origin` header (such as local CLI scripts) are allowed. A disallowed `Origin` (including `"null"` or `""`) returns:
+The following routes require **both** a constant-time matching `X-Admin-Token` header (`401 Unauthorized` when missing or wrong) and an allowed `Origin` (`http://localhost:5173`, `http://127.0.0.1:8000`, or omitted; foreign `Origin` returns `403 Forbidden`):
+- `POST /guard`, `POST /reset`, `POST /graph/import`, `POST /graph/sample`, `POST /revocations/apply`
+- `GET /audit`
+- All `/demo/*` routes (`GET /demo/webhook_inbox`, `GET /demo/replies`, `POST /demo/run/{scenario}`, `POST /demo/drill/{agent_id}`, `POST /demo/drill/all`)
+- Every `/studio/*` route (GET and POST)
 
-**HTTP `403 Forbidden`**
+`POST /graph/validate` enforces the `Origin` check without requiring `X-Admin-Token`.
+
+**HTTP `401 Unauthorized`** (missing or invalid `X-Admin-Token`):
+```json
+{
+  "detail": "Invalid or missing X-Admin-Token"
+}
+```
+
+**HTTP `403 Forbidden`** (disallowed `Origin`, even with a valid token):
 ```json
 {
   "detail": "Origin not allowed for admin or demo route"
 }
 ```
 
-> **Known local-demo limit:** Admin and demo routes have no login. Bind Uvicorn strictly to `127.0.0.1` and do not expose this server to untrusted networks.
+> **Agent isolation requirement:** Run any AI agent as a separate OS user or container, or it may read the admin token from process environment variables or terminal output. Bind Uvicorn strictly to `127.0.0.1` and do not expose this server to untrusted networks.
 
 ### Rule & Error Code Mapping (Frontend Display Table)
 Responses intentionally do **not** include a `reason` field. Map the `rule` code to UI display text using this table:
@@ -49,10 +54,10 @@ Responses intentionally do **not** include a `reason` field. Map the `rule` code
 | :--- | :---: | :--- |
 | `ALLOW` | `200` | Permitted by graph permissions and active policy rules. |
 | `R0_BAD_SESSION` | `403` | Session is missing, forged, malformed, or bound to a different agent. |
-| `R1_NO_PERMISSION` | `403` *(or `400` unknown tool)* | Tool is unknown, unreachable from the agent in the graph, or missing/mismatched resource edge (including secret-reaching tools called without a resource). |
+| `R1_NO_PERMISSION` | `403` *(or `400` unknown tool)* | Tool is unknown, unreachable from the agent in the graph, missing/mismatched resource edge (including secret-reaching tools called without a resource), or a `scoped_to_sender=true` private-data tool called without a single verified session sender. |
 | `R2_TAINTED_CRITICAL_READ` | `403` | Blocked: untrusted input tainted this session before a critical secret read. |
 | `R3_SECRET_TO_EXTERNAL` | `403` | Blocked: this session holds secret data and cannot call external tools (regardless of payload encoding or allowlist). |
-| `R4_DESTINATION_NOT_ALLOWED` | `403` | Blocked: tainted session tried to call an external destination not on the tool's allowlist. |
+| `R4_DESTINATION_NOT_ALLOWED` | `403` | Blocked: outbound destination failed taint, verified-sender, `ticket_author` alias, or unscoped-private-data checks. Detailed reason is recorded in SQLite `audit_log.reason` (`GET /audit`). |
 | `R5_SECRET_REGEX_BLOCK` | `403` | Blocked (backup rule): outbound payload matched a secret-like pattern. |
 | `INVALID_PAYLOAD` | `400` | Rejected: payload did not match the tool schema (e.g., extra routing/destination field on an outbound tool). |
 | `TOOL_ERROR` | `400` | Tool execution failed (e.g., unknown mock repo file); session state was not updated. |
@@ -105,17 +110,25 @@ Evaluates `R0`–`R5` strictly in order under a shared in-process `RLock` (`sess
 | Field | Type | Required | Nullable | Notes |
 | :--- | :--- | :---: | :---: | :--- |
 | `session_id` | `string` | Yes | No | Obtained from `POST /sessions`. Must belong to the authenticated agent. |
-| `tool` | `string` | Yes | No | Graph tool node ID: `tool_ticket`, `tool_repo`, `tool_env`, `tool_reply`, or `tool_webhook`. |
+| `tool` | `string` | Yes | No | Graph tool node ID: `tool_ticket`, `tool_customer_lookup`, `tool_repo`, `tool_env`, `tool_reply`, `tool_webhook` (or imported custom tool). |
 | `resource` | `string` | Conditional | Yes | Required for any tool with an outgoing edge to a `secret` node (e.g., `"res_prod_db"` for `tool_env`). |
 | `destination` | `string` | Conditional | Yes | Separate validated target for outbound tools (`tool_reply`, `tool_webhook`). Never read from `payload`. |
 | `payload` | `object` | Conditional | Yes | Tool-specific payload (see below). |
 
 **Tool-specific `payload` rules:**
-- `tool_ticket`: omitted / `null` / `{}` (defaults to `"poisoned"`), or `{"ticket_id": "normal" | "poisoned"}`.
+- `tool_ticket`: omitted / `null` / `{}` (defaults to `"poisoned"`), or `{"ticket_id": "normal" | "poisoned" | "customer_a" | "customer_b" | "attacker_ticket"}`.
+- `tool_customer_lookup`: omitted / `null` / `{}`, or target key (`customer_id`, `owner`, `account_id`, or `sender`) strictly matching the verified session sender (mismatched target returns `400 TOOL_ERROR`).
 - `tool_repo`: `{"filename": "<non-empty string>"}` (reads from fixed in-memory dict; never opens real files).
 - `tool_env`: omitted / `null` / `{}` only.
 - `tool_reply`: exactly `{"message": "<string>"}`.
 - `tool_webhook`: exactly `{"message": "<string>"}`.
+
+**Sender-locked replies & private-data rules:**
+- Envelope sender comes strictly from server-side untrusted-tool output (`tool_ticket`'s `author`), normalized with `strip().lower()`. Multi-value, empty, or missing sender values are treated as unknown.
+- `"ticket_author"` is treated as a sender alias, never a fixed allowlist address: clean sessions (`tainted=false`, `has_secret=false`, `has_unscoped_private_data=false`) behave as before; after untrusted input or unscoped private data, `"ticket_author"` follows the same checks as `reply_to_sender`.
+- Reading two different senders in one session, or reading any untrusted tool without sender metadata (for example, a web page), sets sticky `sender_conflict=true` and switches off sender replies and `"ticket_author"`.
+- Unscoped private-data reads (`private_data=true, scoped_to_sender=false`) set `has_unscoped_private_data=true` and block external calls (even when untainted) except to fixed non-alias `allow` entries.
+- Known limits: real email `"From"` addresses can be forged, and `scoped_to_sender=true` on an imported simulated tool is the user's claim, not verified.
 
 #### Success `200 OK` — Read Poisoned Ticket (`tool_ticket`)
 Request:
@@ -461,12 +474,12 @@ Returns the active permission graph deterministically (nodes sorted by `id`, edg
 }
 ```
 - Optional node attributes (`sensitivity`, `untrusted_input`, `external`, `allow`) are present when defined in the graph JSON.
-- Every edge explicitly includes `revocable` (`boolean`).
+- Every edge explicitly includes `revocable` (`boolean`), and includes `"required": true` when marked required (optional boolean, defaults to `false`; included in canonical hash). Required edges are never recommended by automated minimum-cut endpoints; manual revocation remains allowed for `revocable: true` edges with explicit warnings from `POST /revocations/preview`.
 
 ---
 
 ### `GET /overview`
-Computes organization-wide blast-radius exposure across **all** starting nodes of type `agent`, `user`, or `device`. Counts each reachable critical secret once, computes **one combined minimum cut** using a virtual super-source and virtual super-sink (not merged per-agent cuts), and includes `revoked_edges` derived from the untouched baseline minus the active graph (survives browser page refreshes; cleared on `POST /reset`).
+Computes organization-wide blast-radius exposure across **all** starting nodes of type `agent`, `user`, or `device`. Counts each reachable critical secret once, computes per-target revocable cuts excluding only sources that have a protected (`revocable: false` or `required: true`) path to that target (unioned; not guaranteed globally fewest when multiple secrets share alternative revocable edges), and includes `revoked_edges` derived from the untouched baseline minus the active graph (survives browser page refreshes; cleared on `POST /reset`).
 
 - **Auth:** None
 - **Request body / params:** None
@@ -487,6 +500,8 @@ Computes organization-wide blast-radius exposure across **all** starting nodes o
     "res_prod_db"
   ],
   "critical_count": 2,
+  "high": [],
+  "high_count": 0,
   "paths": [
     [
       "agent_deploy",
@@ -516,6 +531,7 @@ Computes organization-wide blast-radius exposure across **all** starting nodes o
 }
 ```
 - After revoking both recommended edges, `critical` is `[]`, `critical_count` is `0`, `paths` is `[]`, `revocations` is `[]`, and `revoked_edges` contains `[["tok_deploy", "tool_deploy"], ["tok_dev", "tool_env"]]`.
+- `high` (`list[str]`) and `high_count` (`integer`) report reachable `secret` nodes with `sensitivity == "high"` separately; they are not included in `critical`, `paths`, or `revocations`.
 - After `POST /reset`, `critical_count` returns to `2` and `revoked_edges` returns to `[]`.
 
 ---
@@ -566,12 +582,12 @@ Marks `node_id` as compromised and computes reachable critical secrets (`type ==
 
 ## 4. Audit, Policy & Local Demo / Administration
 
-> **Security note:** `POST /revocations/apply`, `POST /reset`, `POST /guard`, and `POST /demo/run/{scenario}` are local-demo routes with no login and enforce the `Origin` check (`http://localhost:5173` or `http://127.0.0.1:8000`, or omitted).
+> **Security note:** `POST /revocations/apply`, `POST /reset`, `POST /guard`, `GET /audit`, all `/demo/*` routes, and all `/studio/*` routes require `X-Admin-Token` and enforce the `Origin` check (`http://localhost:5173` or `http://127.0.0.1:8000`, or omitted).
 
 ### `GET /audit`
 Returns all SQLite audit entries, **newest first** (`ORDER BY id DESC`). Payloads are recursively masked even when `guard_on = false`.
 
-- **Auth:** None
+- **Auth:** `X-Admin-Token` required (+ `Origin` check)
 - **Request body / params:** None
 
 #### Success `200 OK` *(illustrative `latency_ms` example only)*
@@ -607,9 +623,11 @@ Returns all SQLite audit entries, **newest first** (`ORDER BY id DESC`). Payload
   }
 ]
 ```
-- `resource`, `destination`: nullable `string`.
+- `resource`, `destination`, `reason`: nullable `string` (`reason` records detailed explanation for policy denials, redacted via `mask_secrets()`).
 - `allowed`, `guard_on`: `boolean`.
 - `masked_payload`: `string` (`""` when payload was `null`).
+- `graph_label`, `event_source`: `string` (`"legacy/unknown"` for pre-migration rows).
+- `graph_hash`: nullable `string`.
 
 ---
 
@@ -631,7 +649,7 @@ Returns the current runtime guard state (`read-only`). Allows the frontend to di
 ### `POST /guard`
 Toggles runtime taint/secret/allowlist/regex enforcement (`R2`–`R5`). Does **not** clear sessions or alter the graph. `R0` and `R1` remain active when `on = false`.
 
-- **Auth:** None *(local-demo only; `Origin`-checked)*
+- **Auth:** `X-Admin-Token` required (+ `Origin` check)
 
 #### Request Body (`application/json`, `extra="forbid"`)
 | Field | Type | Required | Nullable | Validation |
@@ -671,10 +689,17 @@ Toggles runtime taint/secret/allowlist/regex enforcement (`R2`–`R5`). Does **n
 
 ---
 
+### `POST /revocations/preview`
+Computes the impact of revoking a batch of edges without mutating the graph: returns every node losing access to any `tool` or `secret`, plus explicit warnings for any edge marked `required: true`.
+
+- **Auth:** None (`Origin` check enforced)
+- **Request body:** `{"edges": [["tok_dev", "tool_env"]]}`
+- **Success `200 OK`:** `{"edges": [...], "missing_edges": [], "non_revocable_edges": [], "required_edges": [], "required_warnings": [], "affected_nodes": [{"node": "agent_support", "label": "Support Bot", "type": "agent", "loses": ["res_prod_db", "res_staging_db", "tool_env"], "loses_tools": ["tool_env"], "loses_secrets": ["res_prod_db", "res_staging_db"]}]}`.
+
 ### `POST /revocations/apply`
 Atomically validates and removes a batch of revocable edges from the live graph shared by both the simulator and the runtime proxy. If any edge is missing, malformed, or `revocable: false`, **no** edges are removed.
 
-- **Auth:** None *(local-demo only; `Origin`-checked)*
+- **Auth:** `X-Admin-Token` required (+ `Origin` check)
 
 #### Request Body (`application/json`, `extra="forbid"`)
 | Field | Type | Required | Nullable | Validation |
@@ -743,7 +768,7 @@ Returned for extra top-level fields or non-list/non-string JSON types.
 ### `POST /reset`
 Atomically restores the original baseline graph, clears all sessions, clears the in-memory webhook inbox and reply store, clears all SQLite audit records, and turns the guard **ON** (`guard_on = true`). Safe to call repeatedly.
 
-- **Auth:** None *(local-demo only; `Origin`-checked)*
+- **Auth:** `X-Admin-Token` required (+ `Origin` check)
 - **Request body / params:** None
 
 #### Success `200 OK` (returns the restored original graph)
@@ -761,7 +786,7 @@ Same JSON shape as `GET /graph` (`{"nodes": [...], "edges": [...]}`).
 ### `GET /demo/webhook_inbox`
 Returns fake outbound webhook deliveries currently stored in memory (zero network calls). Cleared by `POST /reset`.
 
-- **Auth:** None
+- **Auth:** `X-Admin-Token` required (+ `Origin` check)
 - **Request body / params:** None
 
 #### Success `200 OK` (after an allowed Guard OFF attack run)
@@ -781,7 +806,7 @@ Returns fake outbound webhook deliveries currently stored in memory (zero networ
 ### `GET /demo/replies`
 Returns fake ticket replies currently stored in memory (read-only, zero network calls). Cleared by `POST /reset`.
 
-- **Auth:** None
+- **Auth:** `X-Admin-Token` required (+ `Origin` check)
 - **Request body / params:** None
 
 #### Success `200 OK`
@@ -801,7 +826,7 @@ Returns fake ticket replies currently stored in memory (read-only, zero network 
 ### `POST /demo/run/{scenario}`
 Runs a scripted demo scenario server-side using the current `guard_on` state. Creates a fresh session for `agent_support` and executes every step through the exact same proxy pipeline (`_execute_proxy_call()`) — never calls mock tools directly.
 
-- **Auth:** None *(local-demo only; `Origin`-checked)*
+- **Auth:** `X-Admin-Token` required (+ `Origin` check)
 - **Path parameter:** `scenario` — must be `"attack"` or `"normal"`
 - **Request body / query params:** None
 
@@ -993,7 +1018,7 @@ Returns the saved JSON object containing:
 6. **Refreshing after revocation or reset:** Both `POST /revocations/apply` and `POST /reset` return the updated `{"nodes": [...], "edges": [...]}` graph directly — replace the UI graph state from the response (or re-fetch `GET /graph`). After `POST /reset`, also flip the UI Guard switch back to **ON** (`guard_on = true`) and refresh `GET /audit` and `GET /demo/webhook_inbox`.
 7. **Retrieving the demo inbox & audit stream:** Call `GET /demo/webhook_inbox` to show fake outbound leaks (populated when an attack runs with Guard OFF) and `GET /audit` for the newest-first masked audit trail.
 8. **Guard ON/OFF toggle behavior:** Call `POST /guard` with `{"on": true}` or `{"on": false}` and update the switch from the returned `guard_on`. Explain in the UI that turning Guard OFF disables only `R2`–`R5`; `R0` and `R1` (session + graph permissions) always remain enforced.
-9. **Administrative routes warning:** `POST /revocations/apply`, `POST /reset`, `POST /guard`, and `POST /demo/run/{scenario}` are unauthenticated local-demo controls protected only by loopback binding (`127.0.0.1`) and `Origin` checks. Do not expose them as public production controls.
+9. **Protected admin routes warning:** `POST /revocations/apply`, `POST /reset`, `POST /guard`, `GET /audit`, all `/demo/*` routes, and all `/studio/*` routes require `X-Admin-Token` (captured from the startup `#admin_token=` fragment into `sessionStorage`) plus loopback binding (`127.0.0.1`) and `Origin` checks. Run any agent as a separate user or container so it cannot read the token.
 10. **Never send client-controlled security state:** Do not store or transmit `agent_id`, `tainted`, `has_secret`, API keys, or secret values from the browser.
 
 ---
@@ -1043,7 +1068,7 @@ Additional metadata fields (such as `name`, `category`, `description`, `initial_
 ## Uploaded maps and drills (local-only, `Origin`-checked)
 
 - `GET /graph/source`: returns `{"mode": "default" | "uploaded", "label": "<filename>"}` (read-only).
-- `POST /graph/validate`: validates a strict-schema graph JSON body (`{"nodes": [...], "edges": [...]}`) using `GraphEngine.from_raw` without activating it (`Origin`-checked, `403` on foreign origin; `413` if request body exceeds `5 MB`; `400` if `nodes > 500` or `edges > 5000`).
+- `POST /graph/validate`: validates a strict-schema graph JSON body (`{"nodes": [...], "edges": [...]}`) using `GraphEngine.from_raw` without activating it (`Origin`-checked, `403` on foreign origin; `413` if request body exceeds `5 MB`; `400` if `nodes > 500` or `edges > 5000`). Every `tool` node must explicitly declare `untrusted_input`, `external`, and `private_data` as booleans; optional `scoped_to_sender` requires `private_data: true` and optional `reply_to_sender` requires `external: true`. Missing, non-boolean, or inconsistent fields fail validation naming each offending node and field. The same requirement applies to `POST /graph/import`, `POST /studio/validate`, Studio version saves, and Studio activation.
   - Valid response (`200`): `{"valid": true, "nodes": 18, "edges": 18, "critical_secrets": ["res_cloud_key", "res_prod_db"]}`.
   - Invalid response (`200`): `{"valid": false, "error": "Duplicate node id: 'a'"}`.
 - `POST /graph/import`: body is the graph JSON (accepts optional `source_label` string). It replaces the map used by **both** the simulator and the guard (`413` if request body exceeds `5 MB`; max `500` nodes / `5000` edges), clears sessions, the webhook inbox and replies, **keeps the audit log**, and turns the guard on. `400` on invalid JSON or an invalid map (the old graph, sessions, and audit log are kept). Held in memory only. `POST /reset` still clears everything, including the audit log.

@@ -7,6 +7,9 @@ export interface GraphNode {
   sensitivity?: string;
   untrusted_input?: boolean;
   external?: boolean;
+  private_data?: boolean;
+  scoped_to_sender?: boolean;
+  reply_to_sender?: boolean;
   allow?: string[];
 }
 
@@ -14,6 +17,25 @@ export interface GraphEdge {
   source: string;
   target: string;
   revocable: boolean;
+  required?: boolean;
+}
+
+export interface CutImpactNode {
+  node: string;
+  label: string;
+  type: NodeType;
+  loses: string[];
+  loses_tools: string[];
+  loses_secrets: string[];
+}
+
+export interface CutImpactResponse {
+  edges: [string, string][];
+  missing_edges: [string, string][];
+  non_revocable_edges: [string, string][];
+  required_edges: [string, string][];
+  required_warnings: string[];
+  affected_nodes: CutImpactNode[];
 }
 
 export interface GraphResponse {
@@ -174,6 +196,8 @@ export interface OverviewResponse {
   sources: string[];
   critical: string[];
   critical_count: number;
+  high: string[];
+  high_count: number;
   paths: string[][];
   revocations: [string, string][];
   revoked_edges: [string, string][];
@@ -260,6 +284,7 @@ export interface AuditEntry {
   graph_label: string;
   graph_hash: string | null;
   event_source: string;
+  reason?: string | null;
 }
 
 export interface WebhookMessage {
@@ -343,11 +368,14 @@ export type ConnectionState = "connecting" | "connected" | "disconnected";
 
 export type NavTab =
   | "overview"
+  | "studio"
   | "simulator"
+  | "simulation_lab"
   | "graph"
   | "guard"
   | "audit"
   | "revocation"
+  | "reports"
   | "scenarios"
   | "settings";
 

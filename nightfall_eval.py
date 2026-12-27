@@ -307,6 +307,7 @@ def evaluate_scenario(scenario: dict[str, Any]) -> dict[str, Any]:
                 guard_on=guard_on,
             )
             with TestClient(app) as client:
+                client.headers["X-Admin-Token"] = app.state.admin_token
                 session_map: dict[str, str] = {"forged": "forged-nightfall-session-id"}
                 if init.get("session") == "own":
                     resp = client.post("/sessions", headers=_headers("support"))

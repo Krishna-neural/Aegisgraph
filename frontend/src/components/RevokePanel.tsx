@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -6,8 +6,11 @@ import {
   CheckCircle2,
   Scissors,
   ShieldAlert,
+  X,
 } from "lucide-react";
+import { api } from "../lib/api";
 import type {
+  CutImpactResponse,
   GraphNode,
   GraphResponse,
   NodeReachResponse,
@@ -21,6 +24,7 @@ import type {
   SelectedEdgeInfo,
 } from "./BlastGraph";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { CutImpactList } from "./CutImpactList";
 
 function groupByDepth(nodes: ReachNode[]): [number, ReachNode[]][] {
   const map = new Map<number, ReachNode[]>();
@@ -51,6 +55,7 @@ interface RevokePanelProps {
   onClearSelection: () => void;
   onAssumeCompromised: (nodeId: string | null) => void;
   onApplyRevocation: (edges: [string, string][]) => Promise<void>;
+  onClose?: () => void;
 }
 
 /**
@@ -76,8 +81,41 @@ export function RevokePanel({
   onClearSelection,
   onAssumeCompromised,
   onApplyRevocation,
+  onClose,
 }: RevokePanelProps) {
   const [pendingEdges, setPendingEdges] = useState<[string, string][] | null>(null);
+  const [cutImpact, setCutImpact] = useState<CutImpactResponse | null>(null);
+  const [impactLoading, setImpactLoading] = useState(false);
+  const [impactError, setImpactError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!pendingEdges || pendingEdges.length === 0) {
+      setCutImpact(null);
+      setImpactError(null);
+      setImpactLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setImpactLoading(true);
+    setImpactError(null);
+    setCutImpact(null);
+    api
+      .previewRevocations(pendingEdges)
+      .then((res) => {
+        if (!cancelled) setCutImpact(res);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setImpactError(err instanceof Error ? err.message : "Failed to load cut impact.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setImpactLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingEdges]);
 
   const nodeById = useMemo(
     () => new Map(graph.nodes.map((n) => [n.id, n])),
@@ -112,12 +150,12 @@ export function RevokePanel({
       ? "All critical secrets are isolated"
       : viewMode === "after"
         ? cutsCount > 0
-          ? "Preview: recommended cut shown on graph"
-          : "No revocable cut available"
+          ? "Preview: suggested fix shown on map"
+          : "No removable connection breaks this path"
         : `${critCount} critical secret${critCount === 1 ? "" : "s"} can be reached`;
 
   return (
-    <aside className="flex h-full w-[320px] shrink-0 flex-col border-l border-white/[0.06] bg-[#0C0C0F] xl:w-[348px]">
+    <aside className="flex max-h-[46vh] w-full shrink-0 flex-col border-t border-white/[0.06] bg-[#0C0C0F] lg:h-full lg:max-h-none lg:w-[320px] lg:border-l lg:border-t-0 xl:w-[348px]">
       {!hasSelection ? (
         <div className="flex-1 overflow-y-auto">
           <section className="border-b border-white/[0.06] px-5 py-5">
@@ -127,7 +165,19 @@ export function RevokePanel({
                   ? "Simulated compromise"
                   : "Exposure summary"}
               </span>
-              <span>Backend live</span>
+              <div className="flex items-center gap-2">
+                <span>Live map</span>
+                {onClose && (
+                  <button
+                    type="button"
+                    aria-label="Close details panel"
+                    onClick={onClose}
+                    className="rounded p-0.5 text-[#9E9EA9] hover:bg-white/[0.08] hover:text-[#FAFAFA]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
 
             <h2 className="mt-2.5 text-[18px] font-semibold leading-6 tracking-[-0.3px] text-[#FAFAFA]">
@@ -198,8 +248,8 @@ export function RevokePanel({
             {analysis.revocations.length === 0 ? (
               <p className="mt-2.5 text-[12px] text-[#71717A]">
                 {critCount > 0
-                  ? "No revocable permissions can break the remaining path."
-                  : "No permissions need to be revoked."}
+                  ? "No removable connections can break the remaining path."
+                  : "No connections need to be removed."}
               </p>
             ) : (
               <div className="mt-3 space-y-3">
@@ -301,7 +351,7 @@ export function RevokePanel({
         </div>
       ) : (
         <div className="flex h-full flex-col">
-          <div className="border-b border-white/[0.06] px-5 py-3.5">
+          <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
             <button
               type="button"
               onClick={onClearSelection}
@@ -310,6 +360,16 @@ export function RevokePanel({
               <ArrowLeft className="h-3.5 w-3.5" />
               Exposure summary
             </button>
+            {onClose && (
+              <button
+                type="button"
+                aria-label="Close details panel"
+                onClick={onClose}
+                className="rounded p-0.5 text-[#9E9EA9] hover:bg-white/[0.08] hover:text-[#FAFAFA]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
 
           <div className="flex-1 overflow-y-auto px-5 py-5">
@@ -334,14 +394,20 @@ export function RevokePanel({
                     </dd>
                   </div>
                   <div className="flex justify-between py-2.5">
-                    <dt className="text-[#71717A]">Revocable</dt>
+                    <dt className="text-[#71717A]">Can remove</dt>
                     <dd className={selectedEdge.revocable ? "text-[#F5DFB0]" : "text-[#9E9EA9]"}>
                       {selectedEdge.revocable ? "Yes" : "Locked"}
                     </dd>
                   </div>
+                  {selectedEdge.required && (
+                    <div className="flex justify-between py-2.5">
+                      <dt className="text-[#71717A]">Required</dt>
+                      <dd className="text-[#FCD34D]">Yes (never auto-cut)</dd>
+                    </div>
+                  )}
                   {selectedEdge.recommendedCut && (
                     <div className="flex justify-between py-2.5">
-                      <dt className="text-[#71717A]">Minimum cut</dt>
+                      <dt className="text-[#71717A]">Recommended cut</dt>
                       <dd className="text-[#FCA5A5]">Recommended</dd>
                     </div>
                   )}
@@ -739,7 +805,7 @@ export function RevokePanel({
                                   edge.revocable ? "text-[#E2B96F]" : "text-[#52525E]"
                                 }
                               >
-                                {edge.revocable ? "revocable" : "locked"}
+                                {edge.revocable ? "can remove" : "locked"}
                               </span>
                             </button>
                           </li>
@@ -769,7 +835,7 @@ export function RevokePanel({
                                   edge.revocable ? "text-[#E2B96F]" : "text-[#52525E]"
                                 }
                               >
-                                {edge.revocable ? "revocable" : "locked"}
+                                {edge.revocable ? "can remove" : "locked"}
                               </span>
                             </button>
                           </li>
@@ -786,24 +852,39 @@ export function RevokePanel({
 
       <ConfirmDialog
         open={pendingEdges !== null}
-        title="Revoke permission?"
-        description="Calls POST /revocations/apply to remove the selected revocable edge(s) from the active backend permission graph."
-        confirmLabel="Confirm revoke"
-        confirmTone="rose"
-        busy={busy}
+        title={
+          (cutImpact?.required_edges.length ?? 0) > 0
+            ? "Revoke required permission?"
+            : "Revoke permission?"
+        }
+        description="Review every node that loses access to a tool or secret before removing these edge(s) from the active graph."
+        confirmLabel={
+          (cutImpact?.required_edges.length ?? 0) > 0
+            ? "Revoke required edge"
+            : "Confirm revoke"
+        }
+        confirmTone={(cutImpact?.required_edges.length ?? 0) > 0 ? "amber" : "rose"}
+        busy={busy || impactLoading || Boolean(impactError)}
         onCancel={() => setPendingEdges(null)}
         onConfirm={() => void handleConfirmRevoke()}
       >
         {pendingEdges && (
-          <ul className="space-y-1.5 rounded-lg border border-white/[0.08] bg-[#09090B] p-3 font-mono text-[12px] text-[#FCA5A5]">
-            {pendingEdges.map(([src, tgt]) => (
-              <li key={`${src}->${tgt}`} className="flex items-center gap-1.5">
-                <span>{src}</span>
-                <ArrowRight className="h-3 w-3 text-[#EF4444]" />
-                <span>{tgt}</span>
-              </li>
-            ))}
-          </ul>
+          <div className="space-y-3">
+            <ul className="space-y-1.5 rounded-lg border border-white/[0.08] bg-[#09090B] p-3 font-mono text-[12px] text-[#FCA5A5]">
+              {pendingEdges.map(([src, tgt]) => (
+                <li key={`${src}->${tgt}`} className="flex items-center gap-1.5">
+                  <span>{src}</span>
+                  <ArrowRight className="h-3 w-3 text-[#EF4444]" />
+                  <span>{tgt}</span>
+                </li>
+              ))}
+            </ul>
+            <CutImpactList
+              impact={cutImpact}
+              loading={impactLoading}
+              error={impactError}
+            />
+          </div>
         )}
       </ConfirmDialog>
     </aside>

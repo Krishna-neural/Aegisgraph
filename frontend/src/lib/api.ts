@@ -1,5 +1,6 @@
 import type {
   AuditEntry,
+  CutImpactResponse,
   DrillResponse,
   DemoRunResponse,
   DemoScenario,
@@ -22,7 +23,52 @@ const API_BASE =
   (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, "") ||
   "http://127.0.0.1:8000";
 
+const ADMIN_TOKEN_STORAGE_KEY = "aegis_admin_token";
 const DEFAULT_TIMEOUT_MS = 10_000;
+
+/**
+ * Capture #admin_token=... from the URL fragment into sessionStorage and strip
+ * it from the address bar so it never stays in browser history or the bundle.
+ */
+function captureAdminTokenFromHash(): void {
+  if (typeof window === "undefined") return;
+  const hash = window.location.hash;
+  if (!hash || hash.length < 2) return;
+  const params = new URLSearchParams(hash.slice(1));
+  if (!params.has("admin_token")) return;
+  const token = (params.get("admin_token") ?? "").trim();
+  if (token) {
+    try {
+      window.sessionStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, token);
+    } catch {
+      // Ignore storage errors in restricted browsing modes.
+    }
+  }
+  params.delete("admin_token");
+  const remaining = params.toString();
+  const nextUrl =
+    window.location.pathname +
+    window.location.search +
+    (remaining ? `#${remaining}` : "");
+  window.history.replaceState(null, "", nextUrl);
+}
+
+captureAdminTokenFromHash();
+
+export function getAdminToken(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const token = window.sessionStorage.getItem(ADMIN_TOKEN_STORAGE_KEY);
+    return token && token.trim() ? token.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function getAdminHeaders(): Record<string, string> {
+  const token = getAdminToken();
+  return token ? { "X-Admin-Token": token } : {};
+}
 
 export class ApiError extends Error {
   status: number;
@@ -94,10 +140,15 @@ async function fetchWithTimeout(
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(
+  path: string,
+  init?: RequestInit,
+  options?: { admin?: boolean },
+): Promise<T> {
   const res = await fetchWithTimeout(`${API_BASE}${path}`, {
     ...init,
     headers: {
+      ...(options?.admin ? getAdminHeaders() : {}),
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
       ...(init?.headers ?? {}),
     },
@@ -117,10 +168,16 @@ export interface EndpointProbeResult {
   error: string | null;
 }
 
-async function probe(endpoint: string): Promise<EndpointProbeResult> {
+async function probe(
+  endpoint: string,
+  options?: { admin?: boolean },
+): Promise<EndpointProbeResult> {
   const start = performance.now();
   try {
-    const res = await fetchWithTimeout(`${API_BASE}${endpoint}`);
+    const res = await fetchWithTimeout(
+      `${API_BASE}${endpoint}`,
+      options?.admin ? { headers: getAdminHeaders() } : undefined,
+    );
     const latencyMs = Math.round((performance.now() - start) * 10) / 10;
     if (!res.ok) {
       return {
@@ -159,24 +216,35 @@ export const api = {
     }),
 
   importGraph: (graph: GraphResponse, sourceLabel?: string) =>
-    request<GraphResponse>("/graph/import", {
-      method: "POST",
-      body: JSON.stringify({
-        nodes: graph.nodes,
-        edges: graph.edges,
-        ...(sourceLabel ? { source_label: sourceLabel } : {}),
-      }),
-    }),
+    request<GraphResponse>(
+      "/graph/import",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          nodes: graph.nodes,
+          edges: graph.edges,
+          ...(sourceLabel ? { source_label: sourceLabel } : {}),
+        }),
+      },
+      { admin: true },
+    ),
 
-  restoreSample: () => request<GraphResponse>("/graph/sample", { method: "POST" }),
+  restoreSample: () =>
+    request<GraphResponse>("/graph/sample", { method: "POST" }, { admin: true }),
 
   drill: (agentId: string) =>
-    request<DrillResponse>(`/demo/drill/${encodeURIComponent(agentId)}`, { method: "POST" }),
+    request<DrillResponse>(
+      `/demo/drill/${encodeURIComponent(agentId)}`,
+      { method: "POST" },
+      { admin: true },
+    ),
 
   drillAll: (maxAgents: number = 50) =>
-    request<OrgDrillResponse>(`/demo/drill/all?max_agents=${encodeURIComponent(String(maxAgents))}`, {
-      method: "POST",
-    }),
+    request<OrgDrillResponse>(
+      `/demo/drill/all?max_agents=${encodeURIComponent(String(maxAgents))}`,
+      { method: "POST" },
+      { admin: true },
+    ),
 
   getOverview: () => request<OverviewResponse>("/overview"),
 
@@ -196,10 +264,14 @@ export const api = {
   getGuard: () => request<GuardResponse>("/guard"),
 
   setGuard: (on: boolean) =>
-    request<GuardResponse>("/guard", {
-      method: "POST",
-      body: JSON.stringify({ on }),
-    }),
+    request<GuardResponse>(
+      "/guard",
+      {
+        method: "POST",
+        body: JSON.stringify({ on }),
+      },
+      { admin: true },
+    ),
 
   simulateCompromise: (nodeId: string) =>
     request<SimulateResponse>(
@@ -207,30 +279,50 @@ export const api = {
       { method: "POST" },
     ),
 
-  applyRevocations: (edges: [string, string][]) =>
-    request<GraphResponse>("/revocations/apply", {
+  previewRevocations: (edges: [string, string][]) =>
+    request<CutImpactResponse>("/revocations/preview", {
       method: "POST",
       body: JSON.stringify({ edges }),
     }),
 
+  applyRevocations: (edges: [string, string][]) =>
+    request<GraphResponse>(
+      "/revocations/apply",
+      {
+        method: "POST",
+        body: JSON.stringify({ edges }),
+      },
+      { admin: true },
+    ),
+
   reset: () =>
-    request<GraphResponse>("/reset", {
-      method: "POST",
-    }),
+    request<GraphResponse>(
+      "/reset",
+      {
+        method: "POST",
+      },
+      { admin: true },
+    ),
 
-  getAudit: () => request<AuditEntry[]>("/audit"),
+  getAudit: () => request<AuditEntry[]>("/audit", undefined, { admin: true }),
 
-  getWebhookInbox: () => request<WebhookMessage[]>("/demo/webhook_inbox"),
+  getWebhookInbox: () =>
+    request<WebhookMessage[]>("/demo/webhook_inbox", undefined, { admin: true }),
 
-  getReplies: () => request<ReplyMessage[]>("/demo/replies"),
+  getReplies: () =>
+    request<ReplyMessage[]>("/demo/replies", undefined, { admin: true }),
 
   getExtendedRegressionMetrics: () =>
     request<ExtendedRegressionReport>("/eval/nightfall"),
 
   runDemo: (scenario: DemoScenario) =>
-    request<DemoRunResponse>(`/demo/run/${encodeURIComponent(scenario)}`, {
-      method: "POST",
-    }),
+    request<DemoRunResponse>(
+      `/demo/run/${encodeURIComponent(scenario)}`,
+      {
+        method: "POST",
+      },
+      { admin: true },
+    ),
 
   probeReadEndpoints: () =>
     Promise.all([
@@ -238,9 +330,9 @@ export const api = {
       probe("/graph/source"),
       probe("/overview"),
       probe("/guard"),
-      probe("/audit"),
-      probe("/demo/webhook_inbox"),
-      probe("/demo/replies"),
+      probe("/audit", { admin: true }),
+      probe("/demo/webhook_inbox", { admin: true }),
+      probe("/demo/replies", { admin: true }),
       probe("/eval/nightfall"),
     ]),
 };
