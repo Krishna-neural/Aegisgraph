@@ -1,22 +1,12 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import {
-  AlertTriangle,
   ArrowRight,
+  Building2,
   CheckCircle2,
-  Clock,
   FlaskConical,
   GitBranch,
   Loader2,
+  Play,
   RefreshCw,
   RotateCcw,
   Scissors,
@@ -25,14 +15,9 @@ import {
   ShieldCheck,
   ShieldOff,
   Upload,
-  Wifi,
-  WifiOff,
 } from "lucide-react";
-import { API_BASE } from "../lib/api";
 import { formatDateTime, formatLatency, formatUtcTime, pad2 } from "../lib/format";
-
-const API_HOST = API_BASE.replace(/^https?:\/\//, "");
-import { getRuleMeta } from "../lib/rules";
+import { getRuleMeta, POLICY_RULES } from "../lib/rules";
 import type {
   AuditEntry,
   ConnectionState,
@@ -60,6 +45,9 @@ interface OverviewViewProps {
   onRestoreDefaultGraph: () => void;
 }
 
+const GH_CARD =
+  "rounded-md border border-[#30363D] bg-[#161B22] transition-colors duration-150 hover:border-[#484F58]";
+
 export function OverviewView({
   connectionState,
   error,
@@ -81,768 +69,481 @@ export function OverviewView({
   const highCount = overview?.high_count ?? 0;
   const cutCount = overview?.revocations.length ?? 0;
   const revokedCount = overview?.revoked_edges.length ?? 0;
-  const [showAllSecrets, setShowAllSecrets] = useState(false);
-  const [showAllPaths, setShowAllPaths] = useState(false);
   const blockedCount = useMemo(
     () => audit.filter((entry) => !entry.allowed).length,
     [audit],
   );
-  const recentDenials = useMemo(
-    () => audit.filter((entry) => !entry.allowed).slice(0, 5),
-    [audit],
-  );
   const recentActivity = audit.slice(0, 8);
 
-  const ruleChartData = useMemo(() => {
-    const counts = new Map<
-      string,
-      { rule: string; shortLabel: string; count: number; allowed: boolean }
-    >();
-    for (const entry of audit) {
-      const existing = counts.get(entry.rule);
-      if (existing) {
-        existing.count += 1;
-      } else {
-        const match = /^(R\d+)_/.exec(entry.rule);
-        counts.set(entry.rule, {
-          rule: entry.rule,
-          shortLabel: match ? match[1] : entry.rule,
-          count: 1,
-          allowed: entry.allowed,
-        });
+  const seenIdsRef = useRef<Set<number>>(new Set());
+  const [newRowIds, setNewRowIds] = useState<Set<number>>(new Set());
+
+  useEffect(() => {
+    if (audit.length === 0) return;
+    if (seenIdsRef.current.size === 0) {
+      seenIdsRef.current = new Set(audit.map((a) => a.id));
+      return;
+    }
+    const fresh = new Set<number>();
+    for (const a of audit) {
+      if (!seenIdsRef.current.has(a.id)) {
+        fresh.add(a.id);
+        seenIdsRef.current.add(a.id);
       }
     }
-    return [...counts.values()].sort((a, b) => b.count - a.count);
+    if (fresh.size > 0) {
+      setNewRowIds(fresh);
+      const t = window.setTimeout(() => setNewRowIds(new Set()), 950);
+      return () => window.clearTimeout(t);
+    }
   }, [audit]);
 
+  const [activeRuleIdx, setActiveRuleIdx] = useState<number>(0);
+  const [stackPaused, setStackPaused] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (stackPaused || POLICY_RULES.length === 0) return;
+    const timer = window.setInterval(() => {
+      setActiveRuleIdx((prev) => (prev + 1) % POLICY_RULES.length);
+    }, 2600);
+    return () => window.clearInterval(timer);
+  }, [stackPaused]);
+
+  const nextStepCta =
+    criticalCount > 0 || cutCount > 0
+      ? { label: "Inspect Map & Cuts", tab: "graph" as NavTab, icon: Scissors }
+      : audit.length === 0
+        ? { label: "Run Sample Attack", tab: "simulator" as NavTab, icon: Play }
+        : { label: "Compare A/B Fixes", tab: "simulation_lab" as NavTab, icon: FlaskConical };
+
+  const NextIcon = nextStepCta.icon;
+
   return (
-    <div className="mx-auto flex w-full max-w-[1376px] flex-col gap-8 p-6 sm:p-8">
-      {/* Editorial Hero Risk Section (Stitch layout) */}
-      <section
-        aria-labelledby="overview-hero-heading"
-        className="flex flex-col justify-between gap-6 border-b border-[#25252B] pb-8 pt-1 lg:flex-row lg:items-end"
-      >
-        {connectionState === "connecting" ? (
+    <div className="mx-auto flex w-full max-w-[1376px] flex-col gap-5 p-6 sm:p-8">
+      {/* Recovery Banner when offline / unauthorized */}
+      {!connected && (
+        <section className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-[#D29922]/50 bg-[#BB8009]/10 px-5 py-4">
           <div className="flex items-start gap-3">
-            <Loader2 className="mt-1 h-5 w-5 animate-spin text-[#E2B96F]" />
+            {connectionState === "connecting" ? (
+              <Loader2 className="mt-0.5 h-5 w-5 animate-spin text-[#58A6FF]" />
+            ) : (
+              <ShieldAlert className="mt-0.5 h-5 w-5 text-[#D29922]" />
+            )}
             <div>
-              <StatusBadge tone="slate">
-                <Loader2 className="h-3 w-3 animate-spin" />
-                Connecting
-              </StatusBadge>
-              <h1
-                id="overview-hero-heading"
-                className="mt-3 text-[26px] font-semibold leading-9 tracking-[-0.5px] text-[#F4F4F5] sm:text-[30px] sm:leading-[38px]"
-              >
-                Connecting to the local AegisGraph backend…
-              </h1>
-              <p className="mt-2 text-[14px] text-[#9E9EA9]">
-                Waiting for live responses from <span className="font-mono text-[#F4F4F5]">/graph</span>,{" "}
-                <span className="font-mono text-[#F4F4F5]">/overview</span>, and{" "}
-                <span className="font-mono text-[#F4F4F5]">/guard</span>.
+              <h2 className="text-[14px] font-semibold text-[#E6EDF3]">
+                {connectionState === "connecting"
+                  ? "Connecting to AegisGraph…"
+                  : connectionState === "unauthorized"
+                    ? "Session token missing or invalid"
+                    : "Backend disconnected"}
+              </h2>
+              <p className="mt-0.5 text-[13px] text-[#D29922]">
+                {connectionState === "connecting"
+                  ? "Waiting for responses from the local server."
+                  : connectionState === "unauthorized"
+                    ? "Open the full http://localhost:5173/#admin_token=... link from your terminal, or verify your token in Settings."
+                    : error || "Start the local server (python start.py) and retry."}
               </p>
             </div>
           </div>
-        ) : connectionState === "unauthorized" ? (
-          <>
-            <div className="flex max-w-3xl flex-col gap-4">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <StatusBadge tone="amber">
-                  <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
-                  No access code
-                </StatusBadge>
-                <span className="inline-flex items-center gap-1.5 font-mono text-[12px] text-[#9E9EA9]">
-                  <Clock className="h-3.5 w-3.5" />
-                  {lastRefresh ? formatDateTime(lastRefresh) : "Not available"}
-                </span>
-              </div>
-              <h1
-                id="overview-hero-heading"
-                className="text-[26px] font-semibold leading-9 tracking-[-0.6px] text-[#F4F4F5] sm:text-[30px] sm:leading-[38px]"
+          {connectionState !== "connecting" && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onNavigate("settings")}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#30363D] bg-[#21262D] px-3.5 py-2 text-[12px] font-medium text-[#E6EDF3] transition-colors hover:border-[#8B949E] hover:bg-[#30363D]"
               >
-                AegisGraph is running, but this tab has no access code. Open the link shown in the terminal where you ran python start.py.
-              </h1>
-              <p className="text-[14px] leading-[22px] text-[#9E9EA9]">
-                The local server at <span className="font-mono text-[#F4F4F5]">{API_HOST}</span> answered, but rejected this tab&apos;s request. Paste the full link from the terminal into this tab, or open it directly.
-              </p>
-            </div>
-            <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+                Open diagnostics
+              </button>
               <button
                 type="button"
                 disabled={busy}
                 onClick={onRetry}
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#E2B96F] px-5 py-3 text-[14px] font-medium text-[#140F05] transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F] disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-md bg-[#238636] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#2EA043] disabled:opacity-50"
               >
-                <RefreshCw className={`h-4 w-4 ${busy ? "animate-spin" : ""}`} />
-                Reconnect
+                <RefreshCw className="h-3.5 w-3.5" />
+                Retry connection
               </button>
             </div>
-          </>
-        ) : !connected ? (
-          <>
-            <div className="flex max-w-3xl flex-col gap-4">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <StatusBadge tone="amber">
-                  <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
-                  Backend offline
-                </StatusBadge>
-                <span className="inline-flex items-center gap-1.5 font-mono text-[12px] text-[#9E9EA9]">
-                  <Clock className="h-3.5 w-3.5" />
-                  {lastRefresh ? formatDateTime(lastRefresh) : "Not available"}
-                </span>
+          )}
+        </section>
+      )}
+
+      {/* Top Posture Strip */}
+      <section
+        aria-label="Workspace posture"
+        className={`${GH_CARD} flex flex-wrap items-center justify-between gap-4 px-6 py-4`}
+      >
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-md border border-[#30363D] bg-[#0D1117] text-[#58A6FF]">
+              <Building2 className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div>
+              <div className="text-[11px] text-[#8B949E]">Active organisation / map</div>
+              <div className="text-[14px] font-semibold text-[#E6EDF3]">
+                {graphSource?.label ?? "Sample Organisation"}
               </div>
-              <h1
-                id="overview-hero-heading"
-                className="text-[26px] font-semibold leading-9 tracking-[-0.6px] text-[#F4F4F5] sm:text-[30px] sm:leading-[38px]"
-              >
-                AegisGraph can&apos;t verify current risk while the local backend is disconnected.
-              </h1>
-              <p className="text-[14px] leading-[22px] text-[#9E9EA9]">
-                Start Uvicorn on <span className="font-mono text-[#F4F4F5]">{API_HOST}</span> and retry to load live graph exposure, Guard status, and audit telemetry.
-              </p>
-              {error && (
-                <p className="font-mono text-[12px] text-[#FCA5A5]">{error}</p>
-              )}
             </div>
-            <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={onRetry}
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#E2B96F] px-5 py-3 text-[14px] font-medium text-[#140F05] transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F] disabled:opacity-50"
-              >
-                <RefreshCw className={`h-4 w-4 ${busy ? "animate-spin" : ""}`} />
-                Reconnect
-              </button>
-            </div>
-          </>
-        ) : criticalCount > 0 ? (
-          <>
-            <div className="flex max-w-3xl flex-col gap-4">
-              <div className="flex flex-wrap items-center gap-2.5">
+          </div>
+
+          <span className="hidden h-7 w-px bg-[#30363D] sm:inline-block" aria-hidden="true" />
+
+          <div>
+            <div className="text-[11px] text-[#8B949E]">Runtime Guard</div>
+            <div className="mt-0.5">
+              {!connected || guardOn === null ? (
+                <StatusBadge tone="slate">
+                  <Shield className="h-3 w-3" />
+                  Not available
+                </StatusBadge>
+              ) : guardOn ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#238636]/60 bg-[#238636]/20 px-2.5 py-0.5 text-[12px] font-medium text-[#3FB950]">
+                  <span className="relative flex h-2 w-2" aria-hidden="true">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#3FB950] opacity-75" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-[#3FB950]" />
+                  </span>
+                  Enforcing
+                </span>
+              ) : (
                 <StatusBadge tone="rose">
-                  <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                  {criticalCount} critical exposure{criticalCount === 1 ? "" : "s"}
+                  <ShieldOff className="h-3 w-3" />
+                  Disabled
                 </StatusBadge>
-                <span className="inline-flex items-center gap-1.5 font-mono text-[12px] text-[#9E9EA9]">
-                  <Clock className="h-3.5 w-3.5" />
-                  Last refresh: {lastRefresh ? formatDateTime(lastRefresh) : "Not available"}
-                </span>
-                {graphSource && (
-                  <StatusBadge tone={graphSource.mode === "uploaded" ? "gold" : "slate"}>
-                    {graphSource.mode === "uploaded"
-                      ? `Uploaded: ${graphSource.label}`
-                      : `Graph: ${graphSource.label}`}
-                  </StatusBadge>
-                )}
-                {graphSource?.mode === "uploaded" && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={onRestoreDefaultGraph}
-                    className="inline-flex items-center gap-1 text-[12px] font-medium text-[#E2B96F] hover:underline disabled:opacity-45"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    Restore default
-                  </button>
-                )}
-              </div>
-              <h1
-                id="overview-hero-heading"
-                className="text-[24px] font-semibold leading-8 tracking-[-0.6px] text-[#F4F4F5] sm:text-[28px] sm:leading-[36px]"
-              >
-                Across <span className="font-mono text-[#E2B96F]">{overview?.sources.length ?? 0}</span>{" "}
-                entry points, paths still reach{" "}
-                {criticalCount > 3 ? (
-                  <span className="font-mono text-[#FCA5A5]">
-                    {criticalCount} critical secrets
-                  </span>
-                ) : (
-                  <span className="font-mono text-[#FCA5A5]">
-                    {overview?.critical
-                      .map((id) => graph?.nodes.find((n) => n.id === id)?.label ?? id)
-                      .join(" & ")}
-                  </span>
-                )}
-                .
-              </h1>
-              {overview && criticalCount > 3 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(showAllSecrets ? overview.critical : overview.critical.slice(0, 4)).map(
-                    (id) => (
-                      <span
-                        key={id}
-                        title={graph?.nodes.find((n) => n.id === id)?.label ?? id}
-                        className="rounded border border-[#EF4444]/35 bg-[#2C1116] px-2 py-0.5 font-mono text-[11px] text-[#FCA5A5]"
-                      >
-                        {id}
-                      </span>
-                    ),
-                  )}
-                  {overview.critical.length > 4 && (
-                    <button
-                      type="button"
-                      onClick={() => setShowAllSecrets((v) => !v)}
-                      className="rounded border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-[#E2B96F] hover:bg-white/[0.08]"
-                    >
-                      {showAllSecrets
-                        ? "Show fewer"
-                        : `+${overview.critical.length - 4} more`}
-                    </button>
-                  )}
+              )}
+            </div>
+          </div>
+
+          {lastRefresh && (
+            <>
+              <span className="hidden h-7 w-px bg-[#30363D] md:inline-block" aria-hidden="true" />
+              <div className="hidden md:block">
+                <div className="text-[11px] text-[#8B949E]">Last synced</div>
+                <div className="mt-0.5 font-mono text-[12px] text-[#6E7681] tabular-nums">
+                  {formatDateTime(lastRefresh)}
                 </div>
-              )}
-              <p className="text-[14px] leading-[22px] text-[#9E9EA9]">
-                {guardOn
-                  ? "The guard is on and enforcing all safety rules."
-                  : "The guard is off. Only sign-in and permission checks remain on."}{" "}
-                {cutCount > 0 && (
-                  <>
-                    Suggested fix removes{" "}
-                    <span className="font-mono text-[#F4F4F5]">{cutCount}</span>{" "}
-                    connection{cutCount === 1 ? "" : "s"} to disconnect removable access
-                    (when multiple secrets are combined, this may not be the fewest possible).
-                  </>
-                )}
-              </p>
-              {overview && overview.paths.length > 0 && (
-                <div className="space-y-1.5 pt-1">
-                  {(showAllPaths ? overview.paths : overview.paths.slice(0, 3)).map(
-                    (path, idx) => (
-                      <div
-                        key={idx}
-                        className="flex flex-wrap items-center gap-1.5 font-mono text-[12px] text-[#9E9EA9]"
-                      >
-                        {path.map((hop, hopIdx) => (
-                          <span key={`${hop}-${hopIdx}`} className="inline-flex items-center gap-1.5">
-                            <span
-                              className={
-                                overview.critical.includes(hop)
-                                  ? "text-[#FCA5A5]"
-                                  : hopIdx === 0
-                                    ? "text-[#E2B96F]"
-                                    : "text-[#F4F4F5]"
-                              }
-                            >
-                              {hop}
-                            </span>
-                            {hopIdx < path.length - 1 && (
-                              <ArrowRight className="h-3 w-3 text-[#52525E]" />
-                            )}
-                          </span>
-                        ))}
-                      </div>
-                    ),
-                  )}
-                  {overview.paths.length > 3 && (
-                    <button
-                      type="button"
-                      onClick={() => setShowAllPaths((v) => !v)}
-                      className="pt-0.5 text-[12px] font-medium text-[#E2B96F] hover:underline"
-                    >
-                      {showAllPaths
-                        ? "Show fewer paths"
-                        : `Show all ${overview.paths.length} critical paths`}
-                    </button>
-                  )}
-                </div>
-              )}
-              {overview?.message && (
-                <p className="flex items-center gap-1.5 text-[13px] text-[#FCD34D]">
-                  <AlertTriangle className="h-4 w-4 shrink-0 text-[#F59E0B]" />
-                  {overview.message}
-                </p>
-              )}
-            </div>
-            <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={onOpenImportJson}
-                className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#25252B] bg-[#16161A] px-4 py-3 text-[14px] font-medium text-[#F4F4F5] transition-colors duration-150 hover:border-[#E2B96F]/70 hover:bg-[#1E1E24] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F]"
-              >
-                <Upload className="h-4 w-4 text-[#E2B96F]" />
-                Upload JSON
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate("revocation")}
-                className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#E2B96F] px-5 py-3 text-[14px] font-medium text-[#140F05] transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F]"
-              >
-                <Scissors className="h-4 w-4" />
-                Review cuts
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate("simulator")}
-                className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#25252B] bg-[#16161A] px-4 py-3 text-[14px] font-medium text-[#F4F4F5] transition-colors duration-150 hover:bg-[#1E1E24] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F]"
-              >
-                <FlaskConical className="h-4 w-4 text-[#E2B96F]" />
-                Run demo
-              </button>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="flex max-w-3xl flex-col gap-4">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <StatusBadge tone="emerald">
-                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  Paths severed
-                </StatusBadge>
-                <span className="inline-flex items-center gap-1.5 font-mono text-[12px] text-[#9E9EA9]">
-                  <Clock className="h-3.5 w-3.5" />
-                  Last refresh: {lastRefresh ? formatDateTime(lastRefresh) : "Not available"}
-                </span>
-                {graphSource && (
-                  <StatusBadge tone={graphSource.mode === "uploaded" ? "gold" : "slate"}>
-                    {graphSource.mode === "uploaded"
-                      ? `Uploaded: ${graphSource.label}`
-                      : `Graph: ${graphSource.label}`}
-                  </StatusBadge>
-                )}
-                {graphSource?.mode === "uploaded" && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={onRestoreDefaultGraph}
-                    className="inline-flex items-center gap-1 text-[12px] font-medium text-[#E2B96F] hover:underline disabled:opacity-45"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    Restore default
-                  </button>
-                )}
               </div>
-              <h1
-                id="overview-hero-heading"
-                className="text-[26px] font-semibold leading-9 tracking-[-0.6px] text-[#F4F4F5] sm:text-[30px] sm:leading-[38px]"
-              >
-                No <span className="font-mono text-[#E2B96F]">agent</span>,{" "}
-                <span className="font-mono text-[#E2B96F]">user</span>, or{" "}
-                <span className="font-mono text-[#E2B96F]">device</span> can reach any critical secret.
-              </h1>
-              <p className="text-[14px] leading-[22px] text-[#9E9EA9]">
-                {revokedCount > 0
-                  ? `${revokedCount} cuttable connection${revokedCount === 1 ? " is" : "s are"} currently removed on the live map.`
-                  : "All critical exposure paths are currently isolated."}{" "}
-                {guardOn
-                  ? "The guard is on."
-                  : "The guard is off. Sign-in and permission checks stay on."}
-              </p>
-            </div>
-            <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={onOpenImportJson}
-                className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#25252B] bg-[#16161A] px-4 py-3 text-[14px] font-medium text-[#F4F4F5] transition-colors duration-150 hover:border-[#E2B96F]/70 hover:bg-[#1E1E24]"
-              >
-                <Upload className="h-4 w-4 text-[#E2B96F]" />
-                Upload JSON
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate("simulator")}
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#E2B96F] px-5 py-3 text-[14px] font-medium text-[#140F05] transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F]"
-              >
-                <FlaskConical className="h-4 w-4" />
-                Run attack demo
-              </button>
-            </div>
-          </>
-        )}
+            </>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onNavigate(nextStepCta.tab)}
+          className="inline-flex items-center gap-2 rounded-md border border-[rgba(240,246,252,0.1)] bg-[#238636] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#2EA043]"
+        >
+          <NextIcon className="h-4 w-4" aria-hidden="true" />
+          {nextStepCta.label}
+          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
       </section>
 
-      {/* Hairline-Divided 3-Column Hero Metric Strip (Stitch signature component) */}
-      <section
-        aria-label="Key security metrics"
-        className="grid grid-cols-1 divide-y divide-[#25252B] rounded-xl border border-[#25252B] bg-[#101013] md:grid-cols-3 md:divide-x md:divide-y-0"
-      >
-        <article className="flex flex-col justify-between gap-6 p-7">
-          <header className="flex items-center justify-between gap-2">
-            <h2 className="text-[12px] font-medium tracking-[0.25px] text-[#9E9EA9]">
-              Critical secrets reachable
+      {/* First-Run / First-Win Onboarding Strip */}
+      {connected && (audit.length === 0 || !graph || graph.nodes.length === 0) && (
+        <section
+          aria-label="Quick start actions"
+          className={`${GH_CARD} aegis-step-in flex flex-wrap items-center justify-between gap-4 border-[#2F81F7]/50 px-6 py-4`}
+        >
+          <div>
+            <h2 className="text-[14px] font-semibold text-[#E6EDF3]">
+              Get your first win in 30 seconds
             </h2>
+            <p className="mt-0.5 text-[12px] text-[#8B949E]">
+              Run a simulated prompt-injection attack, restore the sample map, or upload your own JSON graph.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => onNavigate("simulator")}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#F85149]/50 bg-[#DA3633]/15 px-3.5 py-2 text-[12px] font-medium text-[#F85149] transition-colors hover:bg-[#DA3633]/25"
+            >
+              <Play className="h-3.5 w-3.5" />
+              Run Sample Attack
+            </button>
+            <button
+              type="button"
+              onClick={onRestoreDefaultGraph}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#30363D] bg-[#21262D] px-3.5 py-2 text-[12px] font-medium text-[#E6EDF3] transition-colors hover:border-[#8B949E] hover:bg-[#30363D]"
+            >
+              <RotateCcw className="h-3.5 w-3.5 text-[#8B949E]" />
+              Restore Sample Graph
+            </button>
+            <button
+              type="button"
+              onClick={onOpenImportJson}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#30363D] bg-[#21262D] px-3.5 py-2 text-[12px] font-medium text-[#E6EDF3] transition-colors hover:border-[#8B949E] hover:bg-[#30363D]"
+            >
+              <Upload className="h-3.5 w-3.5 text-[#8B949E]" />
+              Import JSON
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* 4 KPI Cards (tabular-nums) */}
+      <section
+        aria-label="Key posture metrics"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+      >
+        <article
+          className={`aegis-step-in flex flex-col justify-between gap-4 rounded-md border bg-[#161B22] p-5 transition-colors duration-150 ${
+            connected && criticalCount > 0
+              ? "border-[#F85149]/50 hover:border-[#F85149]"
+              : "border-[#30363D] hover:border-[#484F58]"
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[12px] font-medium text-[#8B949E]">
+              Critical secrets reachable
+            </span>
             <ShieldAlert
-              className={`h-[18px] w-[18px] ${
+              className={`h-4 w-4 ${
                 !connected
-                  ? "text-[#9E9EA9]"
+                  ? "text-[#6E7681]"
                   : criticalCount > 0
-                    ? "text-[#EF4444]"
-                    : "text-[#22C55E]"
+                    ? "text-[#F85149]"
+                    : "text-[#3FB950]"
               }`}
-              aria-hidden="true"
             />
-          </header>
-          <div className="flex items-end justify-between gap-3">
-            <span className="font-sans text-[52px] font-semibold leading-[56px] tracking-[-1.5px] text-[#F4F4F5] tabular-nums">
+          </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-[36px] font-semibold leading-none tracking-tight text-[#E6EDF3] tabular-nums">
               {connected ? criticalCount : "—"}
             </span>
             <span
-              title={
-                connected && criticalCount > 0
-                  ? overview?.critical.join(", ")
-                  : undefined
-              }
-              className={`max-w-[200px] truncate font-mono text-[12px] ${
+              className={`truncate font-mono text-[11px] ${
                 !connected
-                  ? "text-[#9E9EA9]"
+                  ? "text-[#6E7681]"
                   : criticalCount > 0
-                    ? "text-[#FCA5A5]"
-                    : "text-[#86EFAC]"
+                    ? "text-[#F85149]"
+                    : "text-[#3FB950]"
               }`}
             >
               {!connected
-                ? "Not available"
-                : criticalCount > 2
-                  ? `${overview!.critical.slice(0, 2).join(", ")} +${criticalCount - 2}`
-                  : criticalCount > 0
-                    ? overview?.critical.join(", ")
-                    : "Isolated"}
+                ? "Offline"
+                : criticalCount > 0
+                  ? overview?.critical.slice(0, 2).join(", ")
+                  : "Isolated"}
             </span>
           </div>
         </article>
 
-        <article className="flex flex-col justify-between gap-6 p-7">
-          <header className="flex items-center justify-between gap-2">
-            <h2 className="text-[12px] font-medium tracking-[0.25px] text-[#9E9EA9]">
+        <article
+          style={{ animationDelay: "60ms" }}
+          className={`${GH_CARD} aegis-step-in flex flex-col justify-between gap-4 p-5`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[12px] font-medium text-[#8B949E]">
+              High secrets reachable
+            </span>
+            <Scissors className="h-4 w-4 text-[#D29922]" />
+          </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-[36px] font-semibold leading-none tracking-tight text-[#E6EDF3] tabular-nums">
+              {connected ? highCount : "—"}
+            </span>
+            <span className="font-mono text-[11px] text-[#D29922] tabular-nums">
+              {connected ? `${cutCount} suggested cuts` : "Offline"}
+            </span>
+          </div>
+        </article>
+
+        <article
+          style={{ animationDelay: "120ms" }}
+          className={`${GH_CARD} aegis-step-in flex flex-col justify-between gap-4 p-5`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[12px] font-medium text-[#8B949E]">
               Active connections
-            </h2>
-            <GitBranch className="h-[18px] w-[18px] text-[#E2B96F]" aria-hidden="true" />
-          </header>
-          <div className="flex items-end justify-between gap-3">
-            <span className="font-sans text-[52px] font-semibold leading-[56px] tracking-[-1.5px] text-[#F4F4F5] tabular-nums">
+            </span>
+            <GitBranch className="h-4 w-4 text-[#58A6FF]" />
+          </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-[36px] font-semibold leading-none tracking-tight text-[#E6EDF3] tabular-nums">
               {connected && graph ? graph.edges.length : "—"}
             </span>
-            <span className="text-right font-mono text-[12px] text-[#9E9EA9]">
+            <span className="font-mono text-[11px] text-[#8B949E] tabular-nums">
               {connected && graph
-                ? `${pad2(graph.nodes.length)} nodes · ${revokedCount} revoked`
-                : "Not available"}
+                ? `${pad2(graph.nodes.length)} nodes · ${revokedCount} cut`
+                : "Offline"}
             </span>
           </div>
         </article>
 
-        <article className="flex flex-col justify-between gap-6 p-7">
-          <header className="flex items-center justify-between gap-2">
-            <h2 className="text-[12px] font-medium tracking-[0.25px] text-[#9E9EA9]">
+        <article
+          style={{ animationDelay: "180ms" }}
+          className={`${GH_CARD} aegis-step-in flex flex-col justify-between gap-4 p-5`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[12px] font-medium text-[#8B949E]">
               Blocked calls (live audit)
-            </h2>
-            <ShieldCheck className="h-[18px] w-[18px] text-[#22C55E]" aria-hidden="true" />
-          </header>
-          <div className="flex items-end justify-between gap-3">
-            <span className="font-sans text-[52px] font-semibold leading-[56px] tracking-[-1.5px] text-[#F4F4F5] tabular-nums">
+            </span>
+            <ShieldCheck className="h-4 w-4 text-[#3FB950]" />
+          </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-[36px] font-semibold leading-none tracking-tight text-[#E6EDF3] tabular-nums">
               {connected ? blockedCount : "—"}
             </span>
-            <span className="font-mono text-[12px] text-[#86EFAC]">
-              {connected ? `${audit.length} total logged` : "Not available"}
+            <span className="font-mono text-[11px] text-[#3FB950] tabular-nums">
+              {connected ? `${audit.length} total logged` : "Offline"}
             </span>
           </div>
         </article>
       </section>
 
-      {/* Secondary Status Strip (preserves all metadata from previous Overview + separate high secret count) */}
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        <div className="rounded-lg border border-[#25252B] bg-[#101013] px-4 py-3">
-          <div className="text-[11px] text-[#9E9EA9]">Connection</div>
-          <div className="mt-1.5">
-            {connected ? (
-              <StatusBadge tone="emerald">
-                <Wifi className="h-3 w-3" />
-                Connected
-              </StatusBadge>
-            ) : connectionState === "connecting" ? (
-              <StatusBadge tone="slate">
-                <Loader2 className="h-3 w-3 animate-spin" />
-                Connecting
-              </StatusBadge>
-            ) : connectionState === "unauthorized" ? (
-              <StatusBadge tone="amber">
-                <ShieldAlert className="h-3 w-3" />
-                No access code
-              </StatusBadge>
-            ) : (
-              <StatusBadge tone="rose">
-                <WifiOff className="h-3 w-3" />
-                Offline
-              </StatusBadge>
-            )}
-          </div>
-        </div>
-
-        <div className="rounded-lg border border-[#25252B] bg-[#101013] px-4 py-3">
-          <div className="text-[11px] text-[#9E9EA9]">Guard state</div>
-          <div className="mt-1.5">
-            {!connected || guardOn === null ? (
-              <StatusBadge tone="slate">
-                <Shield className="h-3 w-3" />
-                Not available
-              </StatusBadge>
-            ) : guardOn ? (
-              <StatusBadge tone="emerald">
-                <ShieldCheck className="h-3 w-3" />
-                ON
-              </StatusBadge>
-            ) : (
-              <StatusBadge tone="amber">
-                <ShieldAlert className="h-3 w-3" />
-                OFF
-              </StatusBadge>
-            )}
-          </div>
-        </div>
-
-        <div
-          className="rounded-lg border border-[#25252B] bg-[#101013] px-4 py-3"
-          title={
-            connected && highCount > 0 ? overview?.high.join(", ") : undefined
-          }
-        >
-          <div className="text-[11px] text-[#9E9EA9]">High secrets reachable</div>
-          <div
-            className={`mt-1 font-mono text-[18px] font-semibold tabular-nums ${
-              !connected
-                ? "text-[#9E9EA9]"
-                : highCount > 0
-                  ? "text-[#FCD34D]"
-                  : "text-[#F4F4F5]"
-            }`}
-          >
-            {connected ? pad2(highCount) : "—"}
-          </div>
-        </div>
-
-        <div className="rounded-lg border border-[#25252B] bg-[#101013] px-4 py-3">
-          <div className="text-[11px] text-[#9E9EA9]">Fixes suggested</div>
-          <div className="mt-1 font-mono text-[18px] font-semibold text-[#E2B96F] tabular-nums">
-            {connected ? pad2(cutCount) : "—"}
-          </div>
-        </div>
-
-        <div className="rounded-lg border border-[#25252B] bg-[#101013] px-4 py-3">
-          <div className="text-[11px] text-[#9E9EA9]">Nodes in graph</div>
-          <div className="mt-1 font-mono text-[18px] font-semibold text-[#F4F4F5] tabular-nums">
-            {connected && graph ? pad2(graph.nodes.length) : "—"}
-          </div>
-        </div>
-      </section>
-
-      {/* Recommended Revocations + Live Audit Chart */}
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="flex flex-col rounded-xl border border-[#25252B] bg-[#101013] p-6">
-          <div className="flex items-center justify-between gap-2 border-b border-[#25252B] pb-4">
-            <h2 className="text-[16px] font-semibold text-[#F4F4F5]">
-              Recommended revocations
-            </h2>
-            <button
-              type="button"
-              onClick={() => onNavigate("revocation")}
-              className="inline-flex items-center gap-1 text-[12px] font-medium text-[#E2B96F] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F]"
-            >
-              Analyze
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-          {!connected ? (
-            <p className="mt-4 text-[13px] text-[#9E9EA9]">
-              {connectionState === "unauthorized"
-                ? "Open the link with the access code to view suggested fixes."
-                : "Not available while disconnected."}
-            </p>
-          ) : (overview?.revocations.length ?? 0) === 0 ? (
-            <p className="mt-4 flex items-center gap-2 text-[13px] text-[#86EFAC]">
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-              No connections need to be removed right now.
-            </p>
-          ) : (
-            <div className="mt-4 space-y-2">
-              {overview!.revocations.map(([u, v]) => (
-                <div
-                  key={`${u}->${v}`}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-[#EF4444]/40 bg-[#2C1116] px-3.5 py-2.5 font-mono text-[13px] text-[#FCA5A5]"
-                >
-                  <span className="inline-flex items-center gap-2 truncate">
-                    <Scissors className="h-3.5 w-3.5 shrink-0 text-[#EF4444]" />
-                    {u} → {v}
-                  </span>
-                  <StatusBadge tone="gold">Can remove</StatusBadge>
-                </div>
-              ))}
+      {/* 2-Column Lower Section: Recent Audit Activity + Masked Vertical Rule Stack */}
+      <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Left: Recent Audit Entries */}
+        <div className={`${GH_CARD} flex flex-col overflow-hidden lg:col-span-7`}>
+          <header className="flex items-center justify-between border-b border-[#30363D] px-5 py-3.5">
+            <h2 className="text-[14px] font-semibold text-[#E6EDF3]">Recent audit entries</h2>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={onOpenImportJson}
+                className="rounded-md border border-[#30363D] bg-[#21262D] px-2.5 py-1 text-[11px] font-medium text-[#E6EDF3] transition-colors hover:border-[#8B949E] hover:bg-[#30363D]"
+              >
+                Import JSON
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate("audit")}
+                className="inline-flex items-center gap-1 text-[12px] font-medium text-[#58A6FF] hover:underline"
+              >
+                Full audit
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
             </div>
-          )}
+          </header>
 
-          <div className="mt-6 border-t border-[#25252B] pt-4">
-            <h3 className="text-[12px] font-medium tracking-[0.25px] text-[#9E9EA9]">
-              Recent denials ({recentDenials.length})
-            </h3>
-            {recentDenials.length === 0 ? (
-              <p className="mt-2 text-[13px] text-[#9E9EA9]">
-                No denied calls recorded in the audit log yet.
+          {recentActivity.length === 0 ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-12 text-center">
+              <p className="text-[14px] font-semibold text-[#E6EDF3]">
+                {connected ? "No tool calls recorded yet" : "Unable to load recent activity"}
               </p>
-            ) : (
-              <div className="mt-2.5 space-y-1.5">
-                {recentDenials.map((entry) => (
+              <p className="max-w-sm text-[12px] text-[#8B949E]">
+                {connected
+                  ? "Run a sample attack in Simulate to watch deterministic rules evaluate every tool call."
+                  : "Start the local server and click Retry."}
+              </p>
+            </div>
+          ) : (
+            <div className="divide-y divide-[#21262D]">
+              {recentActivity.map((entry) => {
+                const meta = getRuleMeta(entry.rule);
+                const isNew = newRowIds.has(entry.id);
+                return (
                   <button
                     key={entry.id}
                     type="button"
                     onClick={() => onOpenAuditEntry(entry)}
-                    className="flex w-full items-center justify-between gap-2 rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-left text-[12px] transition-colors duration-150 hover:bg-[#1E1E24]"
+                    className={`flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors duration-150 hover:bg-[#21262D]/60 ${
+                      isNew ? "aegis-row-new" : ""
+                    }`}
                   >
-                    <span className="inline-flex min-w-0 items-center gap-2 text-[#E2B96F]">
-                      <ShieldOff className="h-3.5 w-3.5 shrink-0 text-[#EF4444]" />
-                      <span className="truncate">{getRuleMeta(entry.rule).label}</span>
-                      <span className="hidden shrink-0 font-mono text-[10px] text-[#71717A] sm:inline">
-                        {entry.rule}
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="shrink-0 font-mono text-[11px] text-[#6E7681] tabular-nums">
+                        {formatUtcTime(entry.time)}
                       </span>
-                    </span>
-                    <span className="shrink-0 font-mono text-[#9E9EA9]">
-                      {entry.tool}
-                    </span>
+                      <span className="truncate font-mono text-[12px] font-medium text-[#E6EDF3]">
+                        {entry.agent} → {entry.tool}
+                      </span>
+                      <span className="hidden truncate text-[12px] text-[#8B949E] xl:inline">
+                        {meta.label}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="hidden font-mono text-[11px] text-[#6E7681] tabular-nums sm:inline">
+                        {formatLatency(entry.latency_ms)}
+                      </span>
+                      <StatusBadge tone={entry.allowed ? "emerald" : "rose"}>
+                        {entry.allowed ? (
+                          <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                        ) : (
+                          <ShieldOff className="h-3 w-3" aria-hidden="true" />
+                        )}
+                        {entry.allowed ? "Allowed" : "Blocked"}
+                      </StatusBadge>
+                    </div>
                   </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="flex flex-col rounded-xl border border-[#25252B] bg-[#101013] p-6">
-          <div className="flex items-center justify-between border-b border-[#25252B] pb-4">
-            <h2 className="text-[16px] font-semibold text-[#F4F4F5]">
-              Decisions by rule (live audit)
-            </h2>
-            <span className="font-mono text-[12px] text-[#9E9EA9]">
-              {audit.length} total
-            </span>
-          </div>
-          {ruleChartData.length === 0 ? (
-            <div className="flex flex-1 items-center justify-center py-12 text-center text-[13px] text-[#9E9EA9]">
-              No audit events yet. Run a demo in Test Lab to populate this chart.
-            </div>
-          ) : (
-            <div className="mt-4 h-56 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={ruleChartData} margin={{ top: 8, right: 10, bottom: 8, left: -20 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#25252B" vertical={false} />
-                  <XAxis
-                    dataKey="shortLabel"
-                    tick={{ fill: "#9E9EA9", fontSize: 11 }}
-                    axisLine={{ stroke: "#25252B" }}
-                    tickLine={false}
-                    interval={0}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    tick={{ fill: "#9E9EA9", fontSize: 11 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    formatter={(value) => [value ?? 0, "Decisions"]}
-                    labelFormatter={(_label, payload) =>
-                      payload && payload[0]?.payload?.rule
-                        ? String(payload[0].payload.rule)
-                        : ""
-                    }
-                    contentStyle={{
-                      backgroundColor: "#101013",
-                      border: "1px solid #52525E",
-                      borderRadius: "8px",
-                      fontSize: "12px",
-                      color: "#F4F4F5",
-                    }}
-                  />
-                  <Bar dataKey="count" radius={[4, 4, 0, 0]}>
-                    {ruleChartData.map((row, idx) => (
-                      <Cell key={idx} fill={row.allowed ? "#22C55E" : "#EF4444"} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+                );
+              })}
             </div>
           )}
         </div>
-      </section>
 
-      {/* Recent Activity Feed (Stitch overview list design) */}
-      <section className="overflow-hidden rounded-xl border border-[#25252B] bg-[#101013]">
-        <header className="flex items-center justify-between gap-4 border-b border-[#25252B] px-6 py-4">
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-[16px] font-semibold text-[#F4F4F5]">Recent activity</h2>
-            <span className="font-mono text-[12px] text-[#9E9EA9]">
-              {connected
-                ? "Live"
-                : connectionState === "unauthorized"
-                  ? "No access code"
-                  : "Offline"}
+        {/* Right: Framer-style Masked Vertical Trigger/Rule Stack */}
+        <div
+          className={`${GH_CARD} flex flex-col p-5 lg:col-span-5`}
+          onMouseEnter={() => setStackPaused(true)}
+          onMouseLeave={() => setStackPaused(false)}
+          onFocusCapture={() => setStackPaused(true)}
+          onBlurCapture={() => setStackPaused(false)}
+        >
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="text-[13px] font-semibold text-[#E6EDF3]">
+              Deterministic guard rules
+            </h2>
+            <span className="font-mono text-[11px] text-[#6E7681] tabular-nums">
+              {stackPaused ? "Paused" : "Cycling"} · {activeRuleIdx + 1}/{POLICY_RULES.length}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate("audit")}
-            className="inline-flex items-center gap-1 rounded px-2 py-1 text-[12px] font-medium text-[#E2B96F] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E2B96F]"
-          >
-            View full audit
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
-        </header>
 
-        {recentActivity.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-2 px-6 py-12 text-center">
-            <p className="text-[15px] font-semibold text-[#F4F4F5]">
-              {connected ? "No tool calls recorded yet" : "Unable to load recent activity"}
-            </p>
-            <p className="max-w-md text-[13px] text-[#9E9EA9]">
-              {connected
-                ? "Run the attack or normal demo in Test Lab to see how AegisGraph evaluates agent tool calls in real time."
-                : connectionState === "unauthorized"
-                  ? "AegisGraph is running, but this tab has no access code. Open the link shown in the terminal where you ran python start.py."
-                  : "Backend disconnected. Start the local server and click Refresh."}
-            </p>
+          <div className="aegis-mask-y relative h-[236px] overflow-hidden px-1">
+            <div
+              className="flex flex-col gap-3 transition-transform duration-700 ease-[var(--ease-out-expo)] motion-reduce:transition-none"
+              style={{ transform: `translateY(${72 - activeRuleIdx * 98}px)` }}
+            >
+              {POLICY_RULES.map((rule, idx) => {
+                const focused = idx === activeRuleIdx;
+                const active = guardOn === null ? rule.alwaysOn : rule.alwaysOn || guardOn;
+                return (
+                  <button
+                    key={rule.code}
+                    type="button"
+                    data-active={focused}
+                    onMouseEnter={() => setActiveRuleIdx(idx)}
+                    onClick={() => onNavigate("guard")}
+                    className={`aegis-focus-card flex h-[86px] shrink-0 w-full flex-col justify-center rounded-md border px-4 text-left ${
+                      focused
+                        ? "border-[#2F81F7] bg-[#21262D]"
+                        : "border-[#30363D] bg-[#0D1117] opacity-70 hover:opacity-100"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-[13px] font-medium text-[#E6EDF3]">
+                        {rule.label}
+                      </span>
+                      <span
+                        className={`shrink-0 font-mono text-[10px] ${
+                          active ? "text-[#3FB950]" : "text-[#D29922]"
+                        }`}
+                      >
+                        {active ? "ENFORCED" : "PAUSED"}
+                      </span>
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-[11px] leading-4 text-[#8B949E]">
+                      {rule.description}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        ) : (
-          <div className="divide-y divide-[#25252B]">
-            {recentActivity.map((entry) => {
-              const meta = getRuleMeta(entry.rule);
-              return (
-                <button
-                  key={entry.id}
-                  type="button"
-                  onClick={() => onOpenAuditEntry(entry)}
-                  className="flex w-full items-center justify-between gap-4 px-6 py-4 text-left transition-colors duration-150 hover:bg-[#16161A] focus-visible:bg-[#1E1E24] focus-visible:outline-none"
-                >
-                  <div className="flex min-w-0 items-center gap-4">
-                    <span className="shrink-0 font-mono text-[12px] text-[#9E9EA9] tabular-nums">
-                      {formatUtcTime(entry.time)}
-                    </span>
-                    <span className="truncate font-mono text-[13px] font-medium text-[#F4F4F5]">
-                      {entry.agent} → {entry.tool}
-                    </span>
-                    <span className="hidden truncate text-[13px] text-[#9E9EA9] md:inline">
-                      {meta.label}
-                    </span>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2.5">
-                    <span className="hidden font-mono text-[12px] text-[#9E9EA9] tabular-nums sm:inline">
-                      {formatLatency(entry.latency_ms)}
-                    </span>
-                    <span
-                      className={`rounded border border-[#25252B] bg-[#1E1E24] px-2 py-0.5 font-mono text-[12px] font-medium ${
-                        entry.allowed ? "text-[#9E9EA9]" : "text-[#E2B96F]"
-                      }`}
-                    >
-                      {entry.rule}
-                    </span>
-                    <StatusBadge tone={entry.allowed ? "emerald" : "rose"}>
-                      {entry.allowed ? (
-                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      ) : (
-                        <ShieldOff className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                      {entry.allowed ? "Allowed" : "Blocked"}
-                    </StatusBadge>
-                  </div>
-                </button>
-              );
-            })}
+
+          <div className="mt-3 flex items-center justify-between border-t border-[#30363D] pt-3 text-[12px]">
+            <span className="text-[#8B949E]">No AI makes security decisions</span>
+            <button
+              type="button"
+              onClick={() => onNavigate("guard")}
+              className="inline-flex items-center gap-1 font-medium text-[#58A6FF] hover:underline"
+            >
+              Manage rules
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
           </div>
-        )}
+        </div>
       </section>
     </div>
   );

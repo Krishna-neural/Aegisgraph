@@ -57,9 +57,9 @@ import { StatusBadge } from "./StatusBadge";
 const NODE_TYPES_ORDER: NodeType[] = ["user", "device", "agent", "token", "tool", "secret"];
 
 const TYPE_META: Record<NodeType, { label: string; color: string; bg: string; icon: typeof User }> = {
-  user: { label: "User", color: "#93C5FD", bg: "#142033", icon: User },
+  user: { label: "User", color: "#79C0FF", bg: "#142033", icon: User },
   device: { label: "Device", color: "#CBD5E1", bg: "#1B1E26", icon: Laptop },
-  agent: { label: "Agent", color: "#E2B96F", bg: "#261E11", icon: Bot },
+  agent: { label: "Agent", color: "#2F81F7", bg: "#261E11", icon: Bot },
   token: { label: "Token", color: "#C4B5FD", bg: "#1E1630", icon: KeyRound },
   tool: { label: "Tool", color: "#7DD3FC", bg: "#11222C", icon: Wrench },
   secret: { label: "Secret", color: "#FCA5A5", bg: "#2B1418", icon: ShieldAlert },
@@ -78,19 +78,19 @@ function StudioNode({ data }: NodeProps<Node<BuilderNodeData>>) {
   return (
     <div
       className={`rounded-lg border px-2.5 py-2 shadow-sm transition-colors ${
-        data.selectedNode ? "border-[#E2B96F] ring-2 ring-[#E2B96F]/30" : "border-white/[0.12]"
+        data.selectedNode ? "border-[#2F81F7] ring-2 ring-[#2F81F7]/30" : "border-white/[0.12]"
       }`}
       style={{ backgroundColor: meta.bg, width: data.compact ? 148 : 204 }}
     >
-      <Handle type="target" position={Position.Left} className="!h-2 !w-2 !bg-[#E2B96F]" />
+      <Handle type="target" position={Position.Left} className="!h-2 !w-2 !bg-[#2F81F7]" />
       <div className="flex items-center gap-1.5">
         <Icon className="h-3.5 w-3.5 shrink-0" style={{ color: meta.color }} />
-        <span className="truncate font-mono text-[12px] font-medium text-[#FAFAFA]">
+        <span className="truncate font-mono text-[12px] font-medium text-[#E6EDF3]">
           {data.compact ? data.node.id : data.node.label || data.node.id}
         </span>
       </div>
       {!data.compact && (
-        <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-[#9E9EA9]">
+        <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-[#8B949E]">
           <span className="truncate font-mono">{data.node.id}</span>
           {data.node.sensitivity === "critical" && (
             <span className="rounded bg-[#EF4444]/20 px-1 text-[#FCA5A5]">critical</span>
@@ -99,14 +99,14 @@ function StudioNode({ data }: NodeProps<Node<BuilderNodeData>>) {
             <span className="rounded bg-[#F59E0B]/20 px-1 text-[#FCD34D]">untrusted</span>
           )}
           {data.node.external && (
-            <span className="rounded bg-[#E2B96F]/20 px-1 text-[#E2B96F]">external</span>
+            <span className="rounded bg-[#2F81F7]/20 px-1 text-[#2F81F7]">external</span>
           )}
           {data.department && (
             <span className="rounded bg-white/[0.08] px-1 text-[#D4D4D8]">{data.department}</span>
           )}
         </div>
       )}
-      <Handle type="source" position={Position.Right} className="!h-2 !w-2 !bg-[#E2B96F]" />
+      <Handle type="source" position={Position.Right} className="!h-2 !w-2 !bg-[#2F81F7]" />
     </div>
   );
 }
@@ -692,12 +692,12 @@ function StudioInner({
       .map((e) => {
         const isSel = selectedEdgePair?.[0] === e.source && selectedEdgePair?.[1] === e.target;
         const edgeColor = isSel
-          ? "#E2B96F"
+          ? "#2F81F7"
           : !e.revocable
             ? "#EF4444"
             : e.required
               ? "#F59E0B"
-              : "#71717A";
+              : "#6E7681";
         return {
           id: `${e.source}->${e.target}`,
           source: e.source,
@@ -737,7 +737,7 @@ function StudioInner({
 
   if (!connected) {
     return (
-      <div className="flex h-full items-center justify-center p-8 text-center text-[13px] text-[#9E9EA9]">
+      <div className="flex h-full items-center justify-center p-8 text-center text-[13px] text-[#8B949E]">
         {connectionState === "unauthorized"
           ? "AegisGraph is running, but this tab has no access code. Open the link shown in the terminal where you ran python start.py."
           : "Backend disconnected. Start Uvicorn to open My Organisation."}
@@ -746,11 +746,11 @@ function StudioInner({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#09090B]">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#0D1117]">
       {/* Top Studio Bar */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#25252B] bg-[#0C0C0F] px-4 py-2.5">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#30363D] bg-[#010409] px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          <Building2 className="h-4 w-4 text-[#E2B96F]" />
+          <Building2 className="h-4 w-4 text-[#2F81F7]" />
           <select
             aria-label="Select organisation"
             value={selectedOrgId}
@@ -759,7 +759,7 @@ function StudioInner({
               setSelectedVersionId("");
               setSelectedOrgId(e.target.value);
             }}
-            className="h-8 rounded-lg border border-[#25252B] bg-[#16161A] px-2.5 text-[12px] font-medium text-[#FAFAFA] focus:border-[#E2B96F] focus:outline-none"
+            className="h-8 rounded-lg border border-[#30363D] bg-[#21262D] px-2.5 text-[12px] font-medium text-[#E6EDF3] focus:border-[#2F81F7] focus:outline-none"
           >
             {orgs.map((o) => (
               <option key={o.organisation_id} value={o.organisation_id}>
@@ -770,7 +770,7 @@ function StudioInner({
           <button
             type="button"
             onClick={() => setCreateOpen(true)}
-            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#25252B] bg-[#16161A] px-2.5 text-[12px] text-[#E2B96F] hover:bg-[#1E1E24]"
+            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#30363D] bg-[#21262D] px-2.5 text-[12px] text-[#2F81F7] hover:bg-[#30363D]"
           >
             <Plus className="h-3.5 w-3.5" />
             New org
@@ -783,7 +783,7 @@ function StudioInner({
               setSelectedVersionId(e.target.value);
               if (orgDetail) void loadOrgDetail(orgDetail.organisation_id, e.target.value);
             }}
-            className="h-8 rounded-lg border border-[#25252B] bg-[#16161A] px-2.5 font-mono text-[11px] text-[#D4D4D8] focus:border-[#E2B96F] focus:outline-none"
+            className="h-8 rounded-lg border border-[#30363D] bg-[#21262D] px-2.5 font-mono text-[11px] text-[#D4D4D8] focus:border-[#2F81F7] focus:outline-none"
           >
             {(orgDetail?.versions ?? []).map((v) => {
               const usedInApp = isVersionUsedInApp(v.graph_label);
@@ -806,7 +806,7 @@ function StudioInner({
               type="button"
               onClick={() => setDeleteOpen(true)}
               aria-label="Delete organisation"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#25252B] bg-[#16161A] text-[#9E9EA9] hover:border-[#EF4444]/60 hover:text-[#FCA5A5]"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#30363D] bg-[#21262D] text-[#8B949E] hover:border-[#EF4444]/60 hover:text-[#FCA5A5]"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
@@ -814,12 +814,12 @@ function StudioInner({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <div className="flex rounded-lg border border-[#25252B] bg-[#16161A] p-0.5 text-[11px]">
+          <div className="flex rounded-lg border border-[#30363D] bg-[#21262D] p-0.5 text-[11px]">
             <button
               type="button"
               onClick={() => setEditorMode("visual")}
               className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium ${
-                editorMode === "visual" ? "bg-[#E2B96F] text-[#140F05]" : "text-[#9E9EA9] hover:text-[#FAFAFA]"
+                editorMode === "visual" ? "bg-[#2F81F7] text-white" : "text-[#8B949E] hover:text-[#E6EDF3]"
               }`}
             >
               <GitBranch className="h-3 w-3" />
@@ -829,7 +829,7 @@ function StudioInner({
               type="button"
               onClick={() => setEditorMode("json")}
               className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium ${
-                editorMode === "json" ? "bg-[#E2B96F] text-[#140F05]" : "text-[#9E9EA9] hover:text-[#FAFAFA]"
+                editorMode === "json" ? "bg-[#2F81F7] text-white" : "text-[#8B949E] hover:text-[#E6EDF3]"
               }`}
             >
               <Code2 className="h-3 w-3" />
@@ -842,7 +842,7 @@ function StudioInner({
             disabled={historyPast.length === 0}
             onClick={handleUndo}
             aria-label="Undo"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#25252B] bg-[#16161A] text-[#D4D4D8] disabled:opacity-40"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#30363D] bg-[#21262D] text-[#D4D4D8] disabled:opacity-40"
           >
             <Undo2 className="h-3.5 w-3.5" />
           </button>
@@ -851,7 +851,7 @@ function StudioInner({
             disabled={historyFuture.length === 0}
             onClick={handleRedo}
             aria-label="Redo"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#25252B] bg-[#16161A] text-[#D4D4D8] disabled:opacity-40"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#30363D] bg-[#21262D] text-[#D4D4D8] disabled:opacity-40"
           >
             <Redo2 className="h-3.5 w-3.5" />
           </button>
@@ -859,7 +859,7 @@ function StudioInner({
             type="button"
             disabled={busy}
             onClick={() => void handleValidate()}
-            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#25252B] bg-[#16161A] px-2.5 text-[12px] font-medium text-[#FAFAFA] hover:bg-[#1E1E24] disabled:opacity-45"
+            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#30363D] bg-[#21262D] px-2.5 text-[12px] font-medium text-[#E6EDF3] hover:bg-[#30363D] disabled:opacity-45"
           >
             <CheckCircle2 className="h-3.5 w-3.5 text-[#22C55E]" />
             Validate
@@ -868,7 +868,7 @@ function StudioInner({
             type="button"
             disabled={busy || !orgDetail}
             onClick={() => void handleSaveVersion()}
-            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E2B96F]/50 bg-[#E2B96F]/10 px-2.5 text-[12px] font-medium text-[#E2B96F] hover:bg-[#E2B96F]/20 disabled:opacity-45"
+            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#2F81F7]/50 bg-[#2F81F7]/10 px-2.5 text-[12px] font-medium text-[#2F81F7] hover:bg-[#2F81F7]/20 disabled:opacity-45"
           >
             <Save className="h-3.5 w-3.5" />
             Save version
@@ -877,7 +877,7 @@ function StudioInner({
             type="button"
             disabled={busy || !selectedVersionId || dirty}
             onClick={() => void handleActivate()}
-            className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#E2B96F] px-3 text-[12px] font-semibold text-[#140F05] hover:opacity-90 disabled:opacity-45"
+            className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#2F81F7] px-3 text-[12px] font-semibold text-white hover:opacity-90 disabled:opacity-45"
           >
             <Zap className="h-3.5 w-3.5" />
             Activate
@@ -893,13 +893,13 @@ function StudioInner({
                 setShowAnalysisPanel(true);
               }
             }}
-            className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[12px] hover:bg-[#1E1E24] ${
+            className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[12px] hover:bg-[#30363D] ${
               inspectorOpen && showAnalysisPanel
-                ? "border-[#E2B96F]/60 bg-[#E2B96F]/15 text-[#F5DFB0]"
-                : "border-[#25252B] bg-[#16161A] text-[#D4D4D8]"
+                ? "border-[#2F81F7]/60 bg-[#2F81F7]/15 text-[#79C0FF]"
+                : "border-[#30363D] bg-[#21262D] text-[#D4D4D8]"
             }`}
           >
-            <Scissors className="h-3.5 w-3.5 text-[#E2B96F]" />
+            <Scissors className="h-3.5 w-3.5 text-[#2F81F7]" />
             Analysis
           </button>
           <button
@@ -908,10 +908,10 @@ function StudioInner({
               setShowAnalysisPanel(false);
               setInspectorOpen((v) => !v);
             }}
-            className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[12px] hover:bg-[#1E1E24] ${
+            className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[12px] hover:bg-[#30363D] ${
               inspectorOpen && !showAnalysisPanel
-                ? "border-[#E2B96F]/60 bg-[#E2B96F]/15 text-[#F5DFB0]"
-                : "border-[#25252B] bg-[#16161A] text-[#D4D4D8]"
+                ? "border-[#2F81F7]/60 bg-[#2F81F7]/15 text-[#79C0FF]"
+                : "border-[#30363D] bg-[#21262D] text-[#D4D4D8]"
             }`}
           >
             Details
@@ -944,9 +944,9 @@ function StudioInner({
       {/* Main Studio Body */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
         {/* Left Palette & Departments */}
-        <aside className="flex w-full shrink-0 flex-col gap-3 overflow-y-auto border-b border-[#25252B] bg-[#0C0C0F] p-2.5 md:w-[172px] md:border-b-0 md:border-r">
+        <aside className="flex w-full shrink-0 flex-col gap-3 overflow-y-auto border-b border-[#30363D] bg-[#010409] p-2.5 md:w-[172px] md:border-b-0 md:border-r">
           <div>
-            <div className="mb-1.5 text-[10px] font-medium uppercase tracking-wider text-[#9E9EA9]">
+            <div className="mb-1.5 text-[10px] font-medium uppercase tracking-wider text-[#8B949E]">
               Add node
             </div>
             <div className="grid grid-cols-2 gap-1.5">
@@ -958,7 +958,7 @@ function StudioInner({
                     key={type}
                     type="button"
                     onClick={() => handleAddNode(type)}
-                    className="flex items-center gap-1.5 rounded-md border border-[#25252B] bg-[#16161A] px-2 py-1.5 text-[11px] text-[#E4E4E7] hover:border-[#E2B96F]/60"
+                    className="flex items-center gap-1.5 rounded-md border border-[#30363D] bg-[#21262D] px-2 py-1.5 text-[11px] text-[#E4E4E7] hover:border-[#2F81F7]/60"
                   >
                     <Icon className="h-3 w-3 shrink-0" style={{ color: meta.color }} />
                     <span>{meta.label}</span>
@@ -970,13 +970,13 @@ function StudioInner({
 
           <div>
             <label className="relative flex items-center">
-              <Search className="pointer-events-none absolute left-2.5 h-3 w-3 text-[#9E9EA9]" />
+              <Search className="pointer-events-none absolute left-2.5 h-3 w-3 text-[#8B949E]" />
               <input
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search nodes…"
-                className="w-full rounded-md border border-[#25252B] bg-[#16161A] py-1.5 pl-7 pr-2 text-[11px] text-[#F4F4F5] placeholder-[#71717A] focus:border-[#E2B96F] focus:outline-none"
+                className="w-full rounded-md border border-[#30363D] bg-[#21262D] py-1.5 pl-7 pr-2 text-[11px] text-[#E6EDF3] placeholder-[#6E7681] focus:border-[#2F81F7] focus:outline-none"
               />
             </label>
             <div className="mt-2 flex flex-wrap gap-1">
@@ -995,7 +995,7 @@ function StudioInner({
                       })
                     }
                     className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                      on ? "bg-white/[0.1] text-[#FAFAFA]" : "bg-white/[0.02] text-[#71717A]"
+                      on ? "bg-white/[0.1] text-[#E6EDF3]" : "bg-white/[0.02] text-[#6E7681]"
                     }`}
                   >
                     {t}
@@ -1005,11 +1005,11 @@ function StudioInner({
             </div>
           </div>
 
-          <div className="border-t border-[#25252B] pt-3">
-            <div className="text-[10px] font-medium uppercase tracking-wider text-[#9E9EA9]">
+          <div className="border-t border-[#30363D] pt-3">
+            <div className="text-[10px] font-medium uppercase tracking-wider text-[#8B949E]">
               Departments (visual only)
             </div>
-            <p className="mt-0.5 text-[10px] leading-3.5 text-[#71717A]">
+            <p className="mt-0.5 text-[10px] leading-3.5 text-[#6E7681]">
               Grouping metadata only — never creates permissions or alters graph hash.
             </p>
             <div className="mt-2 flex gap-1">
@@ -1018,12 +1018,12 @@ function StudioInner({
                 value={newDeptName}
                 onChange={(e) => setNewDeptName(e.target.value)}
                 placeholder="Dept name"
-                className="min-w-0 flex-1 rounded-md border border-[#25252B] bg-[#16161A] px-2 py-1 text-[11px] text-[#F4F4F5]"
+                className="min-w-0 flex-1 rounded-md border border-[#30363D] bg-[#21262D] px-2 py-1 text-[11px] text-[#E6EDF3]"
               />
               <button
                 type="button"
                 onClick={() => void handleAddDepartment()}
-                className="rounded-md bg-[#1E1E24] px-2 text-[11px] text-[#E2B96F] hover:bg-[#27272A]"
+                className="rounded-md bg-[#30363D] px-2 text-[11px] text-[#2F81F7] hover:bg-[#27272A]"
               >
                 Add
               </button>
@@ -1032,10 +1032,10 @@ function StudioInner({
               {(orgDetail?.departments ?? []).map((d) => (
                 <div
                   key={d.id}
-                  className="flex items-center justify-between rounded border border-[#25252B] bg-[#16161A] px-2 py-1 text-[11px]"
+                  className="flex items-center justify-between rounded border border-[#30363D] bg-[#21262D] px-2 py-1 text-[11px]"
                 >
                   <span className="truncate text-[#E4E4E7]">{d.name}</span>
-                  <span className="font-mono text-[10px] text-[#9E9EA9]">{d.node_ids.length}</span>
+                  <span className="font-mono text-[10px] text-[#8B949E]">{d.node_ids.length}</span>
                 </div>
               ))}
             </div>
@@ -1045,7 +1045,7 @@ function StudioInner({
             <button
               type="button"
               onClick={() => onJumpToSimulation(orgDetail.organisation_id, selectedVersionId)}
-              className="mt-auto inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#E2B96F]/40 bg-[#E2B96F]/10 px-2.5 py-2 text-[11px] font-medium text-[#E2B96F] hover:bg-[#E2B96F]/20"
+              className="mt-auto inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#2F81F7]/40 bg-[#2F81F7]/10 px-2.5 py-2 text-[11px] font-medium text-[#2F81F7] hover:bg-[#2F81F7]/20"
             >
               <Zap className="h-3.5 w-3.5" />
               Simulate in Lab
@@ -1090,13 +1090,13 @@ function StudioInner({
                 position="bottom-right"
                 pannable
                 zoomable
-                bgColor="#0C0C0F"
+                bgColor="#010409"
                 maskColor="rgba(9,9,11,0.72)"
                 style={{ width: 132, height: 88 }}
               />
             </ReactFlow>
           ) : (
-            <div className="flex h-full flex-col bg-[#09090B] p-4">
+            <div className="flex h-full flex-col bg-[#0D1117] p-4">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[12px] font-medium text-[#E4E4E7]">
                   Shared canonical graph JSON (synchronised with Visual builder)
@@ -1112,7 +1112,7 @@ function StudioInner({
                         setErrorMsg(err instanceof Error ? err.message : "Cannot format invalid JSON");
                       }
                     }}
-                    className="rounded border border-[#25252B] bg-[#16161A] px-2.5 py-1 text-[11px] text-[#E4E4E7] hover:bg-[#1E1E24]"
+                    className="rounded border border-[#30363D] bg-[#21262D] px-2.5 py-1 text-[11px] text-[#E4E4E7] hover:bg-[#30363D]"
                   >
                     Format
                   </button>
@@ -1126,7 +1126,7 @@ function StudioInner({
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1 rounded border border-[#25252B] bg-[#16161A] px-2.5 py-1 text-[11px] text-[#E4E4E7] hover:bg-[#1E1E24]"
+                    className="inline-flex items-center gap-1 rounded border border-[#30363D] bg-[#21262D] px-2.5 py-1 text-[11px] text-[#E4E4E7] hover:bg-[#30363D]"
                   >
                     <Upload className="h-3 w-3" />
                     Import JSON
@@ -1134,7 +1134,7 @@ function StudioInner({
                   <button
                     type="button"
                     onClick={handleExportJson}
-                    className="inline-flex items-center gap-1 rounded border border-[#25252B] bg-[#16161A] px-2.5 py-1 text-[11px] text-[#E4E4E7] hover:bg-[#1E1E24]"
+                    className="inline-flex items-center gap-1 rounded border border-[#30363D] bg-[#21262D] px-2.5 py-1 text-[11px] text-[#E4E4E7] hover:bg-[#30363D]"
                   >
                     <Download className="h-3 w-3" />
                     Export JSON
@@ -1146,7 +1146,7 @@ function StudioInner({
                 value={draftJson}
                 onChange={(e) => handleJsonChange(e.target.value)}
                 spellCheck={false}
-                className="min-h-0 flex-1 resize-none rounded-xl border border-[#25252B] bg-[#101013] p-4 font-mono text-[12px] leading-5 text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
+                className="min-h-0 flex-1 resize-none rounded-md border border-[#30363D] bg-[#161B22] p-4 font-mono text-[12px] leading-5 text-[#E6EDF3] focus:border-[#2F81F7] focus:outline-none"
               />
             </div>
           )}
@@ -1154,16 +1154,16 @@ function StudioInner({
 
         {/* Right Properties / Analysis Panel (collapsible for spacious 1366x768 canvas) */}
         {inspectorOpen && (
-        <aside className="flex max-h-[42vh] w-full shrink-0 flex-col gap-3 overflow-y-auto border-t border-[#25252B] bg-[#0C0C0F] p-4 text-[12px] md:max-h-none md:w-[296px] md:border-l md:border-t-0">
-          <div className="flex items-center justify-between border-b border-[#25252B] pb-2">
-            <span className="text-[11px] font-medium uppercase tracking-wider text-[#9E9EA9]">
+        <aside className="flex max-h-[42vh] w-full shrink-0 flex-col gap-3 overflow-y-auto border-t border-[#30363D] bg-[#010409] p-4 text-[12px] md:max-h-none md:w-[296px] md:border-l md:border-t-0">
+          <div className="flex items-center justify-between border-b border-[#30363D] pb-2">
+            <span className="text-[11px] font-medium uppercase tracking-wider text-[#8B949E]">
               {showAnalysisPanel ? "Map analysis" : "Details"}
             </span>
             <button
               type="button"
               aria-label="Close inspector"
               onClick={() => setInspectorOpen(false)}
-              className="rounded px-1.5 py-0.5 text-[11px] text-[#9E9EA9] hover:bg-white/[0.08] hover:text-[#FAFAFA]"
+              className="rounded px-1.5 py-0.5 text-[11px] text-[#8B949E] hover:bg-white/[0.08] hover:text-[#E6EDF3]"
             >
               Close
             </button>
@@ -1194,41 +1194,41 @@ function StudioInner({
           {showAnalysisPanel && analysis ? (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-[13px] font-semibold text-[#FAFAFA]">Graph analysis</h3>
+                <h3 className="text-[13px] font-semibold text-[#E6EDF3]">Graph analysis</h3>
                 <button
                   type="button"
                   onClick={() => setShowAnalysisPanel(false)}
-                  className="text-[11px] text-[#9E9EA9] hover:text-[#FAFAFA]"
+                  className="text-[11px] text-[#8B949E] hover:text-[#E6EDF3]"
                 >
                   Properties
                 </button>
               </div>
               <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
                 {Object.entries(analysis.type_counts).map(([k, v]) => (
-                  <div key={k} className="rounded border border-[#25252B] bg-[#16161A] px-2 py-1 flex justify-between">
-                    <span className="text-[#9E9EA9]">{k}</span>
-                    <span className="text-[#FAFAFA]">{v}</span>
+                  <div key={k} className="rounded border border-[#30363D] bg-[#21262D] px-2 py-1 flex justify-between">
+                    <span className="text-[#8B949E]">{k}</span>
+                    <span className="text-[#E6EDF3]">{v}</span>
                   </div>
                 ))}
-                <div className="rounded border border-[#25252B] bg-[#16161A] px-2 py-1 flex justify-between">
-                  <span className="text-[#9E9EA9]">critical</span>
+                <div className="rounded border border-[#30363D] bg-[#21262D] px-2 py-1 flex justify-between">
+                  <span className="text-[#8B949E]">critical</span>
                   <span className="text-[#FCA5A5]">{analysis.critical_resource_count}</span>
                 </div>
-                <div className="rounded border border-[#25252B] bg-[#16161A] px-2 py-1 flex justify-between">
-                  <span className="text-[#9E9EA9]">reachable</span>
+                <div className="rounded border border-[#30363D] bg-[#21262D] px-2 py-1 flex justify-between">
+                  <span className="text-[#8B949E]">reachable</span>
                   <span className="text-[#FCA5A5]">{analysis.reachable_critical_count}</span>
                 </div>
-                <div className="rounded border border-[#25252B] bg-[#16161A] px-2 py-1 flex justify-between">
-                  <span className="text-[#9E9EA9]">can remove</span>
-                  <span className="text-[#E2B96F]">{analysis.revocable_edge_count}</span>
+                <div className="rounded border border-[#30363D] bg-[#21262D] px-2 py-1 flex justify-between">
+                  <span className="text-[#8B949E]">can remove</span>
+                  <span className="text-[#2F81F7]">{analysis.revocable_edge_count}</span>
                 </div>
-                <div className="rounded border border-[#25252B] bg-[#16161A] px-2 py-1 flex justify-between">
-                  <span className="text-[#9E9EA9]">locked</span>
+                <div className="rounded border border-[#30363D] bg-[#21262D] px-2 py-1 flex justify-between">
+                  <span className="text-[#8B949E]">locked</span>
                   <span className="text-[#D4D4D8]">{analysis.non_revocable_edge_count}</span>
                 </div>
-                <div className="col-span-2 rounded border border-[#25252B] bg-[#16161A] px-2 py-1 flex justify-between">
-                  <span className="text-[#9E9EA9]">isolated nodes</span>
-                  <span className="text-[#FAFAFA]">{analysis.isolated_node_count}</span>
+                <div className="col-span-2 rounded border border-[#30363D] bg-[#21262D] px-2 py-1 flex justify-between">
+                  <span className="text-[#8B949E]">isolated nodes</span>
+                  <span className="text-[#E6EDF3]">{analysis.isolated_node_count}</span>
                 </div>
               </div>
 
@@ -1236,16 +1236,16 @@ function StudioInner({
                 type="button"
                 disabled={busy || analysis.min_cut_edges.length === 0}
                 onClick={() => void handlePreviewRemediation()}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#E2B96F]/50 bg-[#E2B96F]/10 px-3 py-2 text-[12px] font-medium text-[#E2B96F] hover:bg-[#E2B96F]/20 disabled:opacity-45"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#2F81F7]/50 bg-[#2F81F7]/10 px-3 py-2 text-[12px] font-medium text-[#2F81F7] hover:bg-[#2F81F7]/20 disabled:opacity-45"
               >
                 <Scissors className="h-3.5 w-3.5" />
                 Preview min-cut ({analysis.min_cut_edges.length})
               </button>
 
               {preview && (
-                <div className="space-y-2 rounded-lg border border-[#E2B96F]/40 bg-[#16161A] p-3 text-[11px]">
-                  <div className="font-semibold text-[#E2B96F]">Remediation preview</div>
-                  <div className="font-mono text-[10px] text-[#9E9EA9]">
+                <div className="space-y-2 rounded-lg border border-[#2F81F7]/40 bg-[#21262D] p-3 text-[11px]">
+                  <div className="font-semibold text-[#2F81F7]">Remediation preview</div>
+                  <div className="font-mono text-[10px] text-[#8B949E]">
                     {preview.source_graph_hash.slice(0, 8)} → {preview.proposed_graph_hash.slice(0, 8)}
                   </div>
                   <div className="space-y-1">
@@ -1277,7 +1277,7 @@ function StudioInner({
                     type="button"
                     disabled={!approveChecked || busy}
                     onClick={() => void handleApplyRemediation()}
-                    className="w-full rounded-lg bg-[#E2B96F] py-1.5 font-semibold text-[#140F05] disabled:opacity-45"
+                    className="w-full rounded-lg bg-[#2F81F7] py-1.5 font-semibold text-white disabled:opacity-45"
                   >
                     Approve &amp; apply remediation
                   </button>
@@ -1300,7 +1300,7 @@ function StudioInner({
           ) : selectedNode ? (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-[13px] font-semibold text-[#FAFAFA]">Node properties</h3>
+                <h3 className="text-[13px] font-semibold text-[#E6EDF3]">Node properties</h3>
                 <button
                   type="button"
                   onClick={() => handleDeleteNode(selectedNode.id)}
@@ -1310,27 +1310,27 @@ function StudioInner({
                 </button>
               </div>
               <label className="block space-y-1">
-                <span className="text-[11px] text-[#9E9EA9]">ID</span>
+                <span className="text-[11px] text-[#8B949E]">ID</span>
                 <input
                   value={selectedNode.id}
                   onChange={(e) => handleUpdateNode(selectedNode.id, { id: e.target.value })}
-                  className="w-full rounded border border-[#25252B] bg-[#16161A] px-2 py-1 font-mono text-[11px] text-[#FAFAFA]"
+                  className="w-full rounded border border-[#30363D] bg-[#21262D] px-2 py-1 font-mono text-[11px] text-[#E6EDF3]"
                 />
               </label>
               <label className="block space-y-1">
-                <span className="text-[11px] text-[#9E9EA9]">Label</span>
+                <span className="text-[11px] text-[#8B949E]">Label</span>
                 <input
                   value={selectedNode.label}
                   onChange={(e) => handleUpdateNode(selectedNode.id, { label: e.target.value })}
-                  className="w-full rounded border border-[#25252B] bg-[#16161A] px-2 py-1 text-[11px] text-[#FAFAFA]"
+                  className="w-full rounded border border-[#30363D] bg-[#21262D] px-2 py-1 text-[11px] text-[#E6EDF3]"
                 />
               </label>
               <label className="block space-y-1">
-                <span className="text-[11px] text-[#9E9EA9]">Type</span>
+                <span className="text-[11px] text-[#8B949E]">Type</span>
                 <select
                   value={selectedNode.type}
                   onChange={(e) => handleUpdateNode(selectedNode.id, { type: e.target.value as NodeType })}
-                  className="w-full rounded border border-[#25252B] bg-[#16161A] px-2 py-1 text-[11px] text-[#FAFAFA]"
+                  className="w-full rounded border border-[#30363D] bg-[#21262D] px-2 py-1 text-[11px] text-[#E6EDF3]"
                 >
                   {NODE_TYPES_ORDER.map((t) => (
                     <option key={t} value={t}>
@@ -1341,7 +1341,7 @@ function StudioInner({
               </label>
               {selectedNode.type === "secret" && (
                 <label className="block space-y-1">
-                  <span className="text-[11px] text-[#9E9EA9]">Sensitivity</span>
+                  <span className="text-[11px] text-[#8B949E]">Sensitivity</span>
                   <select
                     value={selectedNode.sensitivity ?? ""}
                     onChange={(e) =>
@@ -1349,7 +1349,7 @@ function StudioInner({
                         sensitivity: e.target.value || undefined,
                       })
                     }
-                    className="w-full rounded border border-[#25252B] bg-[#16161A] px-2 py-1 text-[11px] text-[#FAFAFA]"
+                    className="w-full rounded border border-[#30363D] bg-[#21262D] px-2 py-1 text-[11px] text-[#E6EDF3]"
                   >
                     <option value="">(omitted)</option>
                     <option value="critical">critical</option>
@@ -1371,8 +1371,8 @@ function StudioInner({
                       }
                     />
                     <span>
-                      <span className="font-mono text-[#FAFAFA]">untrusted_input</span>
-                      <span className="block text-[10px] leading-4 text-[#9E9EA9]">
+                      <span className="font-mono text-[#E6EDF3]">untrusted_input</span>
+                      <span className="block text-[10px] leading-4 text-[#8B949E]">
                         Reads content from outside (tickets, emails, web). Untick only if this tool reads strictly internal data.
                       </span>
                     </span>
@@ -1391,8 +1391,8 @@ function StudioInner({
                       }}
                     />
                     <span>
-                      <span className="font-mono text-[#FAFAFA]">external</span>
-                      <span className="block text-[10px] leading-4 text-[#9E9EA9]">
+                      <span className="font-mono text-[#E6EDF3]">external</span>
+                      <span className="block text-[10px] leading-4 text-[#8B949E]">
                         Sends data outside (replies, webhooks, APIs). Untick only if this tool never sends data out.
                       </span>
                     </span>
@@ -1411,8 +1411,8 @@ function StudioInner({
                       }}
                     />
                     <span>
-                      <span className="font-mono text-[#FAFAFA]">private_data</span>
-                      <span className="block text-[10px] leading-4 text-[#9E9EA9]">
+                      <span className="font-mono text-[#E6EDF3]">private_data</span>
+                      <span className="block text-[10px] leading-4 text-[#8B949E]">
                         Reading the incoming message itself doesn&apos;t count; reading stored customer or personal records does.
                       </span>
                     </span>
@@ -1430,8 +1430,8 @@ function StudioInner({
                         }
                       />
                       <span>
-                        <span className="font-mono text-[#FAFAFA]">scoped_to_sender</span>
-                        <span className="block text-[10px] leading-4 text-[#9E9EA9]">
+                        <span className="font-mono text-[#E6EDF3]">scoped_to_sender</span>
+                        <span className="block text-[10px] leading-4 text-[#8B949E]">
                           Returns only the verified sender&apos;s own record. On imported simulated tools, this is your claim and is not verified.
                         </span>
                       </span>
@@ -1450,15 +1450,15 @@ function StudioInner({
                         }
                       />
                       <span>
-                        <span className="font-mono text-[#FAFAFA]">reply_to_sender</span>
-                        <span className="block text-[10px] leading-4 text-[#9E9EA9]">
+                        <span className="font-mono text-[#E6EDF3]">reply_to_sender</span>
+                        <span className="block text-[10px] leading-4 text-[#8B949E]">
                           Allows replying to the single verified sender of an incoming message (unless conflicting senders, an unlabelled read, unscoped private data, or a secret were seen).
                         </span>
                       </span>
                     </label>
                   )}
                   <label className="block space-y-1">
-                    <span className="text-[11px] text-[#9E9EA9]">Allowlist (comma-separated)</span>
+                    <span className="text-[11px] text-[#8B949E]">Allowlist (comma-separated)</span>
                     <input
                       value={(selectedNode.allow ?? []).join(", ")}
                       onChange={(e) =>
@@ -1469,14 +1469,14 @@ function StudioInner({
                             .filter(Boolean),
                         })
                       }
-                      className="w-full rounded border border-[#25252B] bg-[#16161A] px-2 py-1 font-mono text-[11px] text-[#FAFAFA]"
+                      className="w-full rounded border border-[#30363D] bg-[#21262D] px-2 py-1 font-mono text-[11px] text-[#E6EDF3]"
                     />
                   </label>
                 </>
               )}
               {orgDetail && orgDetail.departments.length > 0 && (
-                <div className="border-t border-[#25252B] pt-2">
-                  <div className="mb-1 text-[11px] text-[#9E9EA9]">Department (visual only)</div>
+                <div className="border-t border-[#30363D] pt-2">
+                  <div className="mb-1 text-[11px] text-[#8B949E]">Department (visual only)</div>
                   {orgDetail.departments.map((d) => (
                     <label key={d.id} className="flex items-center gap-2 text-[11px] text-[#D4D4D8]">
                       <input
@@ -1493,7 +1493,7 @@ function StudioInner({
           ) : selectedEdge ? (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-[13px] font-semibold text-[#FAFAFA]">Edge properties</h3>
+                <h3 className="text-[13px] font-semibold text-[#E6EDF3]">Edge properties</h3>
                 <button
                   type="button"
                   onClick={() => handleDeleteEdge(selectedEdge.source, selectedEdge.target)}
@@ -1502,10 +1502,10 @@ function StudioInner({
                   Delete
                 </button>
               </div>
-              <div className="rounded border border-[#25252B] bg-[#16161A] p-2.5 font-mono text-[11px] text-[#FAFAFA]">
+              <div className="rounded border border-[#30363D] bg-[#21262D] p-2.5 font-mono text-[11px] text-[#E6EDF3]">
                 {selectedEdge.source} → {selectedEdge.target}
               </div>
-              <p className="text-[11px] text-[#9E9EA9]">
+              <p className="text-[11px] text-[#8B949E]">
                 Direction means source can reach target.
               </p>
               <label className="flex items-center gap-2 text-[12px] text-[#E4E4E7]">
@@ -1533,7 +1533,7 @@ function StudioInner({
                 />
                 <span>
                   <span>Required connection</span>
-                  <span className="block text-[10px] leading-4 text-[#9E9EA9]">
+                  <span className="block text-[10px] leading-4 text-[#8B949E]">
                     Suggested fixes never remove this connection. Removing it by hand shows a warning.
                   </span>
                 </span>
@@ -1546,11 +1546,11 @@ function StudioInner({
               )}
             </div>
           ) : (
-            <div className="space-y-3 text-[#9E9EA9]">
-              <h3 className="text-[13px] font-semibold text-[#FAFAFA]">Inspector</h3>
+            <div className="space-y-3 text-[#8B949E]">
+              <h3 className="text-[13px] font-semibold text-[#E6EDF3]">Inspector</h3>
               <p className="text-[12px] leading-5">
                 Select a node or directed edge to edit properties, drag from handle to handle
-                to create a relationship, or click <strong className="text-[#E2B96F]">Analysis</strong> to inspect exposure and minimum cuts.
+                to create a relationship, or click <strong className="text-[#2F81F7]">Analysis</strong> to inspect exposure and minimum cuts.
               </p>
               <label className="block space-y-1 pt-2">
                 <span className="text-[11px]">Version note (for next save)</span>
@@ -1558,7 +1558,7 @@ function StudioInner({
                   value={saveSummary}
                   onChange={(e) => setSaveSummary(e.target.value)}
                   placeholder="Describe change…"
-                  className="w-full rounded border border-[#25252B] bg-[#16161A] px-2 py-1.5 text-[11px] text-[#FAFAFA]"
+                  className="w-full rounded border border-[#30363D] bg-[#21262D] px-2 py-1.5 text-[11px] text-[#E6EDF3]"
                 />
               </label>
             </div>
@@ -1568,7 +1568,7 @@ function StudioInner({
       </div>
 
       {/* Bottom Status Bar */}
-      <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#25252B] bg-[#0C0C0F] px-4 py-1.5 font-mono text-[11px] text-[#9E9EA9]">
+      <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#30363D] bg-[#010409] px-4 py-1.5 font-mono text-[11px] text-[#8B949E]">
         <div className="flex flex-wrap items-center gap-3">
           <span>{draftGraph.nodes.length} nodes</span>
           <span>{draftGraph.edges.length} edges</span>
@@ -1622,31 +1622,31 @@ function StudioInner({
       {/* Create Org Modal */}
       {createOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-md space-y-4 rounded-xl border border-[#25252B] bg-[#101013] p-6">
-            <h2 className="text-[16px] font-semibold text-[#FAFAFA]">Create organisation</h2>
+          <div className="w-full max-w-md space-y-4 rounded-md border border-[#30363D] bg-[#161B22] p-6">
+            <h2 className="text-[16px] font-semibold text-[#E6EDF3]">Create organisation</h2>
             <label className="block space-y-1 text-[12px]">
-              <span className="text-[#9E9EA9]">Organisation name</span>
+              <span className="text-[#8B949E]">Organisation name</span>
               <input
                 value={newOrgName}
                 onChange={(e) => setNewOrgName(e.target.value)}
                 placeholder="e.g. Orion Labs (Synthetic)"
-                className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[#FAFAFA]"
+                className="w-full rounded-lg border border-[#30363D] bg-[#21262D] px-3 py-2 text-[#E6EDF3]"
               />
             </label>
             <label className="block space-y-1 text-[12px]">
-              <span className="text-[#9E9EA9]">Description</span>
+              <span className="text-[#8B949E]">Description</span>
               <textarea
                 value={newOrgDesc}
                 onChange={(e) => setNewOrgDesc(e.target.value)}
                 rows={2}
-                className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[#FAFAFA]"
+                className="w-full rounded-lg border border-[#30363D] bg-[#21262D] px-3 py-2 text-[#E6EDF3]"
               />
             </label>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
-                className="rounded-lg border border-[#25252B] px-3.5 py-2 text-[12px] text-[#E4E4E7]"
+                className="rounded-lg border border-[#30363D] px-3.5 py-2 text-[12px] text-[#E4E4E7]"
               >
                 Cancel
               </button>
@@ -1654,7 +1654,7 @@ function StudioInner({
                 type="button"
                 disabled={!newOrgName.trim() || busy}
                 onClick={() => void handleCreateOrg()}
-                className="rounded-lg bg-[#E2B96F] px-4 py-2 text-[12px] font-semibold text-[#140F05] disabled:opacity-45"
+                className="rounded-lg bg-[#2F81F7] px-4 py-2 text-[12px] font-semibold text-white disabled:opacity-45"
               >
                 Create
               </button>

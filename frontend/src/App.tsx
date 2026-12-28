@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, X } from "lucide-react";
+import { AlertCircle, KeyRound, RefreshCw, RotateCcw, X } from "lucide-react";
 import { AuditPanel } from "./components/AuditPanel";
 import {
   BlastGraph,
@@ -17,6 +17,7 @@ import { OverviewView } from "./components/OverviewView";
 import { RevocationAnalysisView } from "./components/RevocationAnalysisView";
 import { RevokePanel } from "./components/RevokePanel";
 import { SecurityReportsView } from "./components/SecurityReportsView";
+import { SettingsView } from "./components/SettingsView";
 import { SimulationLabView } from "./components/SimulationLabView";
 import { API_BASE, ApiError, api, captureAdminTokenFromHash } from "./lib/api";
 
@@ -91,6 +92,9 @@ export default function App() {
   const [simTargetVersionId, setSimTargetVersionId] = useState<string | null>(null);
   const [studioOrgId, setStudioOrgId] = useState<string>("org_nexora");
   const [studioVersionId, setStudioVersionId] = useState<string>("");
+  const [simDrillsOnly, setSimDrillsOnly] = useState<boolean>(false);
+  const [tokenInput, setTokenInput] = useState<string>("");
+  const [probeMessage, setProbeMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const loadSeqRef = useRef(0);
   const simSeqRef = useRef(0);
@@ -584,19 +588,123 @@ export default function App() {
   }, [connectionState, selectedNode, graph]);
 
   const handleJumpToDrill = useCallback(() => {
-    const el = document.getElementById("custom-drill-panel");
-    el?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setSimDrillsOnly(true);
+    setActiveTab("simulator");
+  }, []);
+
+  const handleSaveTokenAndRetry = useCallback(() => {
+    const raw = tokenInput.trim();
+    if (!raw) {
+      void loadAll();
+      return;
+    }
+    const match = raw.match(/admin_token=([^&\s]+)/);
+    const extracted = (match ? match[1] : raw).trim();
+    if (extracted) {
+      try {
+        window.sessionStorage.setItem("aegis_admin_token", extracted);
+      } catch {
+        // ignore storage errors
+      }
+      setTokenInput("");
+      void loadAll();
+    }
+  }, [tokenInput, loadAll]);
+
+  const handleProbeGraph = useCallback(async () => {
+    setProbeMessage(null);
+    try {
+      const g = await api.getGraph();
+      setProbeMessage(`/graph OK (${g.nodes.length} nodes, ${g.edges.length} edges)`);
+    } catch (err) {
+      setProbeMessage(errorMessage(err));
+    }
   }, []);
 
   return (
     <LayoutShell
       activeTab={activeTab}
-      onSelectTab={setActiveTab}
+      onSelectTab={(tab) => {
+        if (tab === "simulation_lab") setSimDrillsOnly(false);
+        setActiveTab(tab);
+      }}
       connectionState={connectionState}
       guardOn={guardOn}
+      graphSource={graphSource}
       busy={busy}
       onRefresh={() => void loadAll()}
     >
+      {(connectionState === "unauthorized" || connectionState === "disconnected") &&
+        activeTab !== "overview" &&
+        activeTab !== "settings" && (
+          <div className="border-b border-[#F59E0B]/30 bg-[#2B1F0B]/60 px-4 py-3 sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-[12px] text-[#FCD34D]">
+                <KeyRound className="h-4 w-4 shrink-0 text-[#F59E0B]" />
+                <span>
+                  {connectionState === "unauthorized"
+                    ? "Session token missing or invalid."
+                    : `Cannot reach backend at ${API_HOST}.`}
+                </span>
+                {probeMessage && (
+                  <span className="rounded bg-black/30 px-2 py-0.5 font-mono text-[11px] text-[#E6EDF3]">
+                    {probeMessage}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {connectionState === "unauthorized" && (
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="password"
+                      value={tokenInput}
+                      onChange={(e) => setTokenInput(e.target.value)}
+                      placeholder="Paste admin_token or URL"
+                      className="h-8 rounded-md border border-[#30363D] bg-[#0D1117] px-2.5 font-mono text-[11px] text-[#E6EDF3] placeholder:text-[#71717A] focus:border-[#2F81F7] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveTokenAndRetry}
+                      className="h-8 rounded-md bg-[#E2B96F] px-3 text-[11px] font-medium text-[#140F05] hover:opacity-90"
+                    >
+                      Verify token
+                    </button>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleProbeGraph()}
+                  className="inline-flex h-8 items-center gap-1 rounded-md border border-[#30363D] bg-[#21262D] px-2.5 text-[11px] font-medium text-[#E6EDF3] hover:border-[#8B949E]"
+                >
+                  Probe /graph
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("studio")}
+                  className="inline-flex h-8 items-center gap-1 rounded-md border border-[#30363D] bg-[#21262D] px-2.5 text-[11px] font-medium text-[#E6EDF3] hover:border-[#8B949E]"
+                >
+                  Switch org
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleRestoreDefaultGraph()}
+                  className="inline-flex h-8 items-center gap-1 rounded-md border border-[#30363D] bg-[#21262D] px-2.5 text-[11px] font-medium text-[#E6EDF3] hover:border-[#8B949E]"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Restore sample
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void loadAll()}
+                  className="inline-flex h-8 items-center gap-1 rounded-md border border-[#30363D] bg-[#21262D] px-2.5 text-[11px] font-medium text-[#58A6FF] hover:border-[#8B949E]"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  Retry
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       {toastError && (
         <div
           role="alert"
@@ -653,37 +761,59 @@ export default function App() {
 
       {(activeTab === "simulation_lab" || activeTab === "simulator") && (
         <div className="flex min-h-full flex-col">
-          <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-white/[0.06] bg-[#0C0C0F]/95 px-4 py-2 backdrop-blur sm:px-6">
+          <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-[#30363D] bg-[#010409] px-4 py-2 backdrop-blur sm:px-6">
             <div
               role="tablist"
-              aria-label="Test Lab sections"
+              aria-label="Simulate sections"
               className="flex flex-wrap items-center gap-1 rounded-lg bg-white/[0.04] p-0.5 ring-1 ring-inset ring-white/[0.06]"
             >
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeTab === "simulation_lab"}
-                onClick={() => setActiveTab("simulation_lab")}
-                className={`rounded-md px-3 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors ${
+                onClick={() => {
+                  setSimDrillsOnly(false);
+                  setActiveTab("simulation_lab");
+                }}
+                className={`rounded-md px-3 py-1.5 text-[12px] font-medium whitespace-nowrap transition-all duration-200 ${
                   activeTab === "simulation_lab"
-                    ? "bg-[#E2B96F] text-[#140F05]"
-                    : "text-[#9E9EA9] hover:text-[#FAFAFA]"
+                    ? "bg-[#1F6FEB] text-white shadow-sm"
+                    : "text-[#8B949E] hover:text-[#FAFAFA]"
                 }`}
               >
-                Compare before &amp; after fix
+                Compare A/B
               </button>
               <button
                 type="button"
                 role="tab"
-                aria-selected={activeTab === "simulator"}
-                onClick={() => setActiveTab("simulator")}
-                className={`rounded-md px-3 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors ${
-                  activeTab === "simulator"
-                    ? "bg-[#E2B96F] text-[#140F05]"
-                    : "text-[#9E9EA9] hover:text-[#FAFAFA]"
+                aria-selected={activeTab === "simulator" && !simDrillsOnly}
+                onClick={() => {
+                  setSimDrillsOnly(false);
+                  setActiveTab("simulator");
+                }}
+                className={`rounded-md px-3 py-1.5 text-[12px] font-medium whitespace-nowrap transition-all duration-200 ${
+                  activeTab === "simulator" && !simDrillsOnly
+                    ? "bg-[#1F6FEB] text-white shadow-sm"
+                    : "text-[#8B949E] hover:text-[#FAFAFA]"
                 }`}
               >
-                Sample attack &amp; guard check
+                Attack Replay
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "simulator" && simDrillsOnly}
+                onClick={() => {
+                  setSimDrillsOnly(true);
+                  setActiveTab("simulator");
+                }}
+                className={`rounded-md px-3 py-1.5 text-[12px] font-medium whitespace-nowrap transition-all duration-200 ${
+                  activeTab === "simulator" && simDrillsOnly
+                    ? "bg-[#1F6FEB] text-white shadow-sm"
+                    : "text-[#8B949E] hover:text-[#FAFAFA]"
+                }`}
+              >
+                Rule Drills
               </button>
             </div>
           </div>
@@ -696,38 +826,41 @@ export default function App() {
               onActivated={loadAll}
               onNavigate={setActiveTab}
             />
+          ) : simDrillsOnly ? (
+            connectionState === "connected" && graph ? (
+              <DrillPanel graph={graph} onDone={() => void loadAll()} />
+            ) : (
+              <div className="p-8 text-center text-[13px] text-[#8B949E]">
+                Connect to the backend to run rule drills.
+              </div>
+            )
           ) : (
-            <>
-              <DemoLabView
-                connectionState={connectionState}
-                graphSource={graphSource}
-                guardOn={guardOn}
-                busy={busy}
-                runningScenario={runningScenario}
-                comparingGuard={comparingGuard}
-                lastRun={lastDemoRun}
-                lastAttackOff={lastAttackOff}
-                lastAttackOn={lastAttackOn}
-                webhookInbox={webhookInbox}
-                replies={replies}
-                onToggleGuard={handleToggleGuard}
-                onRunScenario={(scenario) => void handleRunScenario(scenario)}
-                onCompareGuard={() => void handleCompareGuard()}
-                onReset={() => void handleReset()}
-                onRestoreSample={() => void handleRestoreDefaultGraph()}
-                onJumpToDrill={handleJumpToDrill}
-              />
-              {connectionState === "connected" && graph && (
-                <DrillPanel graph={graph} onDone={() => void loadAll()} />
-              )}
-            </>
+            <DemoLabView
+              connectionState={connectionState}
+              graphSource={graphSource}
+              guardOn={guardOn}
+              busy={busy}
+              runningScenario={runningScenario}
+              comparingGuard={comparingGuard}
+              lastRun={lastDemoRun}
+              lastAttackOff={lastAttackOff}
+              lastAttackOn={lastAttackOn}
+              webhookInbox={webhookInbox}
+              replies={replies}
+              onToggleGuard={handleToggleGuard}
+              onRunScenario={(scenario) => void handleRunScenario(scenario)}
+              onCompareGuard={() => void handleCompareGuard()}
+              onReset={() => void handleReset()}
+              onRestoreSample={() => void handleRestoreDefaultGraph()}
+              onJumpToDrill={handleJumpToDrill}
+            />
           )}
         </div>
       )}
 
       {(activeTab === "graph" || activeTab === "revocation") && (
         <div className="flex h-full min-h-0 flex-col">
-          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/[0.06] bg-[#0C0C0F] px-4 py-2 sm:px-6">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[#30363D] bg-[#010409] px-4 py-2 sm:px-6">
             <div
               role="tablist"
               aria-label="Graph & Fixes sections"
@@ -740,8 +873,8 @@ export default function App() {
                 onClick={() => setActiveTab("graph")}
                 className={`rounded-md px-3 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors ${
                   activeTab === "graph"
-                    ? "bg-[#E2B96F] text-[#140F05]"
-                    : "text-[#9E9EA9] hover:text-[#FAFAFA]"
+                    ? "bg-[#1F6FEB] text-white"
+                    : "text-[#8B949E] hover:text-[#FAFAFA]"
                 }`}
               >
                 Permission map
@@ -753,8 +886,8 @@ export default function App() {
                 onClick={() => setActiveTab("revocation")}
                 className={`rounded-md px-3 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors ${
                   activeTab === "revocation"
-                    ? "bg-[#E2B96F] text-[#140F05]"
-                    : "text-[#9E9EA9] hover:text-[#FAFAFA]"
+                    ? "bg-[#1F6FEB] text-white"
+                    : "text-[#8B949E] hover:text-[#FAFAFA]"
                 }`}
               >
                 Exposure &amp; fixes
@@ -820,16 +953,16 @@ export default function App() {
                 )}
               </div>
             ) : (
-              <div className="flex flex-1 flex-col items-center justify-center gap-4 bg-[#09090B] p-8 text-center">
+              <div className="flex flex-1 flex-col items-center justify-center gap-4 bg-[#0D1117] p-8 text-center">
                 <div className="max-w-md space-y-2">
-                  <h2 className="text-[18px] font-semibold text-[#F4F4F5]">
+                  <h2 className="text-[18px] font-semibold text-[#E6EDF3]">
                     {connectionState === "connecting"
                       ? "Loading live permission map…"
                       : connectionState === "unauthorized"
                         ? "No access code"
                         : "Backend disconnected"}
                   </h2>
-                  <p className="text-[13px] leading-5 text-[#9E9EA9]">
+                  <p className="text-[13px] leading-5 text-[#8B949E]">
                     {connectionState === "connecting"
                       ? "Waiting for responses from the local server."
                       : connectionState === "unauthorized"
@@ -878,7 +1011,7 @@ export default function App() {
 
       {(activeTab === "guard" || activeTab === "audit" || activeTab === "reports") && (
         <div className="flex min-h-full flex-col">
-          <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-white/[0.06] bg-[#0C0C0F]/95 px-4 py-2 backdrop-blur sm:px-6">
+          <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-[#30363D] bg-[#010409] px-4 py-2 backdrop-blur sm:px-6">
             <div
               role="tablist"
               aria-label="Guard sections"
@@ -899,8 +1032,8 @@ export default function App() {
                   onClick={() => setActiveTab(tab.id)}
                   className={`rounded-md px-3 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors ${
                     activeTab === tab.id
-                      ? "bg-[#E2B96F] text-[#140F05]"
-                      : "text-[#9E9EA9] hover:text-[#FAFAFA]"
+                      ? "bg-[#1F6FEB] text-white"
+                      : "text-[#8B949E] hover:text-[#FAFAFA]"
                   }`}
                 >
                   {tab.label}
@@ -932,6 +1065,16 @@ export default function App() {
             <SecurityReportsView connectionState={connectionState} />
           )}
         </div>
+      )}
+      {activeTab === "settings" && (
+        <SettingsView
+          connectionState={connectionState}
+          lastRefresh={lastRefresh}
+          guardOn={guardOn}
+          busy={busy}
+          onRefreshGlobal={() => void loadAll()}
+          onReset={() => void handleReset()}
+        />
       )}
     </LayoutShell>
   );

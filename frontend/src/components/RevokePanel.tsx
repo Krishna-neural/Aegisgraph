@@ -155,11 +155,11 @@ export function RevokePanel({
         : `${critCount} critical secret${critCount === 1 ? "" : "s"} can be reached`;
 
   return (
-    <aside className="flex max-h-[46vh] w-full shrink-0 flex-col border-t border-white/[0.06] bg-[#0C0C0F] lg:h-full lg:max-h-none lg:w-[320px] lg:border-l lg:border-t-0 xl:w-[348px]">
+    <aside className="flex max-h-[46vh] w-full shrink-0 flex-col border-t border-white/[0.06] bg-[#010409] lg:h-full lg:max-h-none lg:w-[320px] lg:border-l lg:border-t-0 xl:w-[348px]">
       {!hasSelection ? (
         <div className="flex-1 overflow-y-auto">
           <section className="border-b border-white/[0.06] px-5 py-5">
-            <div className="flex items-center justify-between gap-2 text-[11px] text-[#71717A]">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-[#6E7681]">
               <span className="font-medium uppercase tracking-[0.06em]">
                 {analysis.scope === "node" && analysis.compromisedNodeId
                   ? "Simulated compromise"
@@ -172,7 +172,7 @@ export function RevokePanel({
                     type="button"
                     aria-label="Close details panel"
                     onClick={onClose}
-                    className="rounded p-0.5 text-[#9E9EA9] hover:bg-white/[0.08] hover:text-[#FAFAFA]"
+                    className="rounded p-0.5 text-[#8B949E] hover:bg-white/[0.08] hover:text-[#E6EDF3]"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -180,19 +180,19 @@ export function RevokePanel({
               </div>
             </div>
 
-            <h2 className="mt-2.5 text-[18px] font-semibold leading-6 tracking-[-0.3px] text-[#FAFAFA]">
+            <h2 className="mt-2.5 text-[18px] font-semibold leading-6 tracking-[-0.3px] text-[#E6EDF3]">
               {verdictHeadline}
             </h2>
 
             {analysis.scope === "node" && analysis.compromisedNodeId && (
-              <p className="mt-1 font-mono text-[12px] text-[#E2B96F]">
+              <p className="mt-1 font-mono text-[12px] text-[#2F81F7]">
                 from {analysis.compromisedNodeId}
               </p>
             )}
 
             <dl className="mt-5 grid grid-cols-3 gap-3 border-t border-white/[0.06] pt-4">
               <div>
-                <dt className="text-[11px] text-[#71717A]">Critical</dt>
+                <dt className="text-[11px] text-[#6E7681]">Critical</dt>
                 <dd
                   className={`mt-1 font-mono text-[22px] font-semibold tabular-nums leading-none ${
                     critCount > 0 ? "text-[#FCA5A5]" : "text-[#86EFAC]"
@@ -202,14 +202,14 @@ export function RevokePanel({
                 </dd>
               </div>
               <div>
-                <dt className="text-[11px] text-[#71717A]">Min cuts</dt>
-                <dd className="mt-1 font-mono text-[22px] font-semibold tabular-nums leading-none text-[#FAFAFA]">
+                <dt className="text-[11px] text-[#6E7681]">Min cuts</dt>
+                <dd className="mt-1 font-mono text-[22px] font-semibold tabular-nums leading-none text-[#E6EDF3]">
                   {cutsCount}
                 </dd>
               </div>
               <div>
-                <dt className="text-[11px] text-[#71717A]">Revoked</dt>
-                <dd className="mt-1 font-mono text-[22px] font-semibold tabular-nums leading-none text-[#9E9EA9]">
+                <dt className="text-[11px] text-[#6E7681]">Revoked</dt>
+                <dd className="mt-1 font-mono text-[22px] font-semibold tabular-nums leading-none text-[#8B949E]">
                   {analysis.revokedEdges.length}
                 </dd>
               </div>
@@ -222,7 +222,7 @@ export function RevokePanel({
                 Recommended fix
               </h3>
               {cutsCount > 0 && (
-                <span className="font-mono text-[11px] text-[#71717A]">
+                <span className="font-mono text-[11px] text-[#6E7681]">
                   {cutsCount} edge{cutsCount === 1 ? "" : "s"}
                 </span>
               )}
@@ -246,7 +246,7 @@ export function RevokePanel({
             )}
 
             {analysis.revocations.length === 0 ? (
-              <p className="mt-2.5 text-[12px] text-[#71717A]">
+              <p className="mt-2.5 text-[12px] text-[#6E7681]">
                 {critCount > 0
                   ? "No removable connections can break the remaining path."
                   : "No connections need to be removed."}
@@ -271,7 +271,7 @@ export function RevokePanel({
                   type="button"
                   disabled={busy}
                   onClick={() => setPendingEdges(analysis.revocations)}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#E2B96F] px-3.5 py-2 text-[13px] font-medium text-[#140F05] transition-opacity hover:opacity-90 disabled:opacity-45"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#2F81F7] px-3.5 py-2 text-[13px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-45"
                 >
                   <Scissors className="h-3.5 w-3.5" />
                   Revoke {cutsCount} permission{cutsCount === 1 ? "" : "s"}
@@ -298,13 +298,13 @@ export function RevokePanel({
                       <button
                         type="button"
                         onClick={() => onSelectNode(assetId)}
-                        className="flex w-full items-center justify-between gap-2 py-2.5 text-left transition-colors hover:text-[#FAFAFA]"
+                        className="flex w-full items-center justify-between gap-2 py-2.5 text-left transition-colors hover:text-[#E6EDF3]"
                       >
                         <div className="min-w-0">
                           <div className="truncate text-[13px] font-medium text-[#E4E4E7]">
                             {asset?.label ?? assetId}
                           </div>
-                          <div className="truncate font-mono text-[11px] text-[#71717A]">
+                          <div className="truncate font-mono text-[11px] text-[#6E7681]">
                             {assetId}
                           </div>
                         </div>
@@ -320,7 +320,7 @@ export function RevokePanel({
 
             {analysis.paths.length > 0 && (
               <div className="mt-4 border-t border-white/[0.06] pt-4">
-                <div className="text-[11px] text-[#71717A]">
+                <div className="text-[11px] text-[#6E7681]">
                   Attack paths ({analysis.paths.length})
                 </div>
                 <ul className="mt-1.5 space-y-1 font-mono text-[11px] text-[#D4D4D8]">
@@ -335,10 +335,10 @@ export function RevokePanel({
 
             {analysis.revokedEdges.length > 0 && (
               <div className="mt-4 border-t border-white/[0.06] pt-4">
-                <div className="text-[11px] text-[#71717A]">
+                <div className="text-[11px] text-[#6E7681]">
                   Revoked ({analysis.revokedEdges.length})
                 </div>
-                <ul className="mt-1.5 space-y-1 font-mono text-[11px] text-[#71717A] line-through">
+                <ul className="mt-1.5 space-y-1 font-mono text-[11px] text-[#6E7681] line-through">
                   {analysis.revokedEdges.map(([u, v]) => (
                     <li key={`${u}->${v}`}>
                       {u} → {v}
@@ -355,7 +355,7 @@ export function RevokePanel({
             <button
               type="button"
               onClick={onClearSelection}
-              className="inline-flex items-center gap-1.5 text-[12px] text-[#9E9EA9] transition-colors hover:text-[#FAFAFA]"
+              className="inline-flex items-center gap-1.5 text-[12px] text-[#8B949E] transition-colors hover:text-[#E6EDF3]"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Exposure summary
@@ -365,7 +365,7 @@ export function RevokePanel({
                 type="button"
                 aria-label="Close details panel"
                 onClick={onClose}
-                className="rounded p-0.5 text-[#9E9EA9] hover:bg-white/[0.08] hover:text-[#FAFAFA]"
+                className="rounded p-0.5 text-[#8B949E] hover:bg-white/[0.08] hover:text-[#E6EDF3]"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -376,10 +376,10 @@ export function RevokePanel({
             {selectedEdge ? (
               <div className="space-y-5">
                 <div>
-                  <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#71717A]">
+                  <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#6E7681]">
                     Permission edge
                   </div>
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[13px] font-medium text-[#FAFAFA]">
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[13px] font-medium text-[#E6EDF3]">
                     <span>{selectedEdge.source}</span>
                     <ArrowRight className="h-3.5 w-3.5 text-[#52525E]" />
                     <span>{selectedEdge.target}</span>
@@ -388,26 +388,26 @@ export function RevokePanel({
 
                 <dl className="divide-y divide-white/[0.05] border-y border-white/[0.06] text-[12px]">
                   <div className="flex justify-between py-2.5">
-                    <dt className="text-[#71717A]">Status</dt>
-                    <dd className={selectedEdge.revoked ? "text-[#9E9EA9]" : "text-[#FAFAFA]"}>
+                    <dt className="text-[#6E7681]">Status</dt>
+                    <dd className={selectedEdge.revoked ? "text-[#8B949E]" : "text-[#E6EDF3]"}>
                       {selectedEdge.revoked ? "Revoked" : "Active"}
                     </dd>
                   </div>
                   <div className="flex justify-between py-2.5">
-                    <dt className="text-[#71717A]">Can remove</dt>
-                    <dd className={selectedEdge.revocable ? "text-[#F5DFB0]" : "text-[#9E9EA9]"}>
+                    <dt className="text-[#6E7681]">Can remove</dt>
+                    <dd className={selectedEdge.revocable ? "text-[#79C0FF]" : "text-[#8B949E]"}>
                       {selectedEdge.revocable ? "Yes" : "Locked"}
                     </dd>
                   </div>
                   {selectedEdge.required && (
                     <div className="flex justify-between py-2.5">
-                      <dt className="text-[#71717A]">Required</dt>
+                      <dt className="text-[#6E7681]">Required</dt>
                       <dd className="text-[#FCD34D]">Yes (never auto-cut)</dd>
                     </div>
                   )}
                   {selectedEdge.recommendedCut && (
                     <div className="flex justify-between py-2.5">
-                      <dt className="text-[#71717A]">Recommended cut</dt>
+                      <dt className="text-[#6E7681]">Recommended cut</dt>
                       <dd className="text-[#FCA5A5]">Recommended</dd>
                     </div>
                   )}
@@ -431,13 +431,13 @@ export function RevokePanel({
               selectedNode && (
                 <div className="space-y-5">
                   <div>
-                    <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#71717A]">
+                    <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#6E7681]">
                       {selectedNode.type}
                     </div>
-                    <h2 className="mt-1 text-[18px] font-semibold tracking-[-0.2px] text-[#FAFAFA]">
+                    <h2 className="mt-1 text-[18px] font-semibold tracking-[-0.2px] text-[#E6EDF3]">
                       {selectedNode.label}
                     </h2>
-                    <div className="mt-0.5 font-mono text-[12px] text-[#E2B96F]">
+                    <div className="mt-0.5 font-mono text-[12px] text-[#2F81F7]">
                       {selectedNode.id}
                     </div>
                   </div>
@@ -465,7 +465,7 @@ export function RevokePanel({
                   <dl className="divide-y divide-white/[0.05] border-y border-white/[0.06] text-[12px]">
                     {selectedNode.sensitivity && (
                       <div className="flex justify-between py-2">
-                        <dt className="text-[#71717A]">Sensitivity</dt>
+                        <dt className="text-[#6E7681]">Sensitivity</dt>
                         <dd
                           className={`capitalize ${
                             selectedNode.sensitivity === "critical"
@@ -479,19 +479,19 @@ export function RevokePanel({
                     )}
                     {selectedNode.untrusted_input && (
                       <div className="flex justify-between py-2">
-                        <dt className="text-[#71717A]">Untrusted input</dt>
+                        <dt className="text-[#6E7681]">Untrusted input</dt>
                         <dd className="text-[#FCD34D]">Yes</dd>
                       </div>
                     )}
                     {selectedNode.external && (
                       <div className="flex justify-between py-2">
-                        <dt className="text-[#71717A]">External tool</dt>
-                        <dd className="text-[#F5DFB0]">Yes</dd>
+                        <dt className="text-[#6E7681]">External tool</dt>
+                        <dd className="text-[#79C0FF]">Yes</dd>
                       </div>
                     )}
                     {selectedNode.type === "tool" && (
                       <div className="flex justify-between gap-4 py-2">
-                        <dt className="shrink-0 text-[#71717A]">Allowlist</dt>
+                        <dt className="shrink-0 text-[#6E7681]">Allowlist</dt>
                         <dd className="truncate font-mono text-[#E4E4E7]">
                           {selectedNode.allow && selectedNode.allow.length > 0
                             ? selectedNode.allow.join(", ")
@@ -507,13 +507,13 @@ export function RevokePanel({
                     </div>
 
                     {nodeReachLoading ? (
-                      <p className="text-[12px] text-[#9E9EA9]">Loading route…</p>
+                      <p className="text-[12px] text-[#8B949E]">Loading route…</p>
                     ) : nodeReachError ? (
                       <p className="text-[12px] text-[#FCA5A5]">{nodeReachError}</p>
                     ) : nodeReach && nodeReach.node_id === selectedNode.id ? (
                       nodeReach.counts.downstream_nodes === 0 &&
                       nodeReach.counts.upstream_nodes === 0 ? (
-                        <p className="text-[12px] text-[#9E9EA9]">
+                        <p className="text-[12px] text-[#8B949E]">
                           Isolated node — no incoming or outgoing routes.
                         </p>
                       ) : (
@@ -521,14 +521,14 @@ export function RevokePanel({
                           <div className="grid grid-cols-2 gap-2 font-mono text-[10px]">
                             <div className="rounded border border-[#38BDF8]/30 bg-[#0D1822]/70 px-2 py-1.5 text-[#7DD3FC]">
                               <div>Downstream</div>
-                              <div className="mt-0.5 text-[#FAFAFA]">
+                              <div className="mt-0.5 text-[#E6EDF3]">
                                 {nodeReach.counts.downstream_nodes} nodes ·{" "}
                                 {nodeReach.counts.downstream_edges} edges
                               </div>
                             </div>
                             <div className="rounded border border-[#F59E0B]/30 bg-[#1E170B]/70 px-2 py-1.5 text-[#FCD34D]">
                               <div>Upstream</div>
-                              <div className="mt-0.5 text-[#FAFAFA]">
+                              <div className="mt-0.5 text-[#E6EDF3]">
                                 {nodeReach.counts.upstream_nodes} nodes ·{" "}
                                 {nodeReach.counts.upstream_edges} edges
                               </div>
@@ -586,7 +586,7 @@ export function RevokePanel({
                                 {groupByDepth(nodeReach.downstream.nodes).map(
                                   ([depth, list]) => (
                                     <div key={`down-${depth}`}>
-                                      <div className="font-mono text-[10px] text-[#71717A]">
+                                      <div className="font-mono text-[10px] text-[#6E7681]">
                                         Depth {depth}
                                         {depth === 1 ? " · direct" : ""}
                                       </div>
@@ -624,7 +624,7 @@ export function RevokePanel({
                                 {groupByDepth(nodeReach.upstream.nodes).map(
                                   ([depth, list]) => (
                                     <div key={`up-${depth}`}>
-                                      <div className="font-mono text-[10px] text-[#71717A]">
+                                      <div className="font-mono text-[10px] text-[#6E7681]">
                                         Depth {depth}
                                         {depth === 1 ? " · direct" : ""}
                                       </div>
@@ -663,7 +663,7 @@ export function RevokePanel({
                             Upstream access (reverse paths)
                           </span>
                           {reversePaths && (
-                            <span className="font-mono text-[10px] text-[#9E9EA9]">
+                            <span className="font-mono text-[10px] text-[#8B949E]">
                               {reversePaths.paths.length}/{reversePaths.total_origins} (limit {reversePaths.limit})
                               {reversePaths.truncated ? " · truncated" : ""}
                             </span>
@@ -671,7 +671,7 @@ export function RevokePanel({
                         </div>
 
                         {reversePathsLoading ? (
-                          <p className="text-[12px] text-[#9E9EA9]">
+                          <p className="text-[12px] text-[#8B949E]">
                             Loading upstream paths…
                           </p>
                         ) : reversePathsError ? (
@@ -681,7 +681,7 @@ export function RevokePanel({
                         ) : reversePaths ? (
                           <div className="space-y-3 text-[11px]">
                             <div>
-                              <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-[#71717A]">
+                              <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-[#6E7681]">
                                 Direct neighbours ({reversePaths.direct_predecessors.length})
                               </div>
                               {reversePaths.direct_predecessors.length === 0 ? (
@@ -697,14 +697,14 @@ export function RevokePanel({
                                         <button
                                           type="button"
                                           onClick={() => onSelectNode(id)}
-                                          className="flex w-full items-center justify-between gap-2 rounded px-1.5 py-1 text-left hover:bg-white/[0.05] hover:text-[#FAFAFA]"
+                                          className="flex w-full items-center justify-between gap-2 rounded px-1.5 py-1 text-left hover:bg-white/[0.05] hover:text-[#E6EDF3]"
                                         >
                                           <span className="truncate">{id}</span>
                                           <span
                                             className={
                                               directOrigin
                                                 ? "text-[#FCA5A5]"
-                                                : "text-[#71717A]"
+                                                : "text-[#6E7681]"
                                             }
                                           >
                                             {directOrigin ? "direct origin" : "intermediate"}
@@ -718,7 +718,7 @@ export function RevokePanel({
                             </div>
 
                             <div>
-                              <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-[#71717A]">
+                              <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-[#6E7681]">
                                 Multi-hop origin paths (
                                 {reversePaths.paths.filter((p) => !p.direct).length})
                               </div>
@@ -735,15 +735,15 @@ export function RevokePanel({
                                     .map((entry, idx) => (
                                       <li
                                         key={`${entry.origin}-${idx}`}
-                                        className="rounded border border-white/[0.06] bg-[#09090B]/70 px-2 py-1.5"
+                                        className="rounded border border-white/[0.06] bg-[#0D1117]/70 px-2 py-1.5"
                                       >
                                         <button
                                           type="button"
                                           onClick={() => onSelectNode(entry.origin)}
-                                          className="flex w-full items-center justify-between font-mono text-[10px] text-[#E2B96F] hover:underline"
+                                          className="flex w-full items-center justify-between font-mono text-[10px] text-[#2F81F7] hover:underline"
                                         >
                                           <span>{entry.origin}</span>
-                                          <span className="text-[#71717A]">
+                                          <span className="text-[#6E7681]">
                                             {entry.origin_type} · {entry.hops} hops
                                           </span>
                                         </button>
@@ -774,7 +774,7 @@ export function RevokePanel({
                           {agentDownstream.paths.map((p, idx) => (
                             <li
                               key={idx}
-                              className="rounded border border-white/[0.06] bg-[#09090B]/70 px-2 py-1.5 text-[#FCA5A5]"
+                              className="rounded border border-white/[0.06] bg-[#0D1117]/70 px-2 py-1.5 text-[#FCA5A5]"
                             >
                               {p.join(" → ")}
                             </li>
@@ -785,7 +785,7 @@ export function RevokePanel({
                   )}
 
                   <div>
-                    <div className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.06em] text-[#71717A]">
+                    <div className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.06em] text-[#6E7681]">
                       Incoming ({directEdges.incoming.length})
                     </div>
                     {directEdges.incoming.length === 0 ? (
@@ -797,12 +797,12 @@ export function RevokePanel({
                             <button
                               type="button"
                               onClick={() => onSelectNode(edge.source)}
-                              className="flex w-full items-center justify-between py-1.5 text-left font-mono text-[11px] text-[#D4D4D8] hover:text-[#FAFAFA]"
+                              className="flex w-full items-center justify-between py-1.5 text-left font-mono text-[11px] text-[#D4D4D8] hover:text-[#E6EDF3]"
                             >
                               <span className="truncate">{edge.source}</span>
                               <span
                                 className={
-                                  edge.revocable ? "text-[#E2B96F]" : "text-[#52525E]"
+                                  edge.revocable ? "text-[#2F81F7]" : "text-[#52525E]"
                                 }
                               >
                                 {edge.revocable ? "can remove" : "locked"}
@@ -815,7 +815,7 @@ export function RevokePanel({
                   </div>
 
                   <div>
-                    <div className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.06em] text-[#71717A]">
+                    <div className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.06em] text-[#6E7681]">
                       Outgoing ({directEdges.outgoing.length})
                     </div>
                     {directEdges.outgoing.length === 0 ? (
@@ -827,12 +827,12 @@ export function RevokePanel({
                             <button
                               type="button"
                               onClick={() => onSelectNode(edge.target)}
-                              className="flex w-full items-center justify-between py-1.5 text-left font-mono text-[11px] text-[#D4D4D8] hover:text-[#FAFAFA]"
+                              className="flex w-full items-center justify-between py-1.5 text-left font-mono text-[11px] text-[#D4D4D8] hover:text-[#E6EDF3]"
                             >
                               <span className="truncate">{edge.target}</span>
                               <span
                                 className={
-                                  edge.revocable ? "text-[#E2B96F]" : "text-[#52525E]"
+                                  edge.revocable ? "text-[#2F81F7]" : "text-[#52525E]"
                                 }
                               >
                                 {edge.revocable ? "can remove" : "locked"}
@@ -870,7 +870,7 @@ export function RevokePanel({
       >
         {pendingEdges && (
           <div className="space-y-3">
-            <ul className="space-y-1.5 rounded-lg border border-white/[0.08] bg-[#09090B] p-3 font-mono text-[12px] text-[#FCA5A5]">
+            <ul className="space-y-1.5 rounded-lg border border-white/[0.08] bg-[#0D1117] p-3 font-mono text-[12px] text-[#FCA5A5]">
               {pendingEdges.map(([src, tgt]) => (
                 <li key={`${src}->${tgt}`} className="flex items-center gap-1.5">
                   <span>{src}</span>

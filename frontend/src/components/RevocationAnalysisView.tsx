@@ -121,10 +121,10 @@ export function RevocationAnalysisView({
     <div className="mx-auto flex w-full max-w-[1376px] flex-col gap-6 p-6 sm:p-8">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-[24px] font-semibold leading-8 tracking-[-0.6px] text-[#F4F4F5] sm:text-[30px] sm:leading-[38px]">
+          <h1 className="text-[24px] font-semibold leading-8 tracking-[-0.6px] text-[#E6EDF3] sm:text-[30px] sm:leading-[38px]">
             Exposure &amp; fixes
           </h1>
-          <p className="mt-1 text-[13px] text-[#9E9EA9]">
+          <p className="mt-1 text-[13px] text-[#8B949E]">
             Choose a starting point (or the whole organisation) to see reachable critical
             secrets, shortest paths, and suggested connections to remove (combined per secret, not guaranteed fewest overall).
           </p>
@@ -140,7 +140,7 @@ export function RevocationAnalysisView({
               setSelectedStart(val);
               if (val !== "org") onSimulate(val);
             }}
-            className="rounded-lg border border-[#25252B] bg-[#101013] px-3 py-2 text-[13px] text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none disabled:opacity-50"
+            className="rounded-lg border border-[#30363D] bg-[#161B22] px-3 py-2 text-[13px] text-[#E6EDF3] focus:border-[#2F81F7] focus:outline-none disabled:opacity-50"
           >
             <option value="org">Organization-wide (all agents, users, devices)</option>
             {startingOptions.map((n) => (
@@ -154,9 +154,9 @@ export function RevocationAnalysisView({
             type="button"
             disabled={busy || !connected}
             onClick={onReset}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#25252B] bg-[#16161A] px-3.5 py-2 text-[13px] font-medium text-[#F4F4F5] transition-colors hover:bg-[#1E1E24] disabled:opacity-45"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#30363D] bg-[#21262D] px-3.5 py-2 text-[13px] font-medium text-[#E6EDF3] transition-colors hover:bg-[#30363D] disabled:opacity-45"
           >
-            <RotateCcw className="h-3.5 w-3.5 text-[#9E9EA9]" />
+            <RotateCcw className="h-3.5 w-3.5 text-[#8B949E]" />
             Reset graph
           </button>
         </div>
@@ -172,12 +172,12 @@ export function RevocationAnalysisView({
         <>
           {/* Analysis Summary */}
           <section className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            <div className="rounded-xl border border-[#25252B] bg-[#101013] p-6">
-              <div className="text-[12px] font-medium tracking-[0.25px] text-[#9E9EA9]">
+            <div className="rounded-md border border-[#30363D] bg-[#161B22] p-6">
+              <div className="text-[12px] font-medium tracking-[0.25px] text-[#8B949E]">
                 Reachable critical secrets
               </div>
               {!activeData ? (
-                <p className="mt-3 text-[13px] text-[#9E9EA9]">Loading analysis…</p>
+                <p className="mt-3 text-[13px] text-[#8B949E]">Loading analysis…</p>
               ) : activeData.critical.length === 0 ? (
                 <p className="mt-3 flex items-center gap-2 text-[13px] text-[#86EFAC]">
                   <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -195,9 +195,9 @@ export function RevocationAnalysisView({
               )}
             </div>
 
-            <div className="rounded-xl border border-[#25252B] bg-[#101013] p-6 lg:col-span-2">
+            <div className="rounded-md border border-[#30363D] bg-[#161B22] p-6 lg:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-[12px] font-medium tracking-[0.25px] text-[#9E9EA9]">
+                <div className="text-[12px] font-medium tracking-[0.25px] text-[#8B949E]">
                   Suggested fix
                 </div>
                 {activeData && activeData.revocations.length > 0 && (
@@ -205,7 +205,7 @@ export function RevocationAnalysisView({
                     type="button"
                     disabled={busy}
                     onClick={() => setPendingEdges(activeData.revocations)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#E2B96F] px-3.5 py-2 text-[13px] font-medium text-[#140F05] transition-opacity hover:opacity-90 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#2F81F7] px-3.5 py-2 text-[13px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
                   >
                     <Scissors className="h-3.5 w-3.5" />
                     Apply cut ({activeData.revocations.length})
@@ -221,7 +221,7 @@ export function RevocationAnalysisView({
               )}
 
               {!activeData ? (
-                <p className="mt-3 text-[13px] text-[#9E9EA9]">Loading cut…</p>
+                <p className="mt-3 text-[13px] text-[#8B949E]">Loading cut…</p>
               ) : activeData.revocations.length === 0 ? (
                 <p className="mt-3 text-[13px] text-[#86EFAC]">No connections need to be removed.</p>
               ) : (
@@ -246,14 +246,14 @@ export function RevocationAnalysisView({
               )}
 
               {activeData && activeData.paths.length > 0 && (
-                <div className="mt-5 space-y-2 border-t border-[#25252B] pt-4">
-                  <div className="text-[11px] font-medium uppercase tracking-wider text-[#9E9EA9]">
+                <div className="mt-5 space-y-2 border-t border-[#30363D] pt-4">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-[#8B949E]">
                     Shortest paths
                   </div>
                   {activeData.paths.map((path, i) => (
                     <div
                       key={i}
-                      className="flex flex-wrap items-center gap-1.5 font-mono text-[12px] text-[#F4F4F5]"
+                      className="flex flex-wrap items-center gap-1.5 font-mono text-[12px] text-[#E6EDF3]"
                     >
                       {path.map((hop, hi) => (
                         <span key={`${hop}-${hi}`} className="inline-flex items-center gap-1.5">
@@ -262,7 +262,7 @@ export function RevocationAnalysisView({
                               activeData.critical.includes(hop)
                                 ? "text-[#FCA5A5]"
                                 : hi === 0
-                                  ? "text-[#E2B96F]"
+                                  ? "text-[#2F81F7]"
                                   : ""
                             }
                           >
@@ -282,13 +282,13 @@ export function RevocationAnalysisView({
 
           {/* All Edges Table */}
           {remediation && (
-            <section className="rounded-xl border border-[#25252B] bg-[#101013] p-6">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#25252B] pb-4">
+            <section className="rounded-md border border-[#30363D] bg-[#161B22] p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#30363D] pb-4">
                 <div>
-                  <h2 className="text-[16px] font-semibold text-[#F4F4F5]">
+                  <h2 className="text-[16px] font-semibold text-[#E6EDF3]">
                     Engineering remediation findings
                   </h2>
-                  <p className="mt-0.5 font-mono text-[12px] text-[#9E9EA9]">
+                  <p className="mt-0.5 font-mono text-[12px] text-[#8B949E]">
                     {remediation.graph_label} ({remediation.graph_hash.slice(0, 8)}) ·{" "}
                     {remediation.agents_examined} agents ·{" "}
                     {remediation.critical_resources_examined} critical secrets ·{" "}
@@ -316,7 +316,7 @@ export function RevocationAnalysisView({
                       className="rounded-lg border border-[#F59E0B]/40 bg-[#2B1F0B]/70 p-4 text-[12px]"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[#FAFAFA]">
+                        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[#E6EDF3]">
                           {item.path.map((hop, hi) => (
                             <span key={`${hop}-${hi}`} className="inline-flex items-center gap-1.5">
                               <span>{hop}</span>
@@ -355,20 +355,20 @@ export function RevocationAnalysisView({
 
               {remediation.engineering_recommendations.length > 0 && (
                 <div className="mt-4 space-y-2">
-                  <div className="text-[11px] font-medium uppercase tracking-wider text-[#9E9EA9]">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-[#8B949E]">
                     Structural engineering recommendations ({remediation.engineering_recommendations.length})
                   </div>
                   <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
                     {remediation.engineering_recommendations.map((rec, idx) => (
                       <div
                         key={`${rec.category}-${idx}`}
-                        className="rounded-lg border border-[#25252B] bg-[#16161A] p-3.5 text-[12px]"
+                        className="rounded-lg border border-[#30363D] bg-[#21262D] p-3.5 text-[12px]"
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <span className="font-medium text-[#F4F4F5]">{rec.title}</span>
+                          <span className="font-medium text-[#E6EDF3]">{rec.title}</span>
                           <StatusBadge tone="slate">{rec.status}</StatusBadge>
                         </div>
-                        <p className="mt-1.5 text-[#9E9EA9]">{rec.evidence}</p>
+                        <p className="mt-1.5 text-[#8B949E]">{rec.evidence}</p>
                       </div>
                     ))}
                   </div>
@@ -378,18 +378,18 @@ export function RevocationAnalysisView({
           )}
 
           {/* All Edges Table */}
-          <section className="overflow-hidden rounded-xl border border-[#25252B] bg-[#101013]">
-            <div className="flex items-center justify-between border-b border-[#25252B] px-6 py-4">
-              <h2 className="text-[16px] font-semibold text-[#F4F4F5]">
+          <section className="overflow-hidden rounded-md border border-[#30363D] bg-[#161B22]">
+            <div className="flex items-center justify-between border-b border-[#30363D] px-6 py-4">
+              <h2 className="text-[16px] font-semibold text-[#E6EDF3]">
                 Active &amp; revoked edges
               </h2>
-              <span className="font-mono text-[12px] text-[#9E9EA9]">
+              <span className="font-mono text-[12px] text-[#8B949E]">
                 {graph?.edges.length ?? 0} active · {overview?.revoked_edges.length ?? 0} revoked
               </span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-[13px]">
-                <thead className="border-b border-[#25252B] bg-[#16161A] text-[12px] font-medium text-[#9E9EA9]">
+                <thead className="border-b border-[#30363D] bg-[#21262D] text-[12px] font-medium text-[#8B949E]">
                   <tr>
                     <th className="px-6 py-3">Source</th>
                     <th className="px-6 py-3">Target</th>
@@ -397,7 +397,7 @@ export function RevocationAnalysisView({
                     <th className="px-6 py-3 text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#25252B]">
+                <tbody className="divide-y divide-[rgba(255,255,255,0.08)]">
                   {(graph?.edges ?? []).map((edge) => {
                     const isCut = (activeData?.revocations ?? []).some(
                       ([u, v]) => u === edge.source && v === edge.target,
@@ -405,10 +405,10 @@ export function RevocationAnalysisView({
                     return (
                       <tr
                         key={`${edge.source}->${edge.target}`}
-                        className="transition-colors hover:bg-[#16161A]"
+                        className="transition-colors hover:bg-[#21262D]"
                       >
-                        <td className="px-6 py-3 font-mono text-[#F4F4F5]">{edge.source}</td>
-                        <td className="px-6 py-3 font-mono text-[#F4F4F5]">{edge.target}</td>
+                        <td className="px-6 py-3 font-mono text-[#E6EDF3]">{edge.source}</td>
+                        <td className="px-6 py-3 font-mono text-[#E6EDF3]">{edge.target}</td>
                         <td className="px-6 py-3">
                           <div className="flex flex-wrap gap-1.5">
                             {edge.revocable ? (
@@ -431,7 +431,7 @@ export function RevocationAnalysisView({
                               type="button"
                               disabled={busy}
                               onClick={() => setPendingEdges([[edge.source, edge.target]])}
-                              className="text-[13px] font-medium text-[#E2B96F] hover:underline disabled:opacity-45"
+                              className="text-[13px] font-medium text-[#2F81F7] hover:underline disabled:opacity-45"
                             >
                               Revoke
                             </button>
@@ -444,12 +444,12 @@ export function RevocationAnalysisView({
                   })}
                   {(overview?.revoked_edges ?? []).map(([source, target]) => (
                     <tr key={`revoked-${source}->${target}`} className="opacity-65">
-                      <td className="px-6 py-3 font-mono text-[#9E9EA9] line-through">{source}</td>
-                      <td className="px-6 py-3 font-mono text-[#9E9EA9] line-through">{target}</td>
+                      <td className="px-6 py-3 font-mono text-[#8B949E] line-through">{source}</td>
+                      <td className="px-6 py-3 font-mono text-[#8B949E] line-through">{target}</td>
                       <td className="px-6 py-3">
                         <StatusBadge tone="slate">Revoked</StatusBadge>
                       </td>
-                      <td className="px-6 py-3 text-right text-[12px] text-[#9E9EA9]">
+                      <td className="px-6 py-3 text-right text-[12px] text-[#8B949E]">
                         Restore via Reset
                       </td>
                     </tr>
