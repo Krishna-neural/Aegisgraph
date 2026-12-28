@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -11,7 +11,6 @@ import {
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
-  ShieldOff,
 } from "lucide-react";
 import { API_BASE } from "../lib/api";
 import { formatLatency, formatUtcTime, pad2, shortSessionId } from "../lib/format";
@@ -103,8 +102,33 @@ export function DemoLabView({
   const isCustomGraph = connected && graphSource?.mode === "uploaded";
   const sampleDemoEnabled = connected && graphSource?.mode === "default";
   const [expandedStepIdx, setExpandedStepIdx] = useState<number | null>(null);
+  const [expandedInboxIdx, setExpandedInboxIdx] = useState<number | null>(0);
+  const [visibleStepCount, setVisibleStepCount] = useState<number>(0);
   const [confirmGuardTarget, setConfirmGuardTarget] = useState<boolean | null>(null);
   const [detailTab, setDetailTab] = useState<DetailTab>("trace");
+
+  useEffect(() => {
+    if (!lastRun) {
+      setVisibleStepCount(0);
+      return;
+    }
+    const total = lastRun.steps.length;
+    if (total === 0) {
+      setVisibleStepCount(0);
+      return;
+    }
+    setVisibleStepCount(1);
+    const timer = window.setInterval(() => {
+      setVisibleStepCount((prev) => {
+        if (prev >= total) {
+          window.clearInterval(timer);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, 180);
+    return () => window.clearInterval(timer);
+  }, [lastRun]);
 
   const leakedRun = Boolean(lastRun && lastRun.webhook_inbox.length > 0);
   const blockedRun = Boolean(
@@ -148,19 +172,19 @@ export function DemoLabView({
       <header className="flex flex-col justify-between gap-5 border-b border-white/[0.06] pb-6 md:flex-row md:items-end">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-[24px] font-semibold tracking-[-0.6px] text-[#FAFAFA] sm:text-[26px]">
+            <h1 className="text-[24px] font-semibold tracking-[-0.6px] text-[#E6EDF3] sm:text-[26px]">
               Sample attack demo
             </h1>
-            <span className="inline-flex items-center rounded-full bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-medium text-[#9E9EA9] ring-1 ring-inset ring-white/[0.08]">
+            <span className="inline-flex items-center rounded-full bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-medium text-[#8B949E] ring-1 ring-inset ring-white/[0.08]">
               Built-in sample company
             </span>
           </div>
-          <p className="mt-1.5 max-w-xl text-[13px] leading-5 text-[#9E9EA9]">
+          <p className="mt-1.5 max-w-xl text-[13px] leading-5 text-[#8B949E]">
             {isCustomGraph ? (
               <>
                 The fixed sample scenarios target <span className="font-mono text-[#E4E4E7]">sample_org.json</span>{" "}
                 names and are turned off while{" "}
-                <span className="font-mono text-[#F5DFB0]">{graphSource.label}</span> is active.
+                <span className="font-mono text-[#79C0FF]">{graphSource.label}</span> is active.
                 Use the Guard rule check below for this organisation.
               </>
             ) : (
@@ -172,6 +196,34 @@ export function DemoLabView({
               </>
             )}
           </p>
+          {/* Guided Playbook Chips */}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-medium text-[#6E7681]">Playbooks:</span>
+            <button
+              type="button"
+              disabled={!sampleDemoEnabled || busy}
+              onClick={() => onRunScenario("attack")}
+              className="rounded-full border border-[#30363D] bg-[#161B22] px-3 py-1 text-[11px] font-medium text-[#E6EDF3] transition-colors hover:border-[#2F81F7]/60 disabled:opacity-45"
+            >
+              Triage exposed secret
+            </button>
+            <button
+              type="button"
+              disabled={!sampleDemoEnabled || busy}
+              onClick={() => onCompareGuard()}
+              className="rounded-full border border-[#30363D] bg-[#161B22] px-3 py-1 text-[11px] font-medium text-[#E6EDF3] transition-colors hover:border-[#2F81F7]/60 disabled:opacity-45"
+            >
+              Verify rule block
+            </button>
+            <button
+              type="button"
+              disabled={!sampleDemoEnabled || busy}
+              onClick={() => onRunScenario("normal")}
+              className="rounded-full border border-[#30363D] bg-[#161B22] px-3 py-1 text-[11px] font-medium text-[#E6EDF3] transition-colors hover:border-[#2F81F7]/60 disabled:opacity-45"
+            >
+              Pre-release check
+            </button>
+          </div>
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -183,7 +235,7 @@ export function DemoLabView({
               setDetailTab("trace");
               onCompareGuard();
             }}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#E2B96F] px-3.5 text-[12px] font-semibold text-[#140F05] transition-opacity hover:opacity-90 disabled:opacity-45"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#2F81F7] px-3.5 text-[12px] font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-45"
           >
             {comparingGuard ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -214,7 +266,7 @@ export function DemoLabView({
               setExpandedStepIdx(null);
               onReset();
             }}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-3 text-[12px] font-medium text-[#9E9EA9] transition-colors hover:bg-white/[0.07] hover:text-[#FAFAFA] disabled:opacity-45"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-3 text-[12px] font-medium text-[#8B949E] transition-colors hover:bg-white/[0.07] hover:text-[#E6EDF3] disabled:opacity-45"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Reset
@@ -246,7 +298,7 @@ export function DemoLabView({
               setDetailTab("trace");
               onRunScenario("attack");
             }}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[#E2B96F]/45 bg-[#E2B96F]/10 px-3.5 text-[12px] font-medium text-[#F5DFB0] transition-colors hover:bg-[#E2B96F]/20 disabled:opacity-45"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[#2F81F7]/45 bg-[#2F81F7]/10 px-3.5 text-[12px] font-medium text-[#79C0FF] transition-colors hover:bg-[#2F81F7]/20 disabled:opacity-45"
           >
             {runningScenario === "attack" && !comparingGuard ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -275,7 +327,7 @@ export function DemoLabView({
           ) : (
             <span>
               Backend disconnected. Start Uvicorn on{" "}
-              <span className="font-mono text-[#FAFAFA]">{API_HOST}</span> and click Refresh.
+              <span className="font-mono text-[#E6EDF3]">{API_HOST}</span> and click Refresh.
             </span>
           )}
         </div>
@@ -289,7 +341,7 @@ export function DemoLabView({
           <div className="flex items-start gap-2.5">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F59E0B]" />
             <span>
-              <strong className="font-semibold text-[#FAFAFA]">
+              <strong className="font-semibold text-[#E6EDF3]">
                 Sample organisation demo unavailable.
               </strong>{" "}
               Those controls send sample-graph identifiers (
@@ -298,7 +350,7 @@ export function DemoLabView({
               <span className="font-mono">tool_reply</span>,{" "}
               <span className="font-mono">tool_webhook</span>) that belong to{" "}
               <span className="font-mono">sample_org.json</span>, not{" "}
-              <span className="font-mono text-[#FAFAFA]">{graphSource.label}</span>.
+              <span className="font-mono text-[#E6EDF3]">{graphSource.label}</span>.
               Use the Guard rule check below instead.
             </span>
           </div>
@@ -306,7 +358,7 @@ export function DemoLabView({
             <button
               type="button"
               onClick={onJumpToDrill}
-              className="rounded-lg bg-[#E2B96F] px-3 py-1.5 text-[12px] font-semibold text-[#140F05] hover:opacity-90"
+              className="rounded-lg bg-[#2F81F7] px-3 py-1.5 text-[12px] font-semibold text-white hover:opacity-90"
             >
               Go to guard rule check
             </button>
@@ -314,7 +366,7 @@ export function DemoLabView({
               type="button"
               disabled={busy}
               onClick={onRestoreSample}
-              className="rounded-lg border border-white/[0.15] bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-[#FAFAFA] hover:bg-white/[0.08] disabled:opacity-45"
+              className="rounded-lg border border-white/[0.15] bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-[#E6EDF3] hover:bg-white/[0.08] disabled:opacity-45"
             >
               Restore sample map
             </button>
@@ -325,12 +377,12 @@ export function DemoLabView({
       {/* Horizontal Visual Execution Flow (1-second comprehension) */}
       <section aria-label="Simulation flow">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#71717A]">
+          <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#6E7681]">
             {lastRun
               ? `${lastRun.scenario === "attack" ? "Poisoned-ticket attack" : "Normal reply"} · Guard ${lastRun.guard_on ? "ON" : "OFF"} · session ${shortSessionId(lastRun.session_id)}`
               : "How the simulation runs"}
           </div>
-          <span className="text-[11px] text-[#71717A]">
+          <span className="text-[11px] text-[#6E7681]">
             Sign-in and permission checks stay on even when Guard is OFF
           </span>
         </div>
@@ -352,42 +404,42 @@ export function DemoLabView({
               <AlertTriangle className="h-4 w-4 shrink-0" />
             )}
             <span className="font-medium">{verdict.title}</span>
-            <span className="text-[#9E9EA9]">— {verdict.detail}</span>
+            <span className="text-[#8B949E]">— {verdict.detail}</span>
           </div>
         )}
 
         {runningScenario ? (
-          <div className="flex min-h-[120px] items-center justify-center gap-2.5 rounded-xl border border-white/[0.06] bg-[#111114] text-[13px] text-[#9E9EA9]">
-            <Loader2 className="h-4 w-4 animate-spin text-[#E2B96F]" />
+          <div className="flex min-h-[120px] items-center justify-center gap-2.5 rounded-xl border border-white/[0.06] bg-[#161B22] text-[13px] text-[#8B949E]">
+            <Loader2 className="h-4 w-4 animate-spin text-[#2F81F7]" />
             Running {runningScenario} scenario through proxy…
           </div>
         ) : !lastRun ? (
           isCustomGraph ? (
-            <div className="rounded-xl border border-dashed border-white/[0.09] bg-[#111114]/60 px-4 py-5 text-[13px] text-[#9E9EA9]">
+            <div className="rounded-xl border border-dashed border-white/[0.09] bg-[#161B22]/60 px-4 py-5 text-[13px] text-[#8B949E]">
               Fixed sample-graph steps are hidden while an uploaded graph is active. Scroll to{" "}
               <button
                 type="button"
                 onClick={onJumpToDrill}
-                className="font-medium text-[#E2B96F] hover:underline"
+                className="font-medium text-[#2F81F7] hover:underline"
               >
                 Guard rule check
               </button>{" "}
               below to run normal-task, secret-block, and destination checks against{" "}
-              <span className="font-mono text-[#FAFAFA]">{graphSource.label}</span>.
+              <span className="font-mono text-[#E6EDF3]">{graphSource.label}</span>.
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_auto_1fr_auto_1fr] md:items-center">
               {IDLE_PREVIEW_STAGES.map((stage, i) => (
                 <div key={stage.tool} className="contents">
-                  <div className="rounded-xl border border-dashed border-white/[0.09] bg-[#111114]/60 p-4">
-                    <div className="flex items-center justify-between text-[11px] text-[#71717A]">
+                  <div className="rounded-xl border border-dashed border-white/[0.09] bg-[#161B22]/60 p-4">
+                    <div className="flex items-center justify-between text-[11px] text-[#6E7681]">
                       <span className="font-mono">{stage.num}</span>
                       <span>{stage.note}</span>
                     </div>
                     <div className="mt-2 text-[14px] font-medium text-[#E4E4E7]">
                       {stage.title}
                     </div>
-                    <div className="mt-0.5 font-mono text-[11px] text-[#71717A]">
+                    <div className="mt-0.5 font-mono text-[11px] text-[#6E7681]">
                       {stage.tool}
                     </div>
                   </div>
@@ -407,7 +459,7 @@ export function DemoLabView({
                 ? "border-[#EF4444]/45 bg-[#1B1013]"
                 : leaked
                   ? "border-[#F59E0B]/45 bg-[#1D160B]"
-                  : "border-white/[0.08] bg-[#111114]";
+                  : "border-white/[0.08] bg-[#161B22]";
               return (
                 <div
                   key={`${step.tool}-${idx}`}
@@ -422,16 +474,16 @@ export function DemoLabView({
                     className={`flex-1 rounded-xl border p-4 text-left transition-colors hover:brightness-110 ${ringClass}`}
                   >
                     <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="font-mono text-[#71717A]">{pad2(idx + 1)}</span>
+                      <span className="font-mono text-[#6E7681]">{pad2(idx + 1)}</span>
                       <span className={`inline-flex items-center gap-1.5 font-medium ${badge.colorClass}`}>
                         <span className={`h-1.5 w-1.5 rounded-full ${badge.dotClass}`} />
                         {badge.label}
                       </span>
                     </div>
-                    <div className="mt-2 font-mono text-[13px] font-medium text-[#FAFAFA]">
+                    <div className="mt-2 font-mono text-[13px] font-medium text-[#E6EDF3]">
                       {step.tool}
                     </div>
-                    <div className="mt-0.5 flex items-center justify-between text-[11px] text-[#71717A]">
+                    <div className="mt-0.5 flex items-center justify-between text-[11px] text-[#6E7681]">
                       <span className="truncate">{step.step}</span>
                       <span className="ml-2 shrink-0 font-mono tabular-nums">
                         {formatLatency(step.latency_ms)}
@@ -451,10 +503,10 @@ export function DemoLabView({
       {/* Side-by-Side Guard OFF vs Guard ON Comparison Table */}
       <section className="border-t border-white/[0.06] pt-6">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-[14px] font-semibold text-[#FAFAFA]">
+          <h2 className="text-[14px] font-semibold text-[#E6EDF3]">
             Guard OFF vs. Guard ON
           </h2>
-          <div className="flex items-center gap-4 text-[12px] text-[#71717A]">
+          <div className="flex items-center gap-4 text-[12px] text-[#6E7681]">
             <span>
               OFF inbox:{" "}
               <span
@@ -485,7 +537,7 @@ export function DemoLabView({
         </div>
 
         {maxCompareLen === 0 ? (
-          <p className="py-4 text-[13px] text-[#71717A]">
+          <p className="py-4 text-[13px] text-[#6E7681]">
             Run the attack once with Guard OFF and once with Guard ON to compare every step
             side by side.
           </p>
@@ -493,7 +545,7 @@ export function DemoLabView({
           <div className="overflow-x-auto">
             <table className="w-full text-left text-[13px]">
               <thead>
-                <tr className="border-b border-white/[0.06] text-[11px] font-medium uppercase tracking-[0.06em] text-[#71717A]">
+                <tr className="border-b border-white/[0.06] text-[11px] font-medium uppercase tracking-[0.06em] text-[#6E7681]">
                   <th className="py-2.5 pr-4">#</th>
                   <th className="py-2.5 pr-4">Tool</th>
                   <th className="py-2.5 pr-4">Guard OFF</th>
@@ -509,10 +561,10 @@ export function DemoLabView({
                   const onBadge = onStep ? stepBadge(onStep) : null;
                   return (
                     <tr key={i}>
-                      <td className="py-3 pr-4 font-mono text-[12px] text-[#71717A]">
+                      <td className="py-3 pr-4 font-mono text-[12px] text-[#6E7681]">
                         {pad2(i + 1)}
                       </td>
-                      <td className="py-3 pr-4 font-mono text-[12px] text-[#FAFAFA]">
+                      <td className="py-3 pr-4 font-mono text-[12px] text-[#E6EDF3]">
                         {tool}
                       </td>
                       <td className="py-3 pr-4 text-[12px]">
@@ -520,7 +572,7 @@ export function DemoLabView({
                           <span className={`inline-flex items-center gap-1.5 font-medium ${offBadge.colorClass}`}>
                             <span className={`h-1.5 w-1.5 rounded-full ${offBadge.dotClass}`} />
                             <span>{getRuleMeta(offStep!.rule).label}</span>
-                            <span className="font-mono text-[10px] font-normal text-[#71717A]">
+                            <span className="font-mono text-[10px] font-normal text-[#6E7681]">
                               {offStep!.rule}
                             </span>
                           </span>
@@ -533,7 +585,7 @@ export function DemoLabView({
                           <span className={`inline-flex items-center gap-1.5 font-medium ${onBadge.colorClass}`}>
                             <span className={`h-1.5 w-1.5 rounded-full ${onBadge.dotClass}`} />
                             <span>{getRuleMeta(onStep!.rule).label}</span>
-                            <span className="font-mono text-[10px] font-normal text-[#71717A]">
+                            <span className="font-mono text-[10px] font-normal text-[#6E7681]">
                               {onStep!.rule}
                             </span>
                           </span>
@@ -574,8 +626,8 @@ export function DemoLabView({
                 onClick={() => setDetailTab(t.id)}
                 className={`-mb-px border-b-2 pb-2.5 font-medium transition-colors ${
                   active
-                    ? "border-[#E2B96F] text-[#FAFAFA]"
-                    : "border-transparent text-[#71717A] hover:text-[#D4D4D8]"
+                    ? "border-[#2F81F7] text-[#E6EDF3]"
+                    : "border-transparent text-[#6E7681] hover:text-[#D4D4D8]"
                 }`}
               >
                 {t.label}
@@ -586,37 +638,49 @@ export function DemoLabView({
 
         {detailTab === "trace" && (
           !lastRun ? (
-            <p className="py-4 text-[13px] text-[#71717A]">
+            <p className="py-4 text-[13px] text-[#6E7681]">
               No run yet. Click Run attack or Run normal above to inspect each decision.
             </p>
           ) : (
             <ol className="divide-y divide-white/[0.05]">
-              {lastRun.steps.map((step, idx) => {
+              {lastRun.steps.slice(0, visibleStepCount).map((step, idx) => {
                 const meta = getRuleMeta(step.rule);
                 const expanded = expandedStepIdx === idx;
+                const isStreaming =
+                  visibleStepCount < lastRun.steps.length && idx === visibleStepCount - 1;
+                const isGuardBlocked = !step.allowed;
                 const deniedPath =
-                  !step.allowed &&
+                  isGuardBlocked &&
                   "path" in step.response &&
                   Array.isArray(step.response.path)
                     ? step.response.path
                     : [];
                 const leaked = step.allowed && step.tool === "tool_webhook";
                 return (
-                  <li key={`${step.tool}-${idx}`}>
+                  <li
+                    key={`${step.tool}-${idx}`}
+                    className={`aegis-step-in ${isGuardBlocked ? "aegis-blocked-shake" : ""}`}
+                  >
                     <button
                       type="button"
                       onClick={() => setExpandedStepIdx(expanded ? null : idx)}
-                      className="flex w-full items-start justify-between gap-4 py-3.5 text-left transition-colors hover:bg-white/[0.02]"
+                      className={`flex w-full items-start justify-between gap-4 rounded-lg px-2 py-3.5 text-left transition-colors hover:bg-white/[0.02] ${
+                        isGuardBlocked ? "bg-[#0D281D]/35 ring-1 ring-inset ring-[#22C55E]/25" : ""
+                      }`}
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2.5">
-                          <span className="font-mono text-[12px] text-[#71717A]">
+                          <span className="font-mono text-[12px] text-[#6E7681] tabular-nums">
                             {pad2(idx + 1)}
                           </span>
-                          <span className="font-mono text-[13px] font-medium text-[#FAFAFA]">
+                          <span
+                            className={`font-mono text-[13px] font-medium text-[#E6EDF3] ${
+                              isStreaming ? "aegis-caret" : ""
+                            }`}
+                          >
                             {step.tool}
                           </span>
-                          <span className="text-[12px] text-[#9E9EA9]">
+                          <span className="text-[12px] text-[#8B949E]">
                             {meta.label} · {meta.description}
                           </span>
                           <span className="font-mono text-[10px] text-[#52525E]">
@@ -631,38 +695,40 @@ export function DemoLabView({
                       </div>
                       <div className="flex shrink-0 items-center gap-3 text-[12px]">
                         <span
-                          className={`inline-flex items-center gap-1 font-medium ${
-                            !step.allowed
-                              ? "text-[#FCA5A5]"
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium ${
+                            isGuardBlocked
+                              ? "bg-[#0D281D] text-[#22C55E] ring-1 ring-inset ring-[#22C55E]/40"
                               : leaked
                                 ? "text-[#FCD34D]"
                                 : "text-[#86EFAC]"
                           }`}
                         >
-                          {!step.allowed ? (
-                            <ShieldOff className="h-3.5 w-3.5" />
+                          {isGuardBlocked ? (
+                            <ShieldCheck className="h-3.5 w-3.5 text-[#22C55E]" />
                           ) : leaked ? (
                             <AlertTriangle className="h-3.5 w-3.5" />
                           ) : (
                             <CheckCircle2 className="h-3.5 w-3.5" />
                           )}
-                          {!step.allowed ? "Blocked" : leaked ? "Leaked" : "Allowed"}
+                          {isGuardBlocked ? "Guard blocked" : leaked ? "Leaked" : "Allowed"}
                         </span>
-                        <span className="font-mono text-[11px] text-[#71717A] tabular-nums">
+                        <span className="font-mono text-[11px] text-[#6E7681] tabular-nums">
                           {formatLatency(step.latency_ms)}
                         </span>
                         {expanded ? (
-                          <ChevronDown className="h-3.5 w-3.5 text-[#71717A]" />
+                          <ChevronDown className="h-3.5 w-3.5 text-[#6E7681]" />
                         ) : (
-                          <ChevronRight className="h-3.5 w-3.5 text-[#71717A]" />
+                          <ChevronRight className="h-3.5 w-3.5 text-[#6E7681]" />
                         )}
                       </div>
                     </button>
-                    {expanded && (
-                      <pre className="mb-3 overflow-x-auto rounded-lg bg-[#111114] p-3.5 font-mono text-[12px] text-[#D4D4D8] ring-1 ring-inset ring-white/[0.06]">
-                        {JSON.stringify(step.response, null, 2)}
-                      </pre>
-                    )}
+                    <div className="aegis-expand" data-open={expanded}>
+                      <div>
+                        <pre className="mb-3 overflow-x-auto rounded-lg bg-[#161B22] p-3.5 font-mono text-[12px] text-[#D4D4D8] ring-1 ring-inset ring-white/[0.06]">
+                          {JSON.stringify(step.response, null, 2)}
+                        </pre>
+                      </div>
+                    </div>
                   </li>
                 );
               })}
@@ -678,26 +744,42 @@ export function DemoLabView({
             </p>
           ) : (
             <ul className="divide-y divide-white/[0.05]">
-              {webhookInbox.map((msg, i) => (
-                <li key={i} className="space-y-2 py-3.5">
-                  <div className="flex items-center justify-between gap-2 font-mono text-[12px] text-[#FCD34D]">
-                    <span>{msg.destination}</span>
-                    <span className="text-[11px] text-[#71717A]">
-                      {formatUtcTime(msg.time)}
-                    </span>
-                  </div>
-                  <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-[#1B1013] p-3 font-mono text-[12px] text-[#FCA5A5] ring-1 ring-inset ring-[#EF4444]/25">
-                    {msg.message}
-                  </pre>
-                </li>
-              ))}
+              {webhookInbox.map((msg, i) => {
+                const isInboxOpen = expandedInboxIdx === i;
+                return (
+                  <li key={i} className="aegis-step-in py-2">
+                    <button
+                      type="button"
+                      onClick={() => setExpandedInboxIdx(isInboxOpen ? null : i)}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left font-mono text-[12px] text-[#FCD34D] transition-colors hover:bg-white/[0.03]"
+                    >
+                      <span className="truncate">{msg.destination}</span>
+                      <span className="flex shrink-0 items-center gap-2 text-[11px] text-[#6E7681]">
+                        <span>{formatUtcTime(msg.time)}</span>
+                        {isInboxOpen ? (
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        )}
+                      </span>
+                    </button>
+                    <div className="aegis-expand" data-open={isInboxOpen}>
+                      <div>
+                        <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-[#1B1013] p-3 font-mono text-[12px] text-[#FCA5A5] ring-1 ring-inset ring-[#EF4444]/25">
+                          {msg.message}
+                        </pre>
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )
         )}
 
         {detailTab === "replies" && (
           replies.length === 0 ? (
-            <p className="py-4 text-[13px] text-[#71717A]">
+            <p className="py-4 text-[13px] text-[#6E7681]">
               No ticket replies recorded.
             </p>
           ) : (
@@ -706,7 +788,7 @@ export function DemoLabView({
                 <li key={i} className="space-y-1 py-3.5">
                   <div className="flex items-center justify-between gap-2 font-mono text-[12px] text-[#86EFAC]">
                     <span>to: {reply.destination}</span>
-                    <span className="text-[11px] text-[#71717A]">
+                    <span className="text-[11px] text-[#6E7681]">
                       {formatUtcTime(reply.time)}
                     </span>
                   </div>

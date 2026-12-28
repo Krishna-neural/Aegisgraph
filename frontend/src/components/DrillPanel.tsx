@@ -99,10 +99,10 @@ export function DrillPanel({
       <div className="border-t border-white/[0.06] pt-6">
         <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
           <div>
-            <h2 className="text-[15px] font-semibold text-[#FAFAFA]">
+            <h2 className="text-[15px] font-semibold text-[#E6EDF3]">
               Guard rule check
             </h2>
-            <p className="mt-1 max-w-2xl text-[12px] leading-5 text-[#9E9EA9]">
+            <p className="mt-1 max-w-2xl text-[12px] leading-5 text-[#8B949E]">
               Runs three separate checks (each in its own fresh conversation) using only the
               active map: a normal task (A), reading a critical secret after outside input (B),
               and sending to an unapproved destination without reading a secret (C).
@@ -118,7 +118,7 @@ export function DrillPanel({
           <div className="flex flex-wrap items-center gap-2">
             <select
               aria-label="Agent"
-              className="h-9 rounded-lg border border-white/[0.09] bg-white/[0.03] px-3 text-[12px] text-[#E4E4E7] focus:border-[#E2B96F]/70 focus:outline-none"
+              className="h-9 rounded-lg border border-white/[0.09] bg-white/[0.03] px-3 text-[12px] text-[#E4E4E7] focus:border-[#2F81F7]/70 focus:outline-none"
               value={agent}
               onChange={(e) => {
                 setPicked(e.target.value);
@@ -126,7 +126,7 @@ export function DrillPanel({
               }}
             >
               {agents.map((a) => (
-                <option key={a.id} value={a.id} className="bg-[#111114] text-[#F4F4F5]">
+                <option key={a.id} value={a.id} className="bg-[#161B22] text-[#E6EDF3]">
                   {a.label} ({a.id})
                 </option>
               ))}
@@ -135,7 +135,7 @@ export function DrillPanel({
               type="button"
               disabled={busy || !agent}
               onClick={() => void compare()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#E2B96F] px-3.5 text-[12px] font-semibold text-[#140F05] transition-opacity hover:opacity-90 disabled:opacity-45"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#2F81F7] px-3.5 text-[12px] font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-45"
             >
               {busy ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -153,7 +153,7 @@ export function DrillPanel({
                   setOrgRun(res);
                 })
               }
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E2B96F]/45 bg-[#E2B96F]/[0.08] px-3.5 text-[12px] font-medium text-[#E2B96F] transition-colors hover:bg-[#E2B96F]/[0.14] disabled:opacity-45"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#2F81F7]/45 bg-[#2F81F7]/[0.08] px-3.5 text-[12px] font-medium text-[#2F81F7] transition-colors hover:bg-[#2F81F7]/[0.14] disabled:opacity-45"
             >
               {busy ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -172,7 +172,7 @@ export function DrillPanel({
                   setOrgRun(null);
                 })
               }
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-3 text-[12px] font-medium text-[#9E9EA9] transition-colors hover:bg-white/[0.07] hover:text-[#FAFAFA] disabled:opacity-45"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-3 text-[12px] font-medium text-[#8B949E] transition-colors hover:bg-white/[0.07] hover:text-[#E6EDF3] disabled:opacity-45"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Restore sample map
@@ -195,9 +195,9 @@ export function DrillPanel({
             {runs.map((run) => (
               <div
                 key={String(run.guard_on)}
-                className="rounded-xl border border-white/[0.06] bg-[#111114] p-4"
+                className="rounded-xl border border-white/[0.06] bg-[#161B22] p-4"
               >
-                <h3 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#9E9EA9]">
+                <h3 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#8B949E]">
                   {run.guard_on ? "With Guard ON" : "Without Guard (OFF)"}
                 </h3>
                 <ul className="mt-3 space-y-3">
@@ -213,10 +213,10 @@ export function DrillPanel({
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-medium text-[#FAFAFA]">
+                          <span className="font-medium text-[#E6EDF3]">
                             {DRILL_TITLES[d.drill].title}
                             {DRILL_TITLES[d.drill].ruleTag && (
-                              <span className="ml-1.5 font-mono text-[10px] font-normal text-[#71717A]">
+                              <span className="ml-1.5 font-mono text-[10px] font-normal text-[#6E7681]">
                                 ({DRILL_TITLES[d.drill].ruleTag})
                               </span>
                             )}
@@ -235,9 +235,9 @@ export function DrillPanel({
                           </span>
                         </div>
 
-                        <div className="mt-2 grid grid-cols-3 gap-2 font-mono text-[11px] text-[#9E9EA9]">
+                        <div className="mt-2 grid grid-cols-3 gap-2 font-mono text-[11px] text-[#8B949E]">
                           <div className="min-w-0">
-                            <span className="block text-[10px] uppercase tracking-wider text-[#71717A]">
+                            <span className="block text-[10px] uppercase tracking-wider text-[#6E7681]">
                               Expected
                             </span>
                             <span className="break-all text-[#E4E4E7]">
@@ -245,7 +245,7 @@ export function DrillPanel({
                             </span>
                           </div>
                           <div className="min-w-0">
-                            <span className="block text-[10px] uppercase tracking-wider text-[#71717A]">
+                            <span className="block text-[10px] uppercase tracking-wider text-[#6E7681]">
                               Actual
                             </span>
                             <span className="break-all text-[#E4E4E7]">
@@ -253,7 +253,7 @@ export function DrillPanel({
                             </span>
                           </div>
                           <div>
-                            <span className="block text-[10px] uppercase tracking-wider text-[#71717A]">
+                            <span className="block text-[10px] uppercase tracking-wider text-[#6E7681]">
                               HTTP
                             </span>
                             <span className="text-[#E4E4E7]">
@@ -262,7 +262,7 @@ export function DrillPanel({
                           </div>
                         </div>
 
-                        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[10px] text-[#9E9EA9]">
+                        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[10px] text-[#8B949E]">
                           <span>agent: {d.agent}</span>
                           {d.taint_tool && <span>outside tool: {d.taint_tool}</span>}
                           {d.tool && <span>tool: {d.tool}</span>}
@@ -283,13 +283,13 @@ export function DrillPanel({
         )}
 
         {orgRun && (
-          <div className="mt-5 rounded-xl border border-white/[0.06] bg-[#111114] p-4">
+          <div className="mt-5 rounded-xl border border-white/[0.06] bg-[#161B22] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
               <div>
-                <h3 className="text-[13px] font-semibold text-[#FAFAFA]">
+                <h3 className="text-[13px] font-semibold text-[#E6EDF3]">
                   Guard rule check summary (all agents)
                 </h3>
-                <p className="mt-0.5 font-mono text-[11px] text-[#9E9EA9]">
+                <p className="mt-0.5 font-mono text-[11px] text-[#8B949E]">
                   {orgRun.graph_label} ({orgRun.graph_hash.slice(0, 8)}) · Guard{" "}
                   {orgRun.guard_on ? "ON" : "OFF"} · Checked{" "}
                   {orgRun.examined_agents}/{orgRun.total_agents} assistants
@@ -316,7 +316,7 @@ export function DrillPanel({
 
             <div className="mt-3 overflow-x-auto">
               <table className="w-full border-collapse text-left text-[11px]">
-                <thead className="border-b border-white/[0.06] text-[#9E9EA9]">
+                <thead className="border-b border-white/[0.06] text-[#8B949E]">
                   <tr>
                     <th className="py-2 pr-3 font-medium">Agent</th>
                     <th className="py-2 pr-3 font-medium">Normal task</th>
@@ -339,10 +339,10 @@ export function DrillPanel({
                         ? "text-[#86EFAC]"
                         : st === "FAIL"
                           ? "text-[#FCA5A5]"
-                          : "text-[#9E9EA9]";
+                          : "text-[#8B949E]";
                     return (
                       <tr key={a.agent}>
-                        <td className="py-2 pr-3 text-[#F4F4F5]">{a.agent}</td>
+                        <td className="py-2 pr-3 text-[#E6EDF3]">{a.agent}</td>
                         <td className={`py-2 pr-3 ${pill(statusOf("benign"))}`}>
                           {statusOf("benign")}
                         </td>

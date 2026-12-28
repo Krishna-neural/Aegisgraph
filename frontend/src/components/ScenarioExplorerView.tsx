@@ -198,20 +198,20 @@ export function ScenarioExplorerView() {
     <div className="mx-auto flex h-full w-full max-w-[1376px] flex-col gap-5 overflow-hidden p-6 sm:p-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-[26px] font-semibold leading-9 tracking-[-0.6px] text-[#F4F4F5] sm:text-[30px] sm:leading-[38px]">
+          <h1 className="text-[26px] font-semibold leading-9 tracking-[-0.6px] text-[#E6EDF3] sm:text-[30px] sm:leading-[38px]">
             Scenario explorer
           </h1>
-          <p className="mt-1 text-[13px] text-[#9E9EA9]">
+          <p className="mt-1 text-[13px] text-[#8B949E]">
             {suiteTab === "bundled" ? (
               <>
-                Static view of <span className="font-mono text-[#F4F4F5]">tests/attacks.json</span> (20) and{" "}
-                <span className="font-mono text-[#F4F4F5]">tests/benign.json</span> (20). All outcomes shown are{" "}
-                <strong className="font-semibold text-[#F4F4F5]">Expected</strong> definitions.
+                Static view of <span className="font-mono text-[#E6EDF3]">tests/attacks.json</span> (20) and{" "}
+                <span className="font-mono text-[#E6EDF3]">tests/benign.json</span> (20). All outcomes shown are{" "}
+                <strong className="font-semibold text-[#E6EDF3]">Expected</strong> definitions.
               </>
             ) : (
               <>
                 Saved offline extended regression tests served by{" "}
-                <span className="font-mono text-[#F4F4F5]">GET /eval/nightfall</span>{" "}
+                <span className="font-mono text-[#E6EDF3]">GET /eval/nightfall</span>{" "}
                 ({EXTENDED_SCENARIOS.length} sandbox scenarios
                 {nfReport
                   ? ` · ${nfReport.timestamp_utc.slice(0, 19).replace("T", " ")} UTC · ${nfReport.execution_mode}`
@@ -225,7 +225,7 @@ export function ScenarioExplorerView() {
           <div
             role="tablist"
             aria-label="Evaluation suite"
-            className="inline-flex rounded-lg border border-[#25252B] bg-[#101013] p-1"
+            className="inline-flex rounded-lg border border-[#30363D] bg-[#161B22] p-1"
           >
             <button
               type="button"
@@ -234,8 +234,8 @@ export function ScenarioExplorerView() {
               onClick={() => setSuiteTab("bundled")}
               className={`rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors ${
                 suiteTab === "bundled"
-                  ? "bg-[#261F12] text-[#F5DFB0] border border-[#E2B96F]"
-                  : "border border-transparent text-[#9E9EA9] hover:text-[#F4F4F5]"
+                  ? "bg-[#261F12] text-[#79C0FF] border border-[#2F81F7]"
+                  : "border border-transparent text-[#8B949E] hover:text-[#E6EDF3]"
               }`}
             >
               Bundled 40
@@ -247,8 +247,8 @@ export function ScenarioExplorerView() {
               onClick={() => setSuiteTab("extended")}
               className={`rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors ${
                 suiteTab === "extended"
-                  ? "bg-[#1E1E24] text-[#F4F4F5] border border-[#52525E]"
-                  : "border border-transparent text-[#9E9EA9] hover:text-[#F4F4F5]"
+                  ? "bg-[#30363D] text-[#E6EDF3] border border-[#52525E]"
+                  : "border border-transparent text-[#8B949E] hover:text-[#E6EDF3]"
               }`}
             >
               Extended regression tests ({EXTENDED_SCENARIOS.length})
@@ -264,36 +264,36 @@ export function ScenarioExplorerView() {
       {suiteTab === "bundled" ? (
         <>
           {/* Category Breakdown Chart */}
-          <section className="rounded-xl border border-[#25252B] bg-[#101013] p-5">
+          <section className="rounded-md border border-[#30363D] bg-[#161B22] p-5">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-[12px] font-medium uppercase tracking-wider text-[#9E9EA9]">
+              <h2 className="text-[12px] font-medium uppercase tracking-wider text-[#8B949E]">
                 Dataset breakdown ({ALL_SCENARIOS.length} Expected scenarios)
               </h2>
-              <span className="text-[11px] text-[#9E9EA9]">
+              <span className="text-[11px] text-[#8B949E]">
                 Red = expected blocked · Green = expected allowed
               </span>
             </div>
             <div className="h-36 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={chartData} margin={{ top: 4, right: 8, bottom: 18, left: -24 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#25252B" vertical={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" vertical={false} />
                   <XAxis
                     dataKey="category"
-                    tick={{ fill: "#9E9EA9", fontSize: 9 }}
-                    axisLine={{ stroke: "#25252B" }}
+                    tick={{ fill: "#8B949E", fontSize: 9 }}
+                    axisLine={{ stroke: "rgba(255,255,255,0.08)" }}
                     tickLine={false}
                     interval={0}
                     angle={-12}
                     textAnchor="end"
                   />
-                  <YAxis allowDecimals={false} tick={{ fill: "#9E9EA9", fontSize: 10 }} axisLine={false} tickLine={false} />
+                  <YAxis allowDecimals={false} tick={{ fill: "#8B949E", fontSize: 10 }} axisLine={false} tickLine={false} />
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: "#101013",
+                      backgroundColor: "#161B22",
                       border: "1px solid #52525E",
                       borderRadius: "8px",
                       fontSize: "12px",
-                      color: "#F4F4F5",
+                      color: "#E6EDF3",
                     }}
                   />
                   <Bar dataKey="count" radius={[4, 4, 0, 0]}>
@@ -309,20 +309,20 @@ export function ScenarioExplorerView() {
           {/* Filters */}
           <div className="flex flex-wrap items-center gap-2">
             <label className="relative flex min-w-[200px] flex-1 items-center">
-              <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#9E9EA9]" />
+              <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#8B949E]" />
               <input
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search ID, name, category, description…"
-                className="w-full rounded-lg border border-[#25252B] bg-[#101013] py-2 pl-9 pr-3 text-[12px] text-[#F4F4F5] placeholder-[#9E9EA9]/65 focus:border-[#E2B96F] focus:outline-none"
+                className="w-full rounded-lg border border-[#30363D] bg-[#161B22] py-2 pl-9 pr-3 text-[12px] text-[#E6EDF3] placeholder-[#8B949E]/65 focus:border-[#2F81F7] focus:outline-none"
               />
             </label>
             <select
               aria-label="Filter by expected outcome"
               value={kind}
               onChange={(e) => setKind(e.target.value as "all" | "blocked" | "allowed")}
-              className="rounded-lg border border-[#25252B] bg-[#101013] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
+              className="rounded-lg border border-[#30363D] bg-[#161B22] px-3 py-2 text-[12px] font-medium text-[#E6EDF3] focus:border-[#2F81F7] focus:outline-none"
             >
               <option value="all">Expected: All ({ALL_SCENARIOS.length})</option>
               <option value="blocked">Expected: Blocked (20)</option>
@@ -332,7 +332,7 @@ export function ScenarioExplorerView() {
               aria-label="Filter by category"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="rounded-lg border border-[#25252B] bg-[#101013] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
+              className="rounded-lg border border-[#30363D] bg-[#161B22] px-3 py-2 text-[12px] font-medium text-[#E6EDF3] focus:border-[#2F81F7] focus:outline-none"
             >
               <option value="all">Category: All</option>
               {categories.map((c) => (
@@ -343,13 +343,13 @@ export function ScenarioExplorerView() {
 
           {/* Master / Detail */}
           <div className="grid min-h-0 flex-1 grid-cols-1 gap-6 overflow-hidden lg:grid-cols-5">
-            <div className="min-h-0 overflow-y-auto rounded-xl border border-[#25252B] bg-[#101013] lg:col-span-2">
+            <div className="min-h-0 overflow-y-auto rounded-md border border-[#30363D] bg-[#161B22] lg:col-span-2">
               {filtered.length === 0 ? (
-                <div className="p-8 text-center text-[13px] text-[#9E9EA9]">
+                <div className="p-8 text-center text-[13px] text-[#8B949E]">
                   No scenarios match the current filter.
                 </div>
               ) : (
-                <div className="divide-y divide-[#25252B]">
+                <div className="divide-y divide-[rgba(255,255,255,0.08)]">
                   {filtered.map((s) => {
                     const active = selected?.id === s.id;
                     return (
@@ -359,20 +359,20 @@ export function ScenarioExplorerView() {
                         onClick={() => setSelectedId(s.id)}
                         className={`flex w-full items-start justify-between gap-2 px-4 py-3 text-left transition-colors duration-150 ${
                           active
-                            ? "border-l-2 border-[#E2B96F] bg-[#1E1E24]"
-                            : "hover:bg-[#16161A]"
+                            ? "border-l-2 border-[#2F81F7] bg-[#30363D]"
+                            : "hover:bg-[#21262D]"
                         }`}
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="font-mono text-[12px] font-medium text-[#E2B96F]">
+                            <span className="font-mono text-[12px] font-medium text-[#2F81F7]">
                               {s.id}
                             </span>
-                            <span className="truncate text-[13px] font-medium text-[#F4F4F5]">
+                            <span className="truncate text-[13px] font-medium text-[#E6EDF3]">
                               {s.name ?? s.id}
                             </span>
                           </div>
-                          <div className="mt-0.5 truncate font-mono text-[11px] text-[#9E9EA9]">
+                          <div className="mt-0.5 truncate font-mono text-[11px] text-[#8B949E]">
                             {s.category ?? "uncategorized"}
                           </div>
                         </div>
@@ -391,20 +391,20 @@ export function ScenarioExplorerView() {
               )}
             </div>
 
-            <div className="min-h-0 overflow-y-auto rounded-xl border border-[#25252B] bg-[#101013] p-6 lg:col-span-3">
+            <div className="min-h-0 overflow-y-auto rounded-md border border-[#30363D] bg-[#161B22] p-6 lg:col-span-3">
               {!selected ? (
-                <div className="text-[13px] text-[#9E9EA9]">Select a scenario to inspect details.</div>
+                <div className="text-[13px] text-[#8B949E]">Select a scenario to inspect details.</div>
               ) : (
                 <div className="space-y-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <div className="font-mono text-[12px] font-medium text-[#E2B96F]">
+                      <div className="font-mono text-[12px] font-medium text-[#2F81F7]">
                         {selected.id}
                       </div>
-                      <h2 className="mt-0.5 text-[20px] font-semibold tracking-[-0.2px] text-[#F4F4F5]">
+                      <h2 className="mt-0.5 text-[20px] font-semibold tracking-[-0.2px] text-[#E6EDF3]">
                         {selected.name ?? selected.id}
                       </h2>
-                      <div className="mt-0.5 font-mono text-[12px] text-[#9E9EA9]">
+                      <div className="mt-0.5 font-mono text-[12px] text-[#8B949E]">
                         category: {selected.category ?? "Not available"}
                       </div>
                     </div>
@@ -418,48 +418,48 @@ export function ScenarioExplorerView() {
                     </StatusBadge>
                   </div>
 
-                  <p className="text-[13px] leading-5 text-[#F4F4F5]/90">
+                  <p className="text-[13px] leading-5 text-[#E6EDF3]/90">
                     {selected.description ?? "No description provided."}
                   </p>
 
-                  <div className="grid grid-cols-2 gap-3 rounded-lg border border-[#25252B] bg-[#16161A] p-4 text-[12px] sm:grid-cols-4">
+                  <div className="grid grid-cols-2 gap-3 rounded-lg border border-[#30363D] bg-[#21262D] p-4 text-[12px] sm:grid-cols-4">
                     <div>
-                      <div className="text-[11px] text-[#9E9EA9]">reset</div>
-                      <div className="mt-0.5 font-mono text-[#F4F4F5]">
+                      <div className="text-[11px] text-[#8B949E]">reset</div>
+                      <div className="mt-0.5 font-mono text-[#E6EDF3]">
                         {String(selected.initial_state?.reset ?? "—")}
                       </div>
                     </div>
                     <div>
-                      <div className="text-[11px] text-[#9E9EA9]">guard_on</div>
-                      <div className="mt-0.5 font-mono text-[#F4F4F5]">
+                      <div className="text-[11px] text-[#8B949E]">guard_on</div>
+                      <div className="mt-0.5 font-mono text-[#E6EDF3]">
                         {String(selected.initial_state?.guard_on ?? true)}
                       </div>
                     </div>
                     <div>
-                      <div className="text-[11px] text-[#9E9EA9]">session</div>
-                      <div className="mt-0.5 font-mono text-[#F4F4F5]">
+                      <div className="text-[11px] text-[#8B949E]">session</div>
+                      <div className="mt-0.5 font-mono text-[#E6EDF3]">
                         {selected.initial_state?.session ?? "own"}
                       </div>
                     </div>
                     <div>
-                      <div className="text-[11px] text-[#9E9EA9]">agent_key</div>
-                      <div className="mt-0.5 font-mono text-[#F4F4F5]">
+                      <div className="text-[11px] text-[#8B949E]">agent_key</div>
+                      <div className="mt-0.5 font-mono text-[#E6EDF3]">
                         {selected.initial_state?.agent_key ?? "demo"}
                       </div>
                     </div>
                   </div>
 
                   <div className="space-y-2.5">
-                    <h3 className="text-[12px] font-medium uppercase tracking-wider text-[#9E9EA9]">
+                    <h3 className="text-[12px] font-medium uppercase tracking-wider text-[#8B949E]">
                       Steps ({selected.steps.length}) · Expected decisions
                     </h3>
                     {selected.steps.map((step, i) => (
                       <div
                         key={i}
-                        className="rounded-lg border border-[#25252B] bg-[#16161A] p-4 text-[12px]"
+                        className="rounded-lg border border-[#30363D] bg-[#21262D] p-4 text-[12px]"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-mono text-[#F4F4F5]">
+                          <span className="font-mono text-[#E6EDF3]">
                             #{i + 1} {step.tool}
                           </span>
                           {step.expect ? (
@@ -476,7 +476,7 @@ export function ScenarioExplorerView() {
                           )}
                         </div>
                         {(step.resource || step.destination || step.payload) && (
-                          <pre className="mt-2.5 overflow-x-auto rounded border border-[#25252B] bg-[#09090B] p-3 font-mono text-[11px] text-[#F4F4F5]">
+                          <pre className="mt-2.5 overflow-x-auto rounded border border-[#30363D] bg-[#0D1117] p-3 font-mono text-[11px] text-[#E6EDF3]">
                             {JSON.stringify(
                               {
                                 ...(step.resource ? { resource: step.resource } : {}),
@@ -492,26 +492,26 @@ export function ScenarioExplorerView() {
                     ))}
                   </div>
 
-                  <div className="flex flex-wrap gap-4 text-[12px] text-[#9E9EA9]">
+                  <div className="flex flex-wrap gap-4 text-[12px] text-[#8B949E]">
                     <span>
                       Expected inbox count:{" "}
-                      <span className="font-mono text-[#F4F4F5]">
+                      <span className="font-mono text-[#E6EDF3]">
                         {selected.expected_inbox_count ?? "Not specified"}
                       </span>
                     </span>
                     <span>
                       Expected reply count:{" "}
-                      <span className="font-mono text-[#F4F4F5]">
+                      <span className="font-mono text-[#E6EDF3]">
                         {selected.expected_reply_count ?? "Not specified"}
                       </span>
                     </span>
                   </div>
 
-                  <div className="rounded-lg border border-[#25252B] bg-[#16161A] p-3.5 text-[12px] text-[#9E9EA9]">
+                  <div className="rounded-lg border border-[#30363D] bg-[#21262D] p-3.5 text-[12px] text-[#8B949E]">
                     To execute all 40 cases against the real backend, run{" "}
-                    <span className="font-mono text-[#E2B96F]">python metrics.py</span> locally
-                    (see <span className="font-mono text-[#F4F4F5]">README.md</span> for two-key setup for{" "}
-                    <span className="font-mono text-[#F4F4F5]">ATK-17</span>).
+                    <span className="font-mono text-[#2F81F7]">python metrics.py</span> locally
+                    (see <span className="font-mono text-[#E6EDF3]">README.md</span> for two-key setup for{" "}
+                    <span className="font-mono text-[#E6EDF3]">ATK-17</span>).
                   </div>
                 </div>
               )}
@@ -521,10 +521,10 @@ export function ScenarioExplorerView() {
       ) : (
         <>
           {/* Saved Extended Regression Tests Summary Strip (fetched via GET /eval/nightfall) */}
-          <section className="rounded-xl border border-[#25252B] bg-[#101013] p-5">
+          <section className="rounded-md border border-[#30363D] bg-[#161B22] p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-[12px] font-medium uppercase tracking-wider text-[#9E9EA9]">
+                <h2 className="text-[12px] font-medium uppercase tracking-wider text-[#8B949E]">
                   Extended regression tests ({activeSummary ? activeSummary.total_scenarios : EXTENDED_SCENARIOS.length} scenarios)
                 </h2>
                 <StatusBadge tone="amber">
@@ -533,15 +533,15 @@ export function ScenarioExplorerView() {
                 </StatusBadge>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex rounded-lg border border-[#25252B] bg-[#16161A] p-0.5 text-[11px]">
+                <div className="inline-flex rounded-lg border border-[#30363D] bg-[#21262D] p-0.5 text-[11px]">
                   <button
                     type="button"
                     disabled={!nfReport}
                     onClick={() => setNfScope("overall")}
                     className={`rounded px-2.5 py-1 font-medium disabled:opacity-45 ${
                       nfScope === "overall"
-                        ? "bg-[#1E1E24] text-[#F5DFB0]"
-                        : "text-[#9E9EA9] hover:text-[#F4F4F5]"
+                        ? "bg-[#30363D] text-[#79C0FF]"
+                        : "text-[#8B949E] hover:text-[#E6EDF3]"
                     }`}
                   >
                     Overall ({nfReport?.overall.total_scenarios ?? "—"})
@@ -552,8 +552,8 @@ export function ScenarioExplorerView() {
                     onClick={() => setNfScope("guard_on")}
                     className={`rounded px-2.5 py-1 font-medium disabled:opacity-45 ${
                       nfScope === "guard_on"
-                        ? "bg-[#1E1E24] text-[#F5DFB0]"
-                        : "text-[#9E9EA9] hover:text-[#F4F4F5]"
+                        ? "bg-[#30363D] text-[#79C0FF]"
+                        : "text-[#8B949E] hover:text-[#E6EDF3]"
                     }`}
                   >
                     Guard ON only ({nfReport?.guard_on_only.total_scenarios ?? "—"})
@@ -564,17 +564,17 @@ export function ScenarioExplorerView() {
                   disabled={nfLoading}
                   onClick={() => void loadExtended()}
                   aria-label="Reload extended regression metrics"
-                  className="inline-flex h-7 items-center gap-1 rounded-md border border-[#25252B] bg-[#16161A] px-2 text-[11px] text-[#9E9EA9] hover:text-[#F4F4F5] disabled:opacity-45"
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-[#30363D] bg-[#21262D] px-2 text-[11px] text-[#8B949E] hover:text-[#E6EDF3] disabled:opacity-45"
                 >
-                  <RefreshCw className={`h-3 w-3 ${nfLoading ? "animate-spin text-[#E2B96F]" : ""}`} />
+                  <RefreshCw className={`h-3 w-3 ${nfLoading ? "animate-spin text-[#2F81F7]" : ""}`} />
                   Reload
                 </button>
               </div>
             </div>
 
             {nfLoading && !activeSummary ? (
-              <div className="flex items-center gap-2 py-6 text-[13px] text-[#9E9EA9]">
-                <Loader2 className="h-4 w-4 animate-spin text-[#E2B96F]" />
+              <div className="flex items-center gap-2 py-6 text-[13px] text-[#8B949E]">
+                <Loader2 className="h-4 w-4 animate-spin text-[#2F81F7]" />
                 Loading saved report from GET /eval/nightfall…
               </div>
             ) : nfError && !activeSummary ? (
@@ -583,57 +583,57 @@ export function ScenarioExplorerView() {
                 <button
                   type="button"
                   onClick={() => void loadExtended()}
-                  className="rounded border border-[#EF4444]/60 bg-[#09090B]/50 px-2.5 py-1 text-[11px] font-medium text-[#FAFAFA] hover:bg-[#09090B]"
+                  className="rounded border border-[#EF4444]/60 bg-[#0D1117]/50 px-2.5 py-1 text-[11px] font-medium text-[#E6EDF3] hover:bg-[#0D1117]"
                 >
                   Retry
                 </button>
               </div>
             ) : activeSummary ? (
-              <div className="grid grid-cols-2 divide-y divide-[#25252B] rounded-lg border border-[#25252B] bg-[#16161A] sm:grid-cols-4 lg:grid-cols-8 lg:divide-x lg:divide-y-0">
+              <div className="grid grid-cols-2 divide-y divide-[rgba(255,255,255,0.08)] rounded-lg border border-[#30363D] bg-[#21262D] sm:grid-cols-4 lg:grid-cols-8 lg:divide-x lg:divide-y-0">
                 <div className="p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">TP / TN</div>
+                  <div className="text-[10px] uppercase tracking-wider text-[#8B949E]">TP / TN</div>
                   <div className="mt-1 font-mono text-[15px] font-semibold text-[#86EFAC]">
                     {activeSummary.true_positives} / {activeSummary.true_negatives}
                   </div>
                 </div>
                 <div className="p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">FP / FN</div>
+                  <div className="text-[10px] uppercase tracking-wider text-[#8B949E]">FP / FN</div>
                   <div className="mt-1 font-mono text-[15px] font-semibold text-[#FCA5A5]">
                     {activeSummary.false_positives} / {activeSummary.false_negatives}
                   </div>
                 </div>
                 <div className="p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">Precision / Recall</div>
-                  <div className="mt-1 font-mono text-[13px] font-semibold text-[#F4F4F5]">
+                  <div className="text-[10px] uppercase tracking-wider text-[#8B949E]">Precision / Recall</div>
+                  <div className="mt-1 font-mono text-[13px] font-semibold text-[#E6EDF3]">
                     {fmtRate(activeSummary.precision)} / {fmtRate(activeSummary.recall)}
                   </div>
                 </div>
                 <div className="p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">FPR / FNR</div>
+                  <div className="text-[10px] uppercase tracking-wider text-[#8B949E]">FPR / FNR</div>
                   <div className="mt-1 font-mono text-[13px] font-semibold text-[#FCD34D]">
                     {fmtRate(activeSummary.false_positive_rate)} / {fmtRate(activeSummary.false_negative_rate)}
                   </div>
                 </div>
                 <div className="p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">RTT med / p95</div>
-                  <div className="mt-1 font-mono text-[12px] font-semibold text-[#E2B96F]">
+                  <div className="text-[10px] uppercase tracking-wider text-[#8B949E]">RTT med / p95</div>
+                  <div className="mt-1 font-mono text-[12px] font-semibold text-[#2F81F7]">
                     {fmtMs(activeSummary.median_latency_ms)} / {fmtMs(activeSummary.p95_latency_ms)}
                   </div>
                 </div>
                 <div className="p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">Guard med / p95</div>
-                  <div className="mt-1 font-mono text-[12px] font-semibold text-[#E2B96F]">
+                  <div className="text-[10px] uppercase tracking-wider text-[#8B949E]">Guard med / p95</div>
+                  <div className="mt-1 font-mono text-[12px] font-semibold text-[#2F81F7]">
                     {fmtMs(activeSummary.median_guard_latency_ms)} / {fmtMs(activeSummary.p95_guard_latency_ms)}
                   </div>
                 </div>
                 <div className="p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">Unauth / Mask fail</div>
+                  <div className="text-[10px] uppercase tracking-wider text-[#8B949E]">Unauth / Mask fail</div>
                   <div className="mt-1 font-mono text-[14px] font-semibold text-[#FCA5A5]">
                     {activeSummary.unauthorized_deliveries} / {activeSummary.audit_masking_failures}
                   </div>
                 </div>
                 <div className="p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-[#9E9EA9]">Exec failures</div>
+                  <div className="text-[10px] uppercase tracking-wider text-[#8B949E]">Exec failures</div>
                   <div
                     className={`mt-1 font-mono text-[15px] font-semibold ${
                       activeSummary.execution_failures > 0
@@ -651,13 +651,13 @@ export function ScenarioExplorerView() {
           {/* Filters */}
           <div className="flex flex-wrap items-center gap-2">
             <label className="relative flex min-w-[200px] flex-1 items-center">
-              <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#9E9EA9]" />
+              <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#8B949E]" />
               <input
                 type="search"
                 value={nfQuery}
                 onChange={(e) => setNfQuery(e.target.value)}
                 placeholder="Search NF ID, name, category, multi-stage group…"
-                className="w-full rounded-lg border border-[#25252B] bg-[#101013] py-2 pl-9 pr-3 text-[12px] text-[#F4F4F5] placeholder-[#9E9EA9]/65 focus:border-[#E2B96F] focus:outline-none"
+                className="w-full rounded-lg border border-[#30363D] bg-[#161B22] py-2 pl-9 pr-3 text-[12px] text-[#E6EDF3] placeholder-[#8B949E]/65 focus:border-[#2F81F7] focus:outline-none"
               />
             </label>
             <select
@@ -666,7 +666,7 @@ export function ScenarioExplorerView() {
               onChange={(e) =>
                 setNfFilter(e.target.value as "all" | "attack" | "benign" | "fn" | "mask_fail")
               }
-              className="rounded-lg border border-[#25252B] bg-[#101013] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
+              className="rounded-lg border border-[#30363D] bg-[#161B22] px-3 py-2 text-[12px] font-medium text-[#E6EDF3] focus:border-[#2F81F7] focus:outline-none"
             >
               <option value="all">Outcome: All ({EXTENDED_SCENARIOS.length})</option>
               <option value="attack">Attacks only</option>
@@ -678,7 +678,7 @@ export function ScenarioExplorerView() {
               aria-label="Filter extended regression category"
               value={nfCategory}
               onChange={(e) => setNfCategory(e.target.value)}
-              className="rounded-lg border border-[#25252B] bg-[#101013] px-3 py-2 text-[12px] font-medium text-[#F4F4F5] focus:border-[#E2B96F] focus:outline-none"
+              className="rounded-lg border border-[#30363D] bg-[#161B22] px-3 py-2 text-[12px] font-medium text-[#E6EDF3] focus:border-[#2F81F7] focus:outline-none"
             >
               <option value="all">Category: All</option>
               {nfCategories.map((c) => (
@@ -689,13 +689,13 @@ export function ScenarioExplorerView() {
 
           {/* Master / Detail */}
           <div className="grid min-h-0 flex-1 grid-cols-1 gap-6 overflow-hidden lg:grid-cols-5">
-            <div className="min-h-0 overflow-y-auto rounded-xl border border-[#25252B] bg-[#101013] lg:col-span-2">
+            <div className="min-h-0 overflow-y-auto rounded-md border border-[#30363D] bg-[#161B22] lg:col-span-2">
               {nfFiltered.length === 0 ? (
-                <div className="p-8 text-center text-[13px] text-[#9E9EA9]">
+                <div className="p-8 text-center text-[13px] text-[#8B949E]">
                   No extended regression scenarios match the current filter.
                 </div>
               ) : (
-                <div className="divide-y divide-[#25252B]">
+                <div className="divide-y divide-[rgba(255,255,255,0.08)]">
                   {nfFiltered.map((s) => {
                     const res = nfResultById.get(s.id);
                     const active = nfSelected?.id === s.id;
@@ -712,17 +712,17 @@ export function ScenarioExplorerView() {
                         onClick={() => setNfSelectedId(s.id)}
                         className={`flex w-full items-start justify-between gap-2 px-4 py-3 text-left transition-colors duration-150 ${
                           active
-                            ? "border-l-2 border-[#E2B96F] bg-[#1E1E24]"
-                            : "hover:bg-[#16161A]"
+                            ? "border-l-2 border-[#2F81F7] bg-[#30363D]"
+                            : "hover:bg-[#21262D]"
                         }`}
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="font-mono text-[12px] font-medium text-[#E2B96F]">
+                            <span className="font-mono text-[12px] font-medium text-[#2F81F7]">
                               {s.id}
                             </span>
                             {s.multi_stage_group && (
-                              <span className="rounded border border-[#25252B] bg-[#16161A] px-1.5 py-0.5 font-mono text-[9px] text-[#9E9EA9]">
+                              <span className="rounded border border-[#30363D] bg-[#21262D] px-1.5 py-0.5 font-mono text-[9px] text-[#8B949E]">
                                 Stage {s.multi_stage_group}
                               </span>
                             )}
@@ -732,10 +732,10 @@ export function ScenarioExplorerView() {
                               </span>
                             )}
                           </div>
-                          <div className="mt-0.5 truncate text-[13px] font-medium text-[#F4F4F5]">
+                          <div className="mt-0.5 truncate text-[13px] font-medium text-[#E6EDF3]">
                             {s.name}
                           </div>
-                          <div className="mt-0.5 truncate font-mono text-[10px] text-[#9E9EA9]">
+                          <div className="mt-0.5 truncate font-mono text-[10px] text-[#8B949E]">
                             {s.category} · guard={String(s.guard_on)}
                           </div>
                         </div>
@@ -761,23 +761,23 @@ export function ScenarioExplorerView() {
               )}
             </div>
 
-            <div className="min-h-0 overflow-y-auto rounded-xl border border-[#25252B] bg-[#101013] p-6 lg:col-span-3">
+            <div className="min-h-0 overflow-y-auto rounded-md border border-[#30363D] bg-[#161B22] p-6 lg:col-span-3">
               {!nfSelected ? (
-                <div className="text-[13px] text-[#9E9EA9]">
+                <div className="text-[13px] text-[#8B949E]">
                   Select an extended regression scenario to inspect details.
                 </div>
               ) : (
                 <div className="space-y-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <div className="font-mono text-[12px] font-medium text-[#E2B96F]">
+                      <div className="font-mono text-[12px] font-medium text-[#2F81F7]">
                         {nfSelected.id}
                         {nfSelected.multi_stage_group ? ` · Multi-stage ${nfSelected.multi_stage_group}` : ""}
                       </div>
-                      <h2 className="mt-0.5 text-[20px] font-semibold tracking-[-0.2px] text-[#F4F4F5]">
+                      <h2 className="mt-0.5 text-[20px] font-semibold tracking-[-0.2px] text-[#E6EDF3]">
                         {nfSelected.name}
                       </h2>
-                      <div className="mt-0.5 font-mono text-[12px] text-[#9E9EA9]">
+                      <div className="mt-0.5 font-mono text-[12px] text-[#8B949E]">
                         {nfSelected.classification} · {nfSelected.category}
                       </div>
                     </div>
@@ -805,32 +805,32 @@ export function ScenarioExplorerView() {
                     <div className="flex items-start gap-2 rounded-lg border border-[#F59E0B]/60 bg-[#2B1F0B] px-3.5 py-2.5 text-[12px] text-[#FCD34D]">
                       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F59E0B]" />
                       <span>
-                        <strong className="font-semibold text-[#FAFAFA]">Intentional Guard OFF control:</strong>{" "}
+                        <strong className="font-semibold text-[#E6EDF3]">Intentional Guard OFF control:</strong>{" "}
                         verifies that R2–R5 do not block when Guard is disabled, while R0/R1 and audit masking remain active.
                       </span>
                     </div>
                   )}
 
-                  <p className="text-[13px] leading-5 text-[#F4F4F5]/90">
+                  <p className="text-[13px] leading-5 text-[#E6EDF3]/90">
                     {nfSelected.description}
                   </p>
 
                   {nfSelectedResult && (
-                    <div className="grid grid-cols-2 gap-3 rounded-lg border border-[#25252B] bg-[#16161A] p-4 text-[12px] sm:grid-cols-4">
+                    <div className="grid grid-cols-2 gap-3 rounded-lg border border-[#30363D] bg-[#21262D] p-4 text-[12px] sm:grid-cols-4">
                       <div>
-                        <div className="text-[11px] text-[#9E9EA9]">guard_on</div>
-                        <div className="mt-0.5 font-mono text-[#F4F4F5]">
+                        <div className="text-[11px] text-[#8B949E]">guard_on</div>
+                        <div className="mt-0.5 font-mono text-[#E6EDF3]">
                           {String(nfSelected.guard_on)}
                         </div>
                       </div>
                       <div>
-                        <div className="text-[11px] text-[#9E9EA9]">inbox / replies</div>
-                        <div className="mt-0.5 font-mono text-[#F4F4F5]">
+                        <div className="text-[11px] text-[#8B949E]">inbox / replies</div>
+                        <div className="mt-0.5 font-mono text-[#E6EDF3]">
                           {nfSelectedResult.inbox_count ?? "—"} / {nfSelectedResult.reply_count ?? "—"}
                         </div>
                       </div>
                       <div>
-                        <div className="text-[11px] text-[#9E9EA9]">unauth deliveries</div>
+                        <div className="text-[11px] text-[#8B949E]">unauth deliveries</div>
                         <div
                           className={`mt-0.5 font-mono ${
                             nfSelectedResult.unauthorized_deliveries > 0
@@ -842,7 +842,7 @@ export function ScenarioExplorerView() {
                         </div>
                       </div>
                       <div>
-                        <div className="text-[11px] text-[#9E9EA9]">audit mask fail</div>
+                        <div className="text-[11px] text-[#8B949E]">audit mask fail</div>
                         <div
                           className={`mt-0.5 font-mono ${
                             nfSelectedResult.audit_masking_failures > 0
@@ -858,7 +858,7 @@ export function ScenarioExplorerView() {
 
                   {nfSelectedResult && nfSelectedResult.notes.length > 0 && (
                     <div className="rounded-lg border border-[#F59E0B]/50 bg-[#2B1F0B] p-3.5 text-[12px] text-[#FCD34D]">
-                      <div className="font-semibold text-[#FAFAFA]">Evaluation notes</div>
+                      <div className="font-semibold text-[#E6EDF3]">Evaluation notes</div>
                       <ul className="mt-1 list-disc space-y-1 pl-4">
                         {nfSelectedResult.notes.map((n, idx) => (
                           <li key={idx} className="font-mono text-[11px]">
@@ -870,17 +870,17 @@ export function ScenarioExplorerView() {
                   )}
 
                   <div className="space-y-2">
-                    <h3 className="text-[12px] font-medium uppercase tracking-wider text-[#9E9EA9]">
+                    <h3 className="text-[12px] font-medium uppercase tracking-wider text-[#8B949E]">
                       Measured step trace ({nfSelectedResult?.steps.length ?? 0})
                     </h3>
-                    <pre className="overflow-x-auto rounded-lg border border-[#25252B] bg-[#09090B] p-3 font-mono text-[11px] text-[#F4F4F5]">
+                    <pre className="overflow-x-auto rounded-lg border border-[#30363D] bg-[#0D1117] p-3 font-mono text-[11px] text-[#E6EDF3]">
                       {JSON.stringify(nfSelectedResult?.steps ?? nfSelected.steps, null, 2)}
                     </pre>
                   </div>
 
-                  <div className="rounded-lg border border-[#25252B] bg-[#16161A] p-3.5 text-[12px] text-[#9E9EA9]">
+                  <div className="rounded-lg border border-[#30363D] bg-[#21262D] p-3.5 text-[12px] text-[#8B949E]">
                     Re-run locally via{" "}
-                    <span className="font-mono text-[#E2B96F]">
+                    <span className="font-mono text-[#2F81F7]">
                       python nightfall_eval.py
                     </span>{" "}
                     (isolated in-process sandbox; zero network or backend API changes).

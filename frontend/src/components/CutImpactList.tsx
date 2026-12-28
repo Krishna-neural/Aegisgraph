@@ -14,8 +14,8 @@ export function CutImpactList({
 }: CutImpactListProps) {
   if (loading) {
     return (
-      <div className="flex items-center gap-2 rounded-lg border border-[#25252B] bg-[#09090B] px-3 py-2.5 text-[12px] text-[#9E9EA9]">
-        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#E2B96F]" />
+      <div className="flex items-center gap-2 rounded-lg border border-[#30363D] bg-[#0D1117] px-3 py-2.5 text-[12px] text-[#8B949E]">
+        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2F81F7]" />
         Calculating which nodes lose access…
       </div>
     );
@@ -53,8 +53,8 @@ export function CutImpactList({
         </div>
       )}
 
-      <div className="space-y-1.5 rounded-lg border border-white/[0.08] bg-[#09090B] p-3">
-        <div className="text-[11px] font-medium uppercase tracking-wider text-[#9E9EA9]">
+      <div className="space-y-1.5 rounded-lg border border-white/[0.08] bg-[#0D1117] p-3">
+        <div className="text-[11px] font-medium uppercase tracking-wider text-[#8B949E]">
           Nodes losing access to a tool or secret ({impact.affected_nodes.length})
         </div>
         {impact.affected_nodes.length === 0 ? (
@@ -66,16 +66,16 @@ export function CutImpactList({
             {impact.affected_nodes.map((item) => (
               <li
                 key={item.node}
-                className="rounded border border-[#25252B] bg-[#16161A] px-2.5 py-2"
+                className="rounded border border-[#30363D] bg-[#21262D] px-2.5 py-2"
               >
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <span className="font-medium text-[#FAFAFA]">
+                  <span className="font-medium text-[#E6EDF3]">
                     {item.label}{" "}
-                    <span className="font-mono text-[11px] font-normal text-[#E2B96F]">
+                    <span className="font-mono text-[11px] font-normal text-[#2F81F7]">
                       ({item.node})
                     </span>
                   </span>
-                  <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[#9E9EA9]">
+                  <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[#8B949E]">
                     {item.type}
                   </span>
                 </div>
