@@ -4,9 +4,9 @@
 
 Access control for AI agents, built for small teams. Fixed rules make each decision, not an AI.
 
-![The same scripted attack with the guard off and on](docs/images/guard-off-vs-on.png)
+![AegisGraph Overview Dashboard showing active map, KPIs, attack paths, and recommended revocations](docs/images/overview-dashboard.png)
 
-![A map of which assistants can reach which secrets](docs/images/attack-path.png)
+![AegisGraph Guard OFF vs Guard ON simulation comparison](docs/images/guard-simulation.png)
 
 ## Test results
 
@@ -49,11 +49,43 @@ Imagine a support assistant that reads customer messages. One message hides an i
 
 Every decision is written to a log, including the reason when an action is blocked.
 
-**4. My Organisation.** Build a made-up company map, edit it, and check it for mistakes. Save versions so you can compare before and after changes. It starts with an example company called Nexora Technologies.
+**4. Organisations (Organisation Studio).** Build a made-up company map, edit it, and check it for mistakes. Save versions so you can compare before and after changes. It starts with an example company called Nexora Technologies.
 
-**5. Test Lab.** Run a pretend attack on any saved version of any company, both without protection and with AegisGraph turned on. You pick the assistant, the outside-reading tool, the target tool and the secret from that company's own map, and compare the two results side by side. You can also compare the sample attack with the guard off versus on, and run quick single-step rule checks. If setup fails or the attack is not blocked, it shows as a failure.
+**5. Simulate (`2. Simulate`).** Run a pretend attack on any saved version of any company, both without protection and with AegisGraph turned on. You pick the assistant, the outside-reading tool, the target tool and the secret from that company's own map, and compare the two results side by side. You can also compare the sample attack with the guard off versus on (using the quick playbook chips or main controls), and run quick single-step rule checks. If setup fails or the attack is not blocked, it shows as a failure.
 
-**6. Guard.** Review active safety rules, read the audit log of past decisions, and open **Reports** to look back at saved outcomes and export summaries.
+**6. Guard & Audit (`3. Guard & Audit`).** Review active safety rules, read the audit log of past decisions (with filtering, event details, and CSV/JSON export), and open **Reports** to look back at saved outcomes, summary charts, and expandable comparisons.
+
+## Interface screenshots
+
+### Overview Dashboard
+Posture summary, quick-start onboarding, reachability KPIs, critical attack paths, recommended revocations, recent denials, and live audit chart.
+
+![Overview Dashboard](docs/images/overview-dashboard.png)
+
+### Graph & Permission Analysis
+Enlarged interactive permission map showing shortest attack paths, removable cut badges, search, type filters, legend, and minimap.
+
+![Graph and Permission Analysis](docs/images/graph-analysis.png)
+
+### Guard & Simulation
+Scripted poisoned-ticket attack replay comparing Guard OFF versus Guard ON side by side, with step traces and inbox verification.
+
+![Guard and Simulation](docs/images/guard-simulation.png)
+
+### Audit Log
+Filterable runtime audit records and simulation evidence with event details drawer, graph provenance, and rule explanations.
+
+![Audit Log](docs/images/audit-log.png)
+
+### Reports
+Organisation-level analysis metrics, outcome summary chart, expandable comparison rows, and Markdown/JSON/print exports.
+
+![Reports](docs/images/security-reports.png)
+
+### Organisation Studio
+Visual and JSON graph builder with version history, validation, departments, and Nexora Technologies sample map.
+
+![Organisation Studio](docs/images/organisation-studio.png)
 
 ## Try it
 
@@ -75,11 +107,12 @@ Every time you restart it, it prints a new link with a fresh access code.
 
 ## A two-minute tour
 
-1. **Overview:** see which secrets can be reached in the sample company.
-2. **My Organisation:** explore or edit Nexora Technologies, or build a company map of your own and save versions.
-3. **Graph & Fixes:** open **Permission map** to inspect the enlarged map, or **Exposure & fixes** to review and apply suggested connection removals.
-4. **Test Lab:** open **Compare before & after fix** to test a saved version of any company, or **Sample attack & guard check** to compare the guard turned off versus on and run single-step rule checks.
-5. **Guard:** check **Rules** to see what is active (and toggle the guard for demos), **Audit Log** to inspect past decisions, and **Reports** to export summaries.
+1. **Overview:** check the posture strip, see which secrets can be reached in the active company, or jump in with the 30-second quick-start actions.
+2. **1. Map:** open **Permission map** to inspect the enlarged map, or **Exposure & fixes** to review and apply suggested connection removals.
+3. **2. Simulate:** open **Compare before & after fix** to test a saved version of any company, **Sample attack demo** to compare the guard turned off versus on, or **Rule checks** for single-step checks.
+4. **3. Guard & Audit:** check **Rules** to see what is active (and toggle the guard for demos), **Audit Log** to inspect past decisions, and **Reports** to export summaries.
+5. **Organisations:** explore or edit Nexora Technologies, or build a company map of your own and save versions.
+6. **Settings:** inspect read-only endpoint probes and local security boundaries.
 
 You can also upload a map of your own as a JSON file. Start from [the sample](demo_sandbox/sample_org.json) or [Nexora Technologies](demo_sandbox/nexora_org.json). Every tool in a map must say three things: whether it reads outside messages, whether it sends data out, and whether it reads stored customer or personal records. Reading the incoming message itself does not count as stored personal records. Incomplete maps are rejected and name each missing tool and label.
 
@@ -112,3 +145,4 @@ Built with Python, FastAPI, NetworkX, SQLite and React.
 - Krishna ([@Krishna-neural](https://github.com/Krishna-neural))
 - Prisha Guliani
 - Puspita Das
+- **Shivang** — UI/UX improvements, dashboard redesign, workflow navigation, and onboarding experience.
