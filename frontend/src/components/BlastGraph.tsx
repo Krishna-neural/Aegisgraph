@@ -102,9 +102,9 @@ const TYPE_STYLE: Record<
   },
   agent: {
     label: "Agent",
-    hex: "#E2B96F",
-    chipClass: "border-[#E2B96F]/60 bg-[#1C170F]",
-    chipIconClass: "bg-[#E2B96F]/20 text-[#F5DFB0]",
+    hex: "#2F81F7",
+    chipClass: "border-[#2F81F7]/60 bg-[#12233D]",
+    chipIconClass: "bg-[#1F6FEB]/25 text-[#79C0FF]",
   },
   token: {
     label: "Token",
@@ -121,8 +121,8 @@ const TYPE_STYLE: Record<
   secret: {
     label: "Secret",
     hex: "#F87171",
-    chipClass: "border-[#F87171]/60 bg-[#201215]",
-    chipIconClass: "bg-[#F87171]/18 text-[#FCA5A5]",
+    chipClass: "border-[#F87171]/60 bg-[#2D1215]",
+    chipIconClass: "bg-[#F87171]/18 text-[#FFA198]",
   },
 };
 
@@ -188,8 +188,8 @@ const AegisNode = memo(function AegisNode({
     let chipContainer = `${typeStyle.chipClass}`;
     let chipIcon = typeStyle.chipIconClass;
     if (onAttackPath) {
-      chipContainer = "border-[#EF4444]/85 bg-[#1C1013] shadow-[0_0_16px_rgba(239,68,68,0.22)]";
-      chipIcon = "bg-[#EF4444]/20 text-[#FCA5A5]";
+      chipContainer = "border-[#F85149]/85 bg-[#2D1215] shadow-[0_0_16px_rgba(239,68,68,0.22)]";
+      chipIcon = "bg-[#F85149]/20 text-[#FFA198]";
     }
     return (
       <div
@@ -199,14 +199,14 @@ const AegisNode = memo(function AegisNode({
         <Handle
           type="target"
           position={Position.Left}
-          className="!h-1.5 !w-1.5 !border-[#09090B] !bg-[#52525E]"
+          className="!h-1.5 !w-1.5 !border-[#0D1117] !bg-[#484F58]"
         />
         <div
           className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${chipIcon}`}
         >
           <Icon className="h-3.5 w-3.5" />
         </div>
-        <div className="min-w-0 flex-1 truncate text-[14px] font-semibold leading-tight text-[#FAFAFA]">
+        <div className="min-w-0 flex-1 truncate text-[14px] font-semibold leading-tight text-[#E6EDF3]">
           {shortChipLabel(node.label)}
         </div>
         {(isCriticalSecret || node.untrusted_input || node.external) && (
@@ -214,19 +214,19 @@ const AegisNode = memo(function AegisNode({
             {isCriticalSecret && (
               <span
                 title="Critical secret"
-                className="h-2.5 w-2.5 rounded-full bg-[#EF4444] ring-2 ring-[#EF4444]/30"
+                className="h-2.5 w-2.5 rounded-full bg-[#F85149] ring-2 ring-[#F85149]/30"
               />
             )}
             {node.untrusted_input && (
               <span
                 title="Untrusted input"
-                className="h-2.5 w-2.5 rounded-full bg-[#F59E0B] ring-2 ring-[#F59E0B]/30"
+                className="h-2.5 w-2.5 rounded-full bg-[#D29922] ring-2 ring-[#D29922]/30"
               />
             )}
             {node.external && (
               <Globe
                 aria-label="External tool"
-                className="h-3.5 w-3.5 text-[#E2B96F]"
+                className="h-3.5 w-3.5 text-[#58A6FF]"
               />
             )}
           </div>
@@ -234,21 +234,21 @@ const AegisNode = memo(function AegisNode({
         <Handle
           type="source"
           position={Position.Right}
-          className="!h-1.5 !w-1.5 !border-[#09090B] !bg-[#52525E]"
+          className="!h-1.5 !w-1.5 !border-[#0D1117] !bg-[#484F58]"
         />
       </div>
     );
   }
 
-  let containerClass = "border-white/[0.09] bg-[#121216]";
-  let iconClass = "bg-white/[0.05] text-[#9E9EA9]";
+  let containerClass = "border-white/[0.09] bg-[#161B22]";
+  let iconClass = "bg-white/[0.05] text-[#8B949E]";
   let statusDot: { color: string; label: string } | null = null;
 
   // Overlap priority: selected > both (cycle) > downstream > upstream.
   if (reachRole === "selected" || isSelected) {
     containerClass =
-      "border-[#E2B96F]/90 bg-[#1A1610] shadow-[0_0_24px_rgba(226,185,111,0.18)]";
-    iconClass = "bg-[#E2B96F]/20 text-[#F5DFB0]";
+      "border-[#2F81F7]/90 bg-[#12233D] shadow-[0_0_24px_rgba(226,185,111,0.18)]";
+    iconClass = "bg-[#1F6FEB]/25 text-[#79C0FF]";
   } else if (reachRole === "both") {
     containerClass =
       "border-[#A855F7]/85 bg-[#191122] shadow-[0_0_20px_rgba(168,85,247,0.18)]";
@@ -261,45 +261,45 @@ const AegisNode = memo(function AegisNode({
     statusDot = { color: "bg-[#38BDF8]", label: "Downstream" };
   } else if (reachRole === "upstream") {
     containerClass =
-      "border-[#F59E0B]/80 bg-[#1E170B] shadow-[0_0_18px_rgba(245,158,11,0.14)]";
-    iconClass = "bg-[#F59E0B]/15 text-[#FCD34D]";
-    statusDot = { color: "bg-[#F59E0B]", label: "Upstream" };
+      "border-[#D29922]/80 bg-[#2B2109] shadow-[0_0_18px_rgba(245,158,11,0.14)]";
+    iconClass = "bg-[#D29922]/15 text-[#E3B341]";
+    statusDot = { color: "bg-[#D29922]", label: "Upstream" };
   } else if (isExposedAsset || isCompromised) {
     containerClass =
-      "border-[#EF4444]/85 bg-[#1E0E12] shadow-[0_0_28px_rgba(239,68,68,0.28)]";
-    iconClass = "bg-[#EF4444]/20 text-[#FCA5A5]";
+      "border-[#F85149]/85 bg-[#2D1215] shadow-[0_0_28px_rgba(239,68,68,0.28)]";
+    iconClass = "bg-[#F85149]/20 text-[#FFA198]";
     statusDot = {
-      color: "bg-[#EF4444]",
+      color: "bg-[#F85149]",
       label: isCompromised ? "Compromised" : "Exposed",
     };
   } else if (isContainedAsset) {
-    containerClass = "border-[#22C55E]/70 bg-[#0D1A15] shadow-[0_0_18px_rgba(34,197,94,0.15)]";
-    iconClass = "bg-[#22C55E]/15 text-[#86EFAC]";
-    statusDot = { color: "bg-[#22C55E]", label: "Contained" };
+    containerClass = "border-[#3FB950]/70 bg-[#0F2918] shadow-[0_0_18px_rgba(34,197,94,0.15)]";
+    iconClass = "bg-[#3FB950]/15 text-[#7EE787]";
+    statusDot = { color: "bg-[#3FB950]", label: "Contained" };
   } else if (onAttackPath) {
-    containerClass = "border-[#EF4444]/55 bg-[#181115] shadow-[0_0_14px_rgba(239,68,68,0.14)]";
-    iconClass = "bg-[#EF4444]/15 text-[#FCA5A5]";
+    containerClass = "border-[#F85149]/55 bg-[#181115] shadow-[0_0_14px_rgba(239,68,68,0.14)]";
+    iconClass = "bg-[#F85149]/15 text-[#FFA198]";
   } else if (isCriticalSecret) {
-    statusDot = { color: "bg-[#EF4444]/80", label: "Critical" };
+    statusDot = { color: "bg-[#F85149]/80", label: "Critical" };
   } else if (node.untrusted_input) {
-    statusDot = { color: "bg-[#F59E0B]", label: "Untrusted" };
+    statusDot = { color: "bg-[#D29922]", label: "Untrusted" };
   } else if (node.external) {
-    statusDot = { color: "bg-[#E2B96F]", label: "External" };
+    statusDot = { color: "bg-[#1F6FEB]", label: "External" };
   }
 
   // Keep critical secrets visibly marked even while highlighted in a reach route.
   if (isCriticalSecret && !isContainedAsset && reachRole !== "none") {
-    statusDot = { color: "bg-[#EF4444]", label: "Critical" };
+    statusDot = { color: "bg-[#F85149]", label: "Critical" };
   }
 
   return (
     <div
-      className={`w-[248px] rounded-xl border px-3.5 py-3 text-left transition-opacity duration-150 ${containerClass} ${opacityClass}`}
+      className={`w-[248px] rounded-md border px-3.5 py-3 text-left transition-opacity duration-150 ${containerClass} ${opacityClass}`}
     >
       <Handle
         type="target"
         position={Position.Left}
-        className="!h-2 !w-2 !border-[#09090B] !bg-[#3F3F46]"
+        className="!h-2 !w-2 !border-[#0D1117] !bg-[#484F58]"
       />
 
       <div className="flex items-center gap-2.5">
@@ -309,19 +309,19 @@ const AegisNode = memo(function AegisNode({
           <Icon className="h-4 w-4" />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[13px] font-medium leading-tight text-[#FAFAFA]">
+          <div className="truncate text-[13px] font-medium leading-tight text-[#E6EDF3]">
             {node.label}
           </div>
-          <div className="mt-0.5 truncate font-mono text-[11px] text-[#71717A]">
+          <div className="mt-0.5 truncate font-mono text-[11px] text-[#6E7681]">
             {node.id}
           </div>
         </div>
       </div>
 
       <div className="mt-2.5 flex items-center justify-between gap-2 text-[10px]">
-        <span className="capitalize text-[#71717A]">{node.type}</span>
+        <span className="capitalize text-[#6E7681]">{node.type}</span>
         {statusDot ? (
-          <span className="inline-flex items-center gap-1.5 font-medium text-[#D4D4D8]">
+          <span className="inline-flex items-center gap-1.5 font-medium text-[#C9D1D9]">
             <span className={`h-1.5 w-1.5 rounded-full ${statusDot.color}`} />
             {statusDot.label}
           </span>
@@ -331,7 +331,7 @@ const AegisNode = memo(function AegisNode({
       <Handle
         type="source"
         position={Position.Right}
-        className="!h-2 !w-2 !border-[#09090B] !bg-[#3F3F46]"
+        className="!h-2 !w-2 !border-[#0D1117] !bg-[#484F58]"
       />
     </div>
   );
@@ -924,14 +924,14 @@ function BlastGraphInner({
           ? "rgba(226,185,111,0.34)"
           : "rgba(148,163,184,0.24)"
         : edge.revocable
-          ? "#E2B96F"
-          : "#8E8E99";
+          ? "#2F81F7"
+          : "#8B949E";
       let strokeWidth = isLargeGraph ? 1.15 : edge.revocable ? 2.2 : 1.7;
       let strokeDasharray: string | undefined = edge.revocable ? "7 4" : undefined;
       let label: string | undefined;
-      let labelStyle = { fill: "#FCA5A5", fontSize: 10, fontWeight: 500 };
+      let labelStyle = { fill: "#FFA198", fontSize: 10, fontWeight: 500 };
       let labelBgStyle = {
-        fill: "#1B1013",
+        fill: "#2D1215",
         fillOpacity: 0.96,
         stroke: "rgba(239,68,68,0.55)",
         strokeOpacity: 1,
@@ -954,18 +954,18 @@ function BlastGraphInner({
       }
 
       if (isEdgeSelected) {
-        stroke = "#E2B96F";
+        stroke = "#2F81F7";
         strokeWidth = 2.6;
         markerSize = 14;
         zIndex = 30;
       } else if (isCut && viewMode === "after") {
-        stroke = "#22C55E";
+        stroke = "#3FB950";
         strokeWidth = 2;
         strokeDasharray = "4 5";
         label = "Removed";
-        labelStyle = { fill: "#86EFAC", fontSize: 10, fontWeight: 500 };
+        labelStyle = { fill: "#7EE787", fontSize: 10, fontWeight: 500 };
         labelBgStyle = {
-          fill: "#0D1A15",
+          fill: "#0F2918",
           fillOpacity: 0.96,
           stroke: "rgba(34,197,94,0.55)",
           strokeOpacity: 1,
@@ -984,12 +984,12 @@ function BlastGraphInner({
         markerSize = 14;
         zIndex = 22;
       } else if (activeReach && inUp) {
-        stroke = "#F59E0B";
+        stroke = "#D29922";
         strokeWidth = 2.2;
         markerSize = 14;
         zIndex = 21;
       } else if (isCut && viewMode === "before") {
-        stroke = "#EF4444";
+        stroke = "#F85149";
         strokeWidth = 2.2;
         strokeDasharray = "5 4";
         label = "Cut";
@@ -998,7 +998,7 @@ function BlastGraphInner({
         markerSize = 14;
         zIndex = 20;
       } else if (isAttack && !activeReach) {
-        stroke = "#EF4444";
+        stroke = "#F85149";
         strokeWidth = 2;
         strokeDasharray = undefined;
         animated = true;
@@ -1006,7 +1006,7 @@ function BlastGraphInner({
         markerSize = 14;
         zIndex = 18;
       } else if (isHovered) {
-        stroke = edge.revocable ? "#F5DFB0" : "#E4E4E7";
+        stroke = edge.revocable ? "#79C0FF" : "#E6EDF3";
         strokeWidth = 2.2;
         markerSize = 14;
         zIndex = 26;
@@ -1058,11 +1058,11 @@ function BlastGraphInner({
         target,
         animated: false,
         label: "Revoked",
-        labelStyle: { fill: "#9E9EA9", fontSize: 10, fontWeight: 500 },
+        labelStyle: { fill: "#8B949E", fontSize: 10, fontWeight: 500 },
         labelBgStyle: {
-          fill: "#111114",
+          fill: "#161B22",
           fillOpacity: 0.96,
-          stroke: isEdgeSelected ? "#E2B96F" : "rgba(255,255,255,0.14)",
+          stroke: isEdgeSelected ? "#2F81F7" : "rgba(255,255,255,0.14)",
           strokeOpacity: 1,
         },
         labelBgPadding: [6, 3] as [number, number],
@@ -1070,7 +1070,7 @@ function BlastGraphInner({
         interactionWidth: 18,
         zIndex: isEdgeSelected || isHovered ? 24 : 10,
         style: {
-          stroke: isEdgeSelected ? "#E2B96F" : isHovered ? "#A1A1AA" : "#52525E",
+          stroke: isEdgeSelected ? "#2F81F7" : isHovered ? "#8B949E" : "#484F58",
           strokeWidth: isEdgeSelected || isHovered ? 2.4 : 1.5,
           strokeDasharray: "2 5",
           opacity: isEdgeSelected || isHovered ? 1 : 0.78,
@@ -1193,13 +1193,13 @@ function BlastGraphInner({
   const miniMapNodeColor = useCallback(
     (n: Node) => {
       const d = n.data as CustomNodeData | undefined;
-      if (!d?.node) return "#52525E";
-      if (d.reachRole === "selected" || d.isSelected) return "#E2B96F";
+      if (!d?.node) return "#484F58";
+      if (d.reachRole === "selected" || d.isSelected) return "#2F81F7";
       if (d.reachRole === "both") return "#A855F7";
       if (d.reachRole === "downstream") return "#38BDF8";
-      if (d.reachRole === "upstream") return "#F59E0B";
-      if (d.isExposedAsset || d.isCompromised) return "#EF4444";
-      if (d.isContainedAsset) return "#22C55E";
+      if (d.reachRole === "upstream") return "#D29922";
+      if (d.isExposedAsset || d.isCompromised) return "#F85149";
+      if (d.isContainedAsset) return "#3FB950";
       return TYPE_STYLE[d.node.type].hex;
     },
     [],
@@ -1214,9 +1214,9 @@ function BlastGraphInner({
   );
 
   return (
-    <div className="flex h-full w-full flex-col bg-[#09090B]">
+    <div className="flex h-full w-full flex-col bg-[#0D1117]">
       {/* Primary Toolbar (wraps cleanly instead of overlapping on narrow widths) */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#0C0C0F] px-4 py-2">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#010409] px-4 py-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {/* Focus Toggle: Attack Paths vs Full Graph */}
           <div
@@ -1230,8 +1230,8 @@ function BlastGraphInner({
               onClick={() => setDisplayMode("paths")}
               className={`rounded-md px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors ${
                 effectiveDisplayMode === "paths"
-                  ? "bg-white/[0.1] text-[#FAFAFA]"
-                  : "text-[#71717A] hover:text-[#D4D4D8]"
+                  ? "bg-white/[0.1] text-[#E6EDF3]"
+                  : "text-[#6E7681] hover:text-[#C9D1D9]"
               }`}
             >
               Attack paths
@@ -1242,8 +1242,8 @@ function BlastGraphInner({
               onClick={() => setDisplayMode("full")}
               className={`rounded-md px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors ${
                 effectiveDisplayMode === "full"
-                  ? "bg-white/[0.1] text-[#FAFAFA]"
-                  : "text-[#71717A] hover:text-[#D4D4D8]"
+                  ? "bg-white/[0.1] text-[#E6EDF3]"
+                  : "text-[#6E7681] hover:text-[#C9D1D9]"
               }`}
             >
               Full graph
@@ -1262,8 +1262,8 @@ function BlastGraphInner({
               onClick={() => onChangeViewMode("before")}
               className={`rounded-md px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors ${
                 viewMode === "before"
-                  ? "bg-[#EF4444]/15 text-[#FCA5A5]"
-                  : "text-[#71717A] hover:text-[#D4D4D8]"
+                  ? "bg-[#F85149]/15 text-[#FFA198]"
+                  : "text-[#6E7681] hover:text-[#C9D1D9]"
               }`}
             >
               Before fix
@@ -1274,8 +1274,8 @@ function BlastGraphInner({
               onClick={() => onChangeViewMode("after")}
               className={`rounded-md px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors ${
                 viewMode === "after"
-                  ? "bg-[#22C55E]/15 text-[#86EFAC]"
-                  : "text-[#71717A] hover:text-[#D4D4D8]"
+                  ? "bg-[#3FB950]/15 text-[#7EE787]"
+                  : "text-[#6E7681] hover:text-[#C9D1D9]"
               }`}
             >
               After fix
@@ -1290,12 +1290,12 @@ function BlastGraphInner({
             title="Apply stronger dimming to nodes and edges outside the active highlight"
             className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium whitespace-nowrap transition-colors ${
               dimUnrelated
-                ? "border-[#E2B96F]/60 bg-[#E2B96F]/12 text-[#F5DFB0]"
-                : "border-white/[0.08] bg-white/[0.03] text-[#9E9EA9] hover:border-white/[0.16] hover:text-[#E4E4E7]"
+                ? "border-[#2F81F7]/60 bg-[#1F6FEB]/12 text-[#79C0FF]"
+                : "border-white/[0.08] bg-white/[0.03] text-[#8B949E] hover:border-white/[0.16] hover:text-[#E6EDF3]"
             }`}
           >
             {dimUnrelated ? (
-              <EyeOff className="h-3.5 w-3.5 text-[#E2B96F]" />
+              <EyeOff className="h-3.5 w-3.5 text-[#58A6FF]" />
             ) : (
               <Eye className="h-3.5 w-3.5" />
             )}
@@ -1306,8 +1306,8 @@ function BlastGraphInner({
             <span
               className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap ring-1 ring-inset ${
                 graphSource.mode === "uploaded"
-                  ? "bg-[#E2B96F]/10 text-[#F5DFB0] ring-[#E2B96F]/30"
-                  : "bg-white/[0.04] text-[#9E9EA9] ring-white/[0.08]"
+                  ? "bg-[#1F6FEB]/15 text-[#79C0FF] ring-[#2F81F7]/30"
+                  : "bg-white/[0.04] text-[#8B949E] ring-white/[0.08]"
               }`}
             >
               {graphSource.mode === "uploaded"
@@ -1325,14 +1325,14 @@ function BlastGraphInner({
             onClick={onToggleInspector}
             className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium whitespace-nowrap transition-colors ${
               inspectorOpen
-                ? "border-[#E2B96F]/70 bg-[#E2B96F]/15 text-[#F5DFB0]"
-                : "border-white/[0.1] bg-white/[0.04] text-[#FAFAFA] hover:border-[#E2B96F]/60 hover:bg-white/[0.08]"
+                ? "border-[#2F81F7]/70 bg-[#1F6FEB]/15 text-[#79C0FF]"
+                : "border-white/[0.1] bg-white/[0.04] text-[#E6EDF3] hover:border-[#2F81F7]/60 hover:bg-white/[0.08]"
             }`}
           >
-            <Info className="h-3.5 w-3.5 text-[#E2B96F]" />
+            <Info className="h-3.5 w-3.5 text-[#58A6FF]" />
             <span>Fixes &amp; details</span>
             {(analysis.critical.length > 0 || analysis.revocations.length > 0) && (
-              <span className="rounded-full bg-[#EF4444]/20 px-1.5 py-0.2 font-mono text-[10px] text-[#FCA5A5]">
+              <span className="rounded-full bg-[#F85149]/20 px-1.5 py-0.2 font-mono text-[10px] text-[#FFA198]">
                 {analysis.revocations.length > 0
                   ? `${analysis.revocations.length} fix${analysis.revocations.length === 1 ? "" : "es"}`
                   : `${analysis.critical.length}`}
@@ -1343,9 +1343,9 @@ function BlastGraphInner({
           <button
             type="button"
             onClick={onOpenImportJson}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 text-[12px] font-medium whitespace-nowrap text-[#E4E4E7] transition-colors hover:border-[#E2B96F]/60 hover:bg-white/[0.07]"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 text-[12px] font-medium whitespace-nowrap text-[#E6EDF3] transition-colors hover:border-[#2F81F7]/60 hover:bg-white/[0.07]"
           >
-            <Upload className="h-3.5 w-3.5 text-[#E2B96F]" />
+            <Upload className="h-3.5 w-3.5 text-[#58A6FF]" />
             Upload JSON
           </button>
 
@@ -1354,13 +1354,13 @@ function BlastGraphInner({
             value={compromisedNodeId ?? ""}
             disabled={busy}
             onChange={(e) => onAssumeCompromised(e.target.value || null)}
-            className="h-8 max-w-[180px] rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 text-[12px] text-[#D4D4D8] focus:border-[#E2B96F]/70 focus:outline-none disabled:opacity-50"
+            className="h-8 max-w-[180px] rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 text-[12px] text-[#C9D1D9] focus:border-[#2F81F7]/70 focus:outline-none disabled:opacity-50"
           >
-            <option value="" className="bg-[#111114] text-[#F4F4F5]">
+            <option value="" className="bg-[#161B22] text-[#E6EDF3]">
               Scope: All sources
             </option>
             {sortedNodes.map((n) => (
-              <option key={n.id} value={n.id} className="bg-[#111114] text-[#F4F4F5]">
+              <option key={n.id} value={n.id} className="bg-[#161B22] text-[#E6EDF3]">
                 {n.id} ({n.type})
               </option>
             ))}
@@ -1373,7 +1373,7 @@ function BlastGraphInner({
               aria-label="Graph actions"
               aria-expanded={menuOpen}
               onClick={() => setMenuOpen((prev) => !prev)}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.03] text-[#9E9EA9] transition-colors hover:bg-white/[0.07] hover:text-[#FAFAFA]"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.03] text-[#8B949E] transition-colors hover:bg-white/[0.07] hover:text-[#E6EDF3]"
             >
               <MoreHorizontal className="h-4 w-4" />
             </button>
@@ -1381,7 +1381,7 @@ function BlastGraphInner({
             {menuOpen && (
               <div
                 role="menu"
-                className="absolute right-0 top-10 z-40 w-52 rounded-xl border border-white/[0.1] bg-[#141418] p-1.5 shadow-2xl"
+                className="absolute right-0 top-10 z-40 w-52 rounded-md border border-white/[0.1] bg-[#161B22] p-1.5 shadow-2xl"
               >
                 <button
                   type="button"
@@ -1390,9 +1390,9 @@ function BlastGraphInner({
                     setMenuOpen(false);
                     onOpenImportJson();
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-[#E4E4E7] hover:bg-white/[0.06]"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-[#E6EDF3] hover:bg-white/[0.06]"
                 >
-                  <FileJson className="h-3.5 w-3.5 text-[#E2B96F]" />
+                  <FileJson className="h-3.5 w-3.5 text-[#58A6FF]" />
                   Upload graph JSON
                 </button>
                 {backendConnected && graphSource?.mode === "uploaded" && (
@@ -1404,9 +1404,9 @@ function BlastGraphInner({
                       setMenuOpen(false);
                       onRestoreDefaultGraph();
                     }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-[#F5DFB0] hover:bg-white/[0.06] disabled:opacity-45"
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-[#79C0FF] hover:bg-white/[0.06] disabled:opacity-45"
                   >
-                    <RotateCcw className="h-3.5 w-3.5 text-[#E2B96F]" />
+                    <RotateCcw className="h-3.5 w-3.5 text-[#58A6FF]" />
                     Restore sample_org.json
                   </button>
                 )}
@@ -1419,9 +1419,9 @@ function BlastGraphInner({
                       setMenuOpen(false);
                       onRefresh();
                     }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-[#E4E4E7] hover:bg-white/[0.06] disabled:opacity-45"
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-[#E6EDF3] hover:bg-white/[0.06] disabled:opacity-45"
                   >
-                    <RefreshCw className="h-3.5 w-3.5 text-[#9E9EA9]" />
+                    <RefreshCw className="h-3.5 w-3.5 text-[#8B949E]" />
                     Refresh from backend
                   </button>
                 )}
@@ -1434,7 +1434,7 @@ function BlastGraphInner({
                     setMenuOpen(false);
                     setConfirmResetOpen(true);
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-[#FCA5A5] hover:bg-[#EF4444]/10 disabled:opacity-45"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-[#FFA198] hover:bg-[#F85149]/10 disabled:opacity-45"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   Reset backend state…
@@ -1446,9 +1446,9 @@ function BlastGraphInner({
       </div>
 
       {/* Find & Category Filter Strip (display-only; never changes analysis/counts) */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#0A0A0D] px-4 py-1.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#0D1117] px-4 py-1.5">
         <div ref={searchRef} className="relative w-full max-w-[260px]">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#71717A]" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6E7681]" />
           <input
             type="text"
             aria-label="Search nodes by id or label"
@@ -1467,7 +1467,7 @@ function BlastGraphInner({
               }
             }}
             placeholder="Find node by id or label…"
-            className="h-7 w-full rounded-lg border border-white/[0.08] bg-white/[0.03] pl-8 pr-7 text-[12px] text-[#F4F4F5] placeholder:text-[#71717A] focus:border-[#E2B96F]/70 focus:outline-none"
+            className="h-7 w-full rounded-lg border border-white/[0.08] bg-white/[0.03] pl-8 pr-7 text-[12px] text-[#E6EDF3] placeholder:text-[#6E7681] focus:border-[#2F81F7]/70 focus:outline-none"
           />
           {searchQuery && (
             <button
@@ -1477,7 +1477,7 @@ function BlastGraphInner({
                 setSearchQuery("");
                 setSearchOpen(false);
               }}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-[#71717A] hover:text-[#E4E4E7]"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-[#6E7681] hover:text-[#E6EDF3]"
             >
               <X className="h-3 w-3" />
             </button>
@@ -1486,10 +1486,10 @@ function BlastGraphInner({
             <div
               role="listbox"
               aria-label="Matching graph nodes"
-              className="absolute left-0 top-8 z-40 max-h-64 w-72 overflow-y-auto rounded-xl border border-white/[0.1] bg-[#141418] p-1 shadow-2xl"
+              className="absolute left-0 top-8 z-40 max-h-64 w-72 overflow-y-auto rounded-md border border-white/[0.1] bg-[#161B22] p-1 shadow-2xl"
             >
               {searchResults.length === 0 ? (
-                <div className="px-3 py-2 text-[12px] text-[#71717A]">
+                <div className="px-3 py-2 text-[12px] text-[#6E7681]">
                   No nodes match “{searchQuery.trim()}”.
                 </div>
               ) : (
@@ -1506,10 +1506,10 @@ function BlastGraphInner({
                       style={{ backgroundColor: TYPE_STYLE[node.type].hex }}
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-[12px] font-medium text-[#F4F4F5]">
+                      <div className="truncate text-[12px] font-medium text-[#E6EDF3]">
                         {node.label}
                       </div>
-                      <div className="truncate font-mono text-[10px] text-[#71717A]">
+                      <div className="truncate font-mono text-[10px] text-[#6E7681]">
                         {node.id} · {node.type}
                       </div>
                     </div>
@@ -1533,8 +1533,8 @@ function BlastGraphInner({
                 onClick={() => handleToggleCategory(type)}
                 className={`inline-flex h-6 items-center gap-1.5 rounded-full border px-2 text-[11px] font-medium whitespace-nowrap transition-colors ${
                   hidden
-                    ? "border-white/[0.07] bg-transparent text-[#52525E] line-through hover:text-[#9E9EA9]"
-                    : "border-white/[0.1] bg-white/[0.04] text-[#D4D4D8] hover:border-white/[0.2]"
+                    ? "border-white/[0.07] bg-transparent text-[#484F58] line-through hover:text-[#8B949E]"
+                    : "border-white/[0.1] bg-white/[0.04] text-[#C9D1D9] hover:border-white/[0.2]"
                 }`}
               >
                 <span
@@ -1545,20 +1545,20 @@ function BlastGraphInner({
                   }}
                 />
                 <span>{style.label}</span>
-                <span className="font-mono text-[10px] text-[#71717A]">{count}</span>
+                <span className="font-mono text-[10px] text-[#6E7681]">{count}</span>
               </button>
             );
           })}
 
           {hiddenNodeCount > 0 && (
             <>
-              <span className="inline-flex h-6 items-center rounded-full bg-[#F59E0B]/15 px-2 text-[11px] font-medium text-[#FCD34D] ring-1 ring-inset ring-[#F59E0B]/30">
+              <span className="inline-flex h-6 items-center rounded-full bg-[#D29922]/15 px-2 text-[11px] font-medium text-[#E3B341] ring-1 ring-inset ring-[#D29922]/30">
                 {hiddenNodeCount} hidden
               </span>
               <button
                 type="button"
                 onClick={handleShowAllCategories}
-                className="inline-flex h-6 items-center rounded-full border border-[#E2B96F]/45 bg-[#E2B96F]/10 px-2 text-[11px] font-medium text-[#F5DFB0] hover:bg-[#E2B96F]/20"
+                className="inline-flex h-6 items-center rounded-full border border-[#2F81F7]/45 bg-[#1F6FEB]/15 px-2 text-[11px] font-medium text-[#79C0FF] hover:bg-[#1F6FEB]/25"
               >
                 Show all
               </button>
@@ -1596,8 +1596,8 @@ function BlastGraphInner({
             pannable
             zoomable
             nodeColor={miniMapNodeColor}
-            maskColor="rgba(9, 9, 11, 0.72)"
-            bgColor="#0C0C0F"
+            maskColor="rgba(1, 4, 9, 0.72)"
+            bgColor="#010409"
             style={{ width: 148, height: 98 }}
           />
         </ReactFlow>
@@ -1605,13 +1605,13 @@ function BlastGraphInner({
         {/* Quiet top-left state hint */}
         <div className="pointer-events-none absolute left-4 top-3">
           {layout.hasActivePaths ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1B1013]/95 px-2.5 py-1 text-[11px] font-medium text-[#FCA5A5] ring-1 ring-inset ring-[#EF4444]/35 backdrop-blur">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#EF4444]" />
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#2D1215]/95 px-2.5 py-1 text-[11px] font-medium text-[#FFA198] ring-1 ring-inset ring-[#F85149]/35 backdrop-blur">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#F85149]" />
               {viewMode === "after" ? "Locked path remains" : "Active attack path"}
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0D1A15]/95 px-2.5 py-1 text-[11px] font-medium text-[#86EFAC] ring-1 ring-inset ring-[#22C55E]/35 backdrop-blur">
-              <CheckCircle2 className="h-3 w-3 text-[#22C55E]" />
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0F2918]/95 px-2.5 py-1 text-[11px] font-medium text-[#7EE787] ring-1 ring-inset ring-[#3FB950]/35 backdrop-blur">
+              <CheckCircle2 className="h-3 w-3 text-[#3FB950]" />
               {viewMode === "after" ? "Contained after fix" : "No critical path"}
             </span>
           )}
@@ -1620,10 +1620,10 @@ function BlastGraphInner({
         {/* Compact / Expandable Floating Legend */}
         <div className="absolute bottom-3 left-[56px] z-10 flex max-w-[calc(100%-70px)] flex-col items-start sm:left-[60px] sm:max-w-[calc(100%-236px)]">
           {legendOpen && (
-            <div className="mb-1.5 flex w-[min(640px,calc(100vw-88px))] max-w-full flex-col gap-1.5 rounded-xl border border-white/[0.1] bg-[#111114]/95 px-3.5 py-2 text-[10px] text-[#D4D4D8] shadow-xl backdrop-blur sm:w-[min(640px,calc(100vw-320px))]">
+            <div className="mb-1.5 flex w-[min(640px,calc(100vw-88px))] max-w-full flex-col gap-1.5 rounded-md border border-white/[0.1] bg-[#161B22]/95 px-3.5 py-2 text-[10px] text-[#C9D1D9] shadow-xl backdrop-blur sm:w-[min(640px,calc(100vw-320px))]">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-[#E2B96F]" />
+                  <span className="h-2 w-2 rounded-full bg-[#1F6FEB]" />
                   Selected
                 </span>
                 <span className="inline-flex items-center gap-1.5">
@@ -1635,43 +1635,43 @@ function BlastGraphInner({
                   Downstream
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-0.5 w-3.5 rounded bg-[#F59E0B]" />
+                  <span className="h-0.5 w-3.5 rounded bg-[#D29922]" />
                   Upstream
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-0.5 w-3.5 rounded bg-[#EF4444]" />
+                  <span className="h-0.5 w-3.5 rounded bg-[#F85149]" />
                   Attack path
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-0 w-3.5 border-t-[1.5px] border-dashed border-[#EF4444]" />
+                  <span className="h-0 w-3.5 border-t-[1.5px] border-dashed border-[#F85149]" />
                   Cut
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-0 w-3.5 border-t-[1.5px] border-dashed border-[#22C55E]" />
+                  <span className="h-0 w-3.5 border-t-[1.5px] border-dashed border-[#3FB950]" />
                   Removed
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-0 w-3.5 border-t-[1.5px] border-dotted border-[#71717A]" />
+                  <span className="h-0 w-3.5 border-t-[1.5px] border-dotted border-[#6E7681]" />
                   Revoked
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#EF4444]" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#F85149]" />
                   Critical
                 </span>
                 {effectiveDisplayMode === "full" && (
                   <>
                     <span className="inline-flex items-center gap-1.5">
-                      <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B]" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#D29922]" />
                       Untrusted
                     </span>
                     <span className="inline-flex items-center gap-1.5">
-                      <Globe className="h-3 w-3 text-[#E2B96F]" />
+                      <Globe className="h-3 w-3 text-[#58A6FF]" />
                       External
                     </span>
                   </>
                 )}
               </div>
-              <div className="text-[10px] text-[#9E9EA9]">
+              <div className="text-[10px] text-[#8B949E]">
                 Priority: Selected &gt; Both &gt; Downstream &gt; Upstream · Dashed = can remove, Solid = locked · Compact chips &gt;60 nodes &amp; &lt;60% zoom
               </div>
             </div>
@@ -1681,20 +1681,20 @@ function BlastGraphInner({
             onClick={() => setLegendOpen((open) => !open)}
             aria-expanded={legendOpen}
             aria-label={legendOpen ? "Collapse graph legend" : "Expand graph legend"}
-            className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-white/[0.1] bg-[#111114]/95 px-3 py-1 text-[11px] font-medium text-[#D4D4D8] shadow-lg backdrop-blur transition-colors hover:border-[#E2B96F]/50 hover:text-[#FAFAFA]"
+            className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-white/[0.1] bg-[#161B22]/95 px-3 py-1 text-[11px] font-medium text-[#C9D1D9] shadow-lg backdrop-blur transition-colors hover:border-[#2F81F7]/50 hover:text-[#E6EDF3]"
           >
-            <Info className="h-3 w-3 text-[#E2B96F]" />
+            <Info className="h-3 w-3 text-[#58A6FF]" />
             <span>Legend</span>
             <span className="hidden items-center gap-1 sm:inline-flex" aria-hidden="true">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#EF4444]" />
+              <span className="h-1.5 w-1.5 rounded-full bg-[#F85149]" />
               <span className="h-1.5 w-1.5 rounded-full bg-[#38BDF8]" />
-              <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B]" />
+              <span className="h-1.5 w-1.5 rounded-full bg-[#D29922]" />
               <span className="h-1.5 w-1.5 rounded-full bg-[#A855F7]" />
             </span>
             {legendOpen ? (
-              <ChevronDown className="h-3 w-3 text-[#9E9EA9]" />
+              <ChevronDown className="h-3 w-3 text-[#8B949E]" />
             ) : (
-              <ChevronUp className="h-3 w-3 text-[#9E9EA9]" />
+              <ChevronUp className="h-3 w-3 text-[#8B949E]" />
             )}
           </button>
         </div>
