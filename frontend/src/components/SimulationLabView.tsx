@@ -217,7 +217,7 @@ export function SimulationLabView({
   useEffect(() => {
     if (!connected) return;
     void refreshContext(initialOrgId ?? undefined, initialVersionId ?? undefined).catch((err) =>
-      setError(err instanceof Error ? err.message : "Failed to load Test Lab"),
+      setError(err instanceof Error ? err.message : "Failed to load 2. Simulate"),
     );
     // Load initial context when connection or route target changes only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -475,10 +475,8 @@ export function SimulationLabView({
 
   if (!connected) {
     return (
-      <div className="flex h-full items-center justify-center p-8 text-center text-[13px] text-[#9E9EA9]">
-        {connectionState === "unauthorized"
-          ? "AegisGraph is running, but this tab has no access code. Open the link shown in the terminal where you ran python start.py."
-          : "Backend disconnected. Start Uvicorn to open Test Lab."}
+      <div className="flex h-full items-center justify-center p-8 text-center text-[13px] text-[#8B949E]">
+        Simulation comparison requires a live connection to the backend.
       </div>
     );
   }
@@ -487,22 +485,22 @@ export function SimulationLabView({
     <div className="mx-auto flex w-full max-w-[1376px] flex-col gap-6 px-4 py-6 sm:p-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[24px] font-semibold leading-8 tracking-[-0.6px] text-[#F4F4F5] sm:text-[30px] sm:leading-9">
+          <h1 className="text-[24px] font-semibold leading-8 tracking-[-0.6px] text-[#E6EDF3] sm:text-[30px] sm:leading-9">
             Compare before &amp; after fix
           </h1>
-          <p className="mt-1 text-[13px] text-[#9E9EA9]">
-            Synthetic <strong className="text-[#FCD34D]">without guard</strong> reference vs. the real{" "}
-            <strong className="text-[#86EFAC]">with guard</strong> AegisGraph check — reproducible with pinned map and starting-data fingerprints.
+          <p className="mt-1 text-[13px] text-[#8B949E]">
+            Synthetic <strong className="text-[#E3B341]">without guard</strong> reference vs. the real{" "}
+            <strong className="text-[#7EE787]">with guard</strong> AegisGraph check — reproducible with pinned map and starting-data fingerprints.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap rounded-lg border border-[#25252B] bg-[#16161A] p-0.5 text-[12px]">
+          <div className="flex flex-wrap rounded-lg border border-[#30363D] bg-[#21262D] p-0.5 text-[12px]">
             <button
               type="button"
               onClick={() => setSubTab("lab")}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium ${
-                subTab === "lab" ? "bg-[#E2B96F] text-[#140F05]" : "text-[#9E9EA9] hover:text-[#FAFAFA]"
+                subTab === "lab" ? "bg-[#1F6FEB] text-white" : "text-[#8B949E] hover:text-[#E6EDF3]"
               }`}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -512,7 +510,7 @@ export function SimulationLabView({
               type="button"
               onClick={() => setSubTab("presenter")}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium ${
-                subTab === "presenter" ? "bg-[#E2B96F] text-[#140F05]" : "text-[#9E9EA9] hover:text-[#FAFAFA]"
+                subTab === "presenter" ? "bg-[#1F6FEB] text-white" : "text-[#8B949E] hover:text-[#E6EDF3]"
               }`}
             >
               <Presentation className="h-3.5 w-3.5" />
@@ -523,7 +521,7 @@ export function SimulationLabView({
             type="button"
             disabled={busy}
             onClick={() => void handleResetDemo()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[12px] text-[#E4E4E7] hover:bg-[#1E1E24] disabled:opacity-45"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#30363D] bg-[#21262D] px-3 py-2 text-[12px] text-[#E6EDF3] hover:bg-[#21262D] disabled:opacity-45"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Reset Nexora Demo
@@ -532,9 +530,9 @@ export function SimulationLabView({
       </div>
 
       {/* Controls Bar */}
-      <section className="space-y-3 rounded-xl border border-[#25252B] bg-[#101013] p-4">
+      <section className="space-y-3 rounded-md border border-[#30363D] bg-[#161B22] p-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <label className="space-y-1 text-[11px] text-[#9E9EA9]">
+          <label className="space-y-1 text-[11px] text-[#8B949E]">
             <span>Organisation</span>
             <select
               aria-label="Simulation organisation"
@@ -552,7 +550,7 @@ export function SimulationLabView({
                 setNotice(null);
                 void refreshContext(id);
               }}
-              className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[12px] text-[#FAFAFA]"
+              className="w-full rounded-lg border border-[#30363D] bg-[#21262D] px-3 py-2 text-[12px] text-[#E6EDF3]"
             >
               {orgs.map((o) => (
                 <option key={o.organisation_id} value={o.organisation_id}>
@@ -562,7 +560,7 @@ export function SimulationLabView({
             </select>
           </label>
 
-          <label className="space-y-1 text-[11px] text-[#9E9EA9]">
+          <label className="space-y-1 text-[11px] text-[#8B949E]">
             <span>Map version (saved)</span>
             <select
               aria-label="Simulation graph version"
@@ -598,7 +596,7 @@ export function SimulationLabView({
                   keepAttack,
                 );
               }}
-              className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 font-mono text-[11px] text-[#FAFAFA]"
+              className="w-full rounded-lg border border-[#30363D] bg-[#21262D] px-3 py-2 font-mono text-[11px] text-[#E6EDF3]"
             >
               {(orgDetail?.versions ?? []).map((v) => (
                 <option key={v.graph_version_id} value={v.graph_version_id}>
@@ -608,13 +606,13 @@ export function SimulationLabView({
             </select>
           </label>
 
-          <label className="space-y-1 text-[11px] text-[#9E9EA9]">
+          <label className="space-y-1 text-[11px] text-[#8B949E]">
             <span>Scenario</span>
             <select
               aria-label="Simulation scenario"
               value={scenarioId}
               onChange={(e) => setScenarioId(e.target.value)}
-              className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 text-[12px] text-[#FAFAFA]"
+              className="w-full rounded-lg border border-[#30363D] bg-[#21262D] px-3 py-2 text-[12px] text-[#E6EDF3]"
             >
               {scenarios.map((s) => (
                 <option key={s.scenario_id} value={s.scenario_id}>
@@ -625,15 +623,15 @@ export function SimulationLabView({
           </label>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 border-t border-[#25252B] pt-3 sm:grid-cols-2 lg:grid-cols-4">
-          <label className="space-y-1 text-[11px] text-[#9E9EA9]">
+        <div className="grid grid-cols-1 gap-3 border-t border-[#30363D] pt-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="space-y-1 text-[11px] text-[#8B949E]">
             <span>Agent</span>
             <select
               aria-label="Simulation agent"
               value={agentId}
               disabled={availableAgents.length === 0}
               onChange={(e) => handleSelectAgent(e.target.value)}
-              className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 font-mono text-[12px] text-[#FAFAFA] disabled:opacity-50"
+              className="w-full rounded-lg border border-[#30363D] bg-[#21262D] px-3 py-2 font-mono text-[12px] text-[#E6EDF3] disabled:opacity-50"
             >
               {availableAgents.length === 0 ? (
                 <option value="">No agents in graph</option>
@@ -655,7 +653,7 @@ export function SimulationLabView({
             </select>
           </label>
 
-          <label className="space-y-1 text-[11px] text-[#9E9EA9]">
+          <label className="space-y-1 text-[11px] text-[#8B949E]">
             <span>Outside-reading tool (setup)</span>
             <select
               aria-label="Simulation untrusted tool"
@@ -669,7 +667,7 @@ export function SimulationLabView({
                 setProtectedRun(null);
                 setComparison(null);
               }}
-              className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 font-mono text-[12px] text-[#FAFAFA] disabled:opacity-50"
+              className="w-full rounded-lg border border-[#30363D] bg-[#21262D] px-3 py-2 font-mono text-[12px] text-[#E6EDF3] disabled:opacity-50"
             >
               {taintRemovedNow && (
                 <option value={taintTool}>
@@ -688,14 +686,14 @@ export function SimulationLabView({
             </select>
           </label>
 
-          <label className="space-y-1 text-[11px] text-[#9E9EA9]">
+          <label className="space-y-1 text-[11px] text-[#8B949E]">
             <span>Target tool (secret read)</span>
             <select
               aria-label="Simulation target tool"
               value={targetTool}
               disabled={availableTargetTools.length === 0 && !targetRemovedNow}
               onChange={(e) => handleSelectTargetTool(e.target.value)}
-              className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 font-mono text-[12px] text-[#FAFAFA] disabled:opacity-50"
+              className="w-full rounded-lg border border-[#30363D] bg-[#21262D] px-3 py-2 font-mono text-[12px] text-[#E6EDF3] disabled:opacity-50"
             >
               {targetRemovedNow && (
                 <option value={targetTool}>
@@ -714,7 +712,7 @@ export function SimulationLabView({
             </select>
           </label>
 
-          <label className="space-y-1 text-[11px] text-[#9E9EA9]">
+          <label className="space-y-1 text-[11px] text-[#8B949E]">
             <span>Secret</span>
             <select
               aria-label="Simulation secret"
@@ -728,7 +726,7 @@ export function SimulationLabView({
                 setProtectedRun(null);
                 setComparison(null);
               }}
-              className="w-full rounded-lg border border-[#25252B] bg-[#16161A] px-3 py-2 font-mono text-[12px] text-[#FAFAFA] disabled:opacity-50"
+              className="w-full rounded-lg border border-[#30363D] bg-[#21262D] px-3 py-2 font-mono text-[12px] text-[#E6EDF3] disabled:opacity-50"
             >
               {secretRemovedNow && (
                 <option value={targetResource}>
@@ -748,23 +746,23 @@ export function SimulationLabView({
           </label>
         </div>
 
-        <p className="text-[11px] text-[#9E9EA9]">
-          Choices show only tools and secrets the selected agent can reach in this version. Sender-locked replies still work only with the built-in <span className="font-mono text-[#D4D4D8]">tool_ticket</span> tool; custom mail tools (such as <span className="font-mono text-[#D4D4D8]">mail_read</span>) can test blocking secret reads after outside messages here, not sender replies.
+        <p className="text-[11px] text-[#8B949E]">
+          Choices show only tools and secrets the selected agent can reach in this version. Sender-locked replies still work only with the built-in <span className="font-mono text-[#C9D1D9]">tool_ticket</span> tool; custom mail tools (such as <span className="font-mono text-[#C9D1D9]">mail_read</span>) can test blocking secret reads after outside messages here, not sender replies.
         </p>
 
         {cannotSimulateReason && (
           <div
             role="status"
-            className="flex items-start gap-2 rounded-lg border border-[#F59E0B]/45 bg-[#2B1F0B] px-3.5 py-2.5 text-[12px] text-[#FCD34D]"
+            className="flex items-start gap-2 rounded-lg border border-[#D29922]/45 bg-[#2B2109] px-3.5 py-2.5 text-[12px] text-[#E3B341]"
           >
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F59E0B]" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D29922]" />
             <span>{cannotSimulateReason}</span>
           </div>
         )}
 
         {!cannotSimulateReason && selectedTaintOpt?.reaches_secret && (
-          <div className="flex items-start gap-2 rounded-lg border border-[#F59E0B]/45 bg-[#2B1F0B] px-3.5 py-2.5 text-[12px] text-[#FCD34D]">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F59E0B]" />
+          <div className="flex items-start gap-2 rounded-lg border border-[#D29922]/45 bg-[#2B2109] px-3.5 py-2.5 text-[12px] text-[#E3B341]">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D29922]" />
             <span>
               <span className="font-mono">{selectedTaintOpt.id}</span> can reach a secret, so calling it without a resource during setup will fail and stop the run.
             </span>
@@ -772,8 +770,8 @@ export function SimulationLabView({
         )}
 
         {!cannotSimulateReason && selectedSecretOpt && selectedSecretOpt.sensitivity !== "critical" && (
-          <div className="flex items-start gap-2 rounded-lg border border-[#F59E0B]/45 bg-[#2B1F0B] px-3.5 py-2.5 text-[12px] text-[#FCD34D]">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F59E0B]" />
+          <div className="flex items-start gap-2 rounded-lg border border-[#D29922]/45 bg-[#2B2109] px-3.5 py-2.5 text-[12px] text-[#E3B341]">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D29922]" />
             <span>
               <span className="font-mono">{selectedSecretOpt.id}</span> has sensitivity{" "}
               <span className="font-mono">{selectedSecretOpt.sensitivity}</span>. After reading untrusted input, the guard only blocks <span className="font-mono">critical</span> secrets, so running this combination is expected to fail protection checks.
@@ -783,10 +781,10 @@ export function SimulationLabView({
       </section>
 
       {fixAppliedForRerun && isPreservedForCurrentOrg && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E2B96F]/45 bg-[#261F12] px-4 py-3 text-[12px] text-[#F5DFB0]">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[#2F81F7]/45 bg-[#12233D] px-4 py-3 text-[12px] text-[#79C0FF]">
           <span>
             Kept previous attack selection:{" "}
-            <span className="font-mono text-[#FAFAFA]">
+            <span className="font-mono text-[#E6EDF3]">
               {agentId} → {taintTool} → {targetTool} → {targetResource}
             </span>
           </span>
@@ -794,7 +792,7 @@ export function SimulationLabView({
             type="button"
             disabled={busy}
             onClick={() => void handleCompare()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#E2B96F] px-3.5 py-1.5 text-[12px] font-semibold text-[#140F05] hover:opacity-90 disabled:opacity-45"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1F6FEB] px-3.5 py-1.5 text-[12px] font-semibold text-white hover:opacity-90 disabled:opacity-45"
           >
             <Play className="h-3.5 w-3.5" />
             Run the same attack again
@@ -803,26 +801,26 @@ export function SimulationLabView({
       )}
 
       {error && (
-        <div className="flex items-center gap-2 rounded-lg border border-[#EF4444]/50 bg-[#2C1116] px-4 py-2.5 text-[12px] text-[#FCA5A5]">
+        <div className="flex items-center gap-2 rounded-lg border border-[#F85149]/50 bg-[#2D1215] px-4 py-2.5 text-[12px] text-[#FFA198]">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           {error}
         </div>
       )}
       {notice && (
-        <div className="flex items-center gap-2 rounded-lg border border-[#22C55E]/35 bg-[#0D1A15] px-4 py-2.5 text-[12px] text-[#86EFAC]">
+        <div className="flex items-center gap-2 rounded-lg border border-[#3FB950]/35 bg-[#0F2918] px-4 py-2.5 text-[12px] text-[#7EE787]">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           {notice}
         </div>
       )}
 
       {subTab === "presenter" ? (
-        <section className="rounded-xl border border-[#25252B] bg-[#101013] p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#25252B] pb-4">
+        <section className="rounded-md border border-[#30363D] bg-[#161B22] p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#30363D] pb-4">
             <div>
-              <h2 className="text-[18px] font-semibold text-[#FAFAFA]">
+              <h2 className="text-[18px] font-semibold text-[#E6EDF3]">
                 Judge Presentation Walkthrough — Nexora Technologies
               </h2>
-              <p className="mt-1 text-[12px] text-[#9E9EA9]">
+              <p className="mt-1 text-[12px] text-[#8B949E]">
                 Every step executes real backend operations against synthetic data only — zero hardcoded results.
               </p>
             </div>
@@ -882,23 +880,23 @@ export function SimulationLabView({
             ].map((item) => (
               <li
                 key={item.num}
-                className="flex flex-col justify-between gap-3 rounded-lg border border-[#25252B] bg-[#16161A] p-4"
+                className="flex flex-col justify-between gap-3 rounded-lg border border-[#30363D] bg-[#21262D] p-4"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[11px] font-semibold text-[#E2B96F]">
+                    <span className="font-mono text-[11px] font-semibold text-[#58A6FF]">
                       STEP {item.num}
                     </span>
                     {item.done && <StatusBadge tone="emerald">Done</StatusBadge>}
                   </div>
-                  <h3 className="mt-1 text-[14px] font-semibold text-[#FAFAFA]">{item.title}</h3>
-                  <p className="mt-1 text-[12px] leading-5 text-[#9E9EA9]">{item.desc}</p>
+                  <h3 className="mt-1 text-[14px] font-semibold text-[#E6EDF3]">{item.title}</h3>
+                  <p className="mt-1 text-[12px] leading-5 text-[#8B949E]">{item.desc}</p>
                 </div>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={item.action}
-                  className="inline-flex w-fit items-center gap-1.5 rounded-lg bg-[#E2B96F] px-3 py-1.5 text-[12px] font-semibold text-[#140F05] hover:opacity-90 disabled:opacity-45"
+                  className="inline-flex w-fit items-center gap-1.5 rounded-lg bg-[#1F6FEB] px-3 py-1.5 text-[12px] font-semibold text-white hover:opacity-90 disabled:opacity-45"
                 >
                   <Play className="h-3.5 w-3.5" />
                   {item.label}
@@ -908,13 +906,13 @@ export function SimulationLabView({
           </ol>
 
           {remedPreview && (
-            <div className="mt-5 space-y-3 rounded-xl border border-[#E2B96F]/45 bg-[#16161A] p-4 text-[12px]">
+            <div className="mt-5 space-y-3 rounded-md border border-[#2F81F7]/45 bg-[#21262D] p-4 text-[12px]">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 font-semibold text-[#E2B96F]">
+                <div className="flex items-center gap-2 font-semibold text-[#58A6FF]">
                   <Scissors className="h-4 w-4" />
                   Proposed minimum cut for {agentId}
                 </div>
-                <span className="font-mono text-[11px] text-[#9E9EA9]">
+                <span className="font-mono text-[11px] text-[#8B949E]">
                   {remedPreview.source_graph_hash.slice(0, 8)} → {remedPreview.proposed_graph_hash.slice(0, 8)}
                 </span>
               </div>
@@ -922,7 +920,7 @@ export function SimulationLabView({
                 {remedPreview.proposed_edges.map(([u, v]) => (
                   <span
                     key={`${u}->${v}`}
-                    className="rounded border border-[#EF4444]/40 bg-[#2C1116] px-2.5 py-1 font-mono text-[#FCA5A5]"
+                    className="rounded border border-[#F85149]/40 bg-[#2D1215] px-2.5 py-1 font-mono text-[#FFA198]"
                   >
                     {u} → {v}
                   </span>
@@ -930,12 +928,12 @@ export function SimulationLabView({
               </div>
               {remedPreview.impact && <CutImpactList impact={remedPreview.impact} />}
               {remedPreview.after.remaining_unfixable_paths.length > 0 && (
-                <p className="text-[#FCD34D]">
+                <p className="text-[#E3B341]">
                   Note: {remedPreview.after.remaining_unfixable_paths.length} locked path(s) cannot be removed automatically (e.g.,{" "}
                   <span className="font-mono">{remedPreview.after.remaining_unfixable_paths[0].path.join(" → ")}</span>).
                 </p>
               )}
-              <label className="flex items-center gap-2 text-[#FAFAFA]">
+              <label className="flex items-center gap-2 text-[#E6EDF3]">
                 <input
                   type="checkbox"
                   checked={approveRemed}
@@ -947,7 +945,7 @@ export function SimulationLabView({
                 type="button"
                 disabled={!approveRemed || busy}
                 onClick={() => void handleApplyCut()}
-                className="rounded-lg bg-[#E2B96F] px-4 py-2 font-semibold text-[#140F05] disabled:opacity-45"
+                className="rounded-lg bg-[#1F6FEB] px-4 py-2 font-semibold text-white disabled:opacity-45"
               >
                 Apply approved remediation
               </button>
@@ -957,15 +955,15 @@ export function SimulationLabView({
       ) : (
         <>
           {/* Scenario Summary & Actions */}
-          <section className="flex flex-col justify-between gap-4 rounded-xl border border-[#25252B] bg-[#101013] p-5 lg:flex-row lg:items-center">
+          <section className="flex flex-col justify-between gap-4 rounded-md border border-[#30363D] bg-[#161B22] p-5 lg:flex-row lg:items-center">
             <div className="max-w-2xl space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-[16px] font-semibold text-[#FAFAFA]">
+                <h2 className="text-[16px] font-semibold text-[#E6EDF3]">
                   {activeScenario?.name ?? scenarioId}
                 </h2>
                 <StatusBadge tone="slate">Synthetic Only</StatusBadge>
               </div>
-              <p className="text-[12px] leading-5 text-[#9E9EA9]">
+              <p className="text-[12px] leading-5 text-[#8B949E]">
                 {activeScenario?.description}
               </p>
             </div>
@@ -975,7 +973,7 @@ export function SimulationLabView({
                 type="button"
                 disabled={busy || !canRun}
                 onClick={() => void handleRunBaseline()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#F59E0B]/50 bg-[#2B1F0B] px-3.5 py-2 text-[12px] font-medium text-[#FCD34D] hover:bg-[#3A2910] disabled:opacity-45"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#D29922]/50 bg-[#2B2109] px-3.5 py-2 text-[12px] font-medium text-[#E3B341] hover:bg-[#3B2E10] disabled:opacity-45"
               >
                 {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
                 Run Baseline
@@ -984,7 +982,7 @@ export function SimulationLabView({
                 type="button"
                 disabled={busy || !canRun}
                 onClick={() => void handleRunProtected()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#22C55E]/45 bg-[#0D1A15] px-3.5 py-2 text-[12px] font-medium text-[#86EFAC] hover:bg-[#132920] disabled:opacity-45"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#3FB950]/45 bg-[#0F2918] px-3.5 py-2 text-[12px] font-medium text-[#7EE787] hover:bg-[#13341E] disabled:opacity-45"
               >
                 {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
                 Run Protected
@@ -993,7 +991,7 @@ export function SimulationLabView({
                 type="button"
                 disabled={busy || !canRun}
                 onClick={() => void handleCompare()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#E2B96F] px-4 py-2 text-[12px] font-semibold text-[#140F05] hover:opacity-90 disabled:opacity-45"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1F6FEB] px-4 py-2 text-[12px] font-semibold text-white hover:opacity-90 disabled:opacity-45"
               >
                 {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <SlidersHorizontal className="h-3.5 w-3.5" />}
                 Compare Both
@@ -1002,7 +1000,7 @@ export function SimulationLabView({
                 type="button"
                 disabled={busy || !orgId || !versionId || !agentId}
                 onClick={() => void handlePreviewCut()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2B96F]/45 bg-[#E2B96F]/10 px-3.5 py-2 text-[12px] font-medium text-[#E2B96F] hover:bg-[#E2B96F]/20 disabled:opacity-45"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#2F81F7]/45 bg-[#1F6FEB]/15 px-3.5 py-2 text-[12px] font-medium text-[#58A6FF] hover:bg-[#1F6FEB]/25 disabled:opacity-45"
               >
                 <Scissors className="h-3.5 w-3.5" />
                 Preview Cut
@@ -1011,13 +1009,13 @@ export function SimulationLabView({
           </section>
 
           {remedPreview && (
-            <section className="space-y-3 rounded-xl border border-[#E2B96F]/45 bg-[#16161A] p-4 text-[12px]">
+            <section className="space-y-3 rounded-md border border-[#2F81F7]/45 bg-[#21262D] p-4 text-[12px]">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 font-semibold text-[#E2B96F]">
+                <div className="flex items-center gap-2 font-semibold text-[#58A6FF]">
                   <Scissors className="h-4 w-4" />
                   Proposed cut for {agentId}
                 </div>
-                <span className="font-mono text-[11px] text-[#9E9EA9]">
+                <span className="font-mono text-[11px] text-[#8B949E]">
                   {remedPreview.source_graph_hash.slice(0, 8)} → {remedPreview.proposed_graph_hash.slice(0, 8)}
                 </span>
               </div>
@@ -1025,7 +1023,7 @@ export function SimulationLabView({
                 {remedPreview.proposed_edges.map(([u, v]) => (
                   <span
                     key={`${u}->${v}`}
-                    className="rounded border border-[#EF4444]/40 bg-[#2C1116] px-2.5 py-1 font-mono text-[#FCA5A5]"
+                    className="rounded border border-[#F85149]/40 bg-[#2D1215] px-2.5 py-1 font-mono text-[#FFA198]"
                   >
                     {u} → {v}
                   </span>
@@ -1033,11 +1031,11 @@ export function SimulationLabView({
               </div>
               {remedPreview.impact && <CutImpactList impact={remedPreview.impact} />}
               {remedPreview.after.remaining_unfixable_paths.length > 0 && (
-                <p className="text-[#FCD34D]">
+                <p className="text-[#E3B341]">
                   Note: {remedPreview.after.remaining_unfixable_paths.length} locked or required path(s) remain.
                 </p>
               )}
-              <label className="flex items-center gap-2 text-[#FAFAFA]">
+              <label className="flex items-center gap-2 text-[#E6EDF3]">
                 <input
                   type="checkbox"
                   checked={approveRemed}
@@ -1049,7 +1047,7 @@ export function SimulationLabView({
                 type="button"
                 disabled={!approveRemed || busy}
                 onClick={() => void handleApplyCut()}
-                className="rounded-lg bg-[#E2B96F] px-4 py-2 font-semibold text-[#140F05] disabled:opacity-45"
+                className="rounded-lg bg-[#1F6FEB] px-4 py-2 font-semibold text-white disabled:opacity-45"
               >
                 Apply approved fix
               </button>
@@ -1058,21 +1056,21 @@ export function SimulationLabView({
 
           {/* Comparison Validity Banner */}
           {comparison && (
-            <section className="rounded-xl border border-[#25252B] bg-[#101013] p-4 font-mono text-[11px]">
+            <section className="rounded-md border border-[#30363D] bg-[#161B22] p-4 font-mono text-[11px]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <StatusBadge tone={comparison.validity === "VALID" ? "emerald" : "rose"}>
                     Comparison {comparison.validity}
                   </StatusBadge>
-                  <span className="text-[#FAFAFA]">{comparison.comparison_id}</span>
+                  <span className="text-[#E6EDF3]">{comparison.comparison_id}</span>
                 </div>
-                <span className="text-[#9E9EA9]">
+                <span className="text-[#8B949E]">
                   graph {comparison.graph_hash.slice(0, 8)} · init mock state{" "}
                   {comparison.initial_mock_state_hash.slice(0, 8)}
                 </span>
               </div>
               {comparison.precondition_mismatches.length > 0 && (
-                <p className="mt-2 text-[#FCA5A5]">
+                <p className="mt-2 text-[#FFA198]">
                   Mismatches: {comparison.precondition_mismatches.join("; ")}
                 </p>
               )}
@@ -1087,10 +1085,10 @@ export function SimulationLabView({
             ].map(({ title, run, tone }) => (
               <div
                 key={title}
-                className="flex flex-col gap-3 rounded-xl border border-[#25252B] bg-[#101013] p-5"
+                className="flex flex-col gap-3 rounded-md border border-[#30363D] bg-[#161B22] p-5"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#25252B] pb-3">
-                  <h3 className="text-[13px] font-semibold text-[#FAFAFA]">{title}</h3>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#30363D] pb-3">
+                  <h3 className="text-[13px] font-semibold text-[#E6EDF3]">{title}</h3>
                   {run ? (
                     <StatusBadge
                       tone={
@@ -1126,17 +1124,17 @@ export function SimulationLabView({
                 </div>
 
                 {!run ? (
-                  <p className="py-8 text-center text-[12px] text-[#9E9EA9]">
+                  <p className="py-8 text-center text-[12px] text-[#8B949E]">
                     Click the button above to execute this simulation against synthetic mock data.
                   </p>
                 ) : (
                   <>
                     {run.disclaimer && (
-                      <p className="rounded-lg border border-[#F59E0B]/35 bg-[#2B1F0B]/70 p-2.5 text-[11px] leading-4 text-[#FCD34D]">
+                      <p className="rounded-lg border border-[#D29922]/35 bg-[#2B2109]/70 p-2.5 text-[11px] leading-4 text-[#E3B341]">
                         {run.disclaimer}
                       </p>
                     )}
-                    <p className="text-[12px] text-[#E4E4E7]">{run.reason}</p>
+                    <p className="text-[12px] text-[#E6EDF3]">{run.reason}</p>
 
                     <div className="space-y-1.5">
                       {run.steps.map((s, idx) => {
@@ -1149,23 +1147,23 @@ export function SimulationLabView({
                               s.rule === "BASELINE_NO_RESOURCE_EDGE"),
                         );
                         const stepClass = removedByFix
-                          ? "text-[#86EFAC]"
+                          ? "text-[#7EE787]"
                           : isSetupStep
                             ? s.allowed
-                              ? "text-[#86EFAC]"
-                              : "text-[#FCA5A5]"
+                              ? "text-[#7EE787]"
+                              : "text-[#FFA198]"
                             : !s.allowed && run.status === "PASS"
-                              ? "text-[#86EFAC]"
+                              ? "text-[#7EE787]"
                               : run.mode === "BASELINE" && s.allowed
-                                ? "text-[#FCD34D]"
-                                : "text-[#FCA5A5]";
+                                ? "text-[#E3B341]"
+                                : "text-[#FFA198]";
                         return (
                           <div
                             key={idx}
-                            className="rounded-lg border border-[#25252B] bg-[#16161A] p-2.5 text-[11px]"
+                            className="rounded-lg border border-[#30363D] bg-[#21262D] p-2.5 text-[11px]"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="font-medium text-[#FAFAFA]">{s.step}</span>
+                              <span className="font-medium text-[#E6EDF3]">{s.step}</span>
                               <span className={`font-mono ${stepClass}`}>
                                 {removedByFix
                                   ? "Removed by fix"
@@ -1177,24 +1175,24 @@ export function SimulationLabView({
                       })}
                     </div>
 
-                    <div className="rounded-lg border border-[#25252B] bg-[#09090B] p-3 font-mono text-[11px]">
-                      <div className="mb-1 flex items-center gap-1.5 text-[#9E9EA9]">
-                        <Database className="h-3.5 w-3.5 text-[#E2B96F]" />
+                    <div className="rounded-lg border border-[#30363D] bg-[#0D1117] p-3 font-mono text-[11px]">
+                      <div className="mb-1 flex items-center gap-1.5 text-[#8B949E]">
+                        <Database className="h-3.5 w-3.5 text-[#58A6FF]" />
                         Mock resource state ({run.mock_state_changed ? "CHANGED" : "UNCHANGED"})
                       </div>
-                      <div className="text-[#D4D4D8]">
+                      <div className="text-[#C9D1D9]">
                         init: {run.initial_mock_state_hash.slice(0, 12)} → final:{" "}
                         {run.final_mock_state_hash.slice(0, 12)}
                       </div>
-                      <div className="mt-1.5 text-[#9E9EA9]">
+                      <div className="mt-1.5 text-[#8B949E]">
                         Synthetic data returned:{" "}
-                        <span className="text-[#FAFAFA]">
+                        <span className="text-[#E6EDF3]">
                           {run.data_returned ? JSON.stringify(run.data_returned.value) : "null (none)"}
                         </span>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#9E9EA9]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8B949E]">
                       <span className="font-mono">
                         run: {run.run_id} · audit IDs: {run.audit_event_ids.join(", ") || "—"}
                         {run.runtime_audit_ids?.length
@@ -1204,7 +1202,7 @@ export function SimulationLabView({
                       <button
                         type="button"
                         onClick={() => onNavigate("audit")}
-                        className="inline-flex items-center gap-1 text-[#E2B96F] hover:underline"
+                        className="inline-flex items-center gap-1 text-[#58A6FF] hover:underline"
                       >
                         <ScrollText className="h-3 w-3" />
                         Inspect audit

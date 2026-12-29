@@ -4,27 +4,27 @@ type BadgeTone = "emerald" | "rose" | "amber" | "gold" | "cyan" | "slate";
 
 const TONE_CLASSES: Record<BadgeTone, string> = {
   emerald:
-    "bg-[#0D281D] text-[#86EFAC] border-[#22C55E]",
+    "bg-[#238636]/15 text-[#7EE787] border-[#238636]/60",
   rose:
-    "bg-[#2C1116] text-[#FCA5A5] border-[#EF4444]",
+    "bg-[#DA3633]/15 text-[#FFA198] border-[#F85149]/55",
   amber:
-    "bg-[#2B1F0B] text-[#FCD34D] border-[#F59E0B]",
+    "bg-[#BB8009]/15 text-[#E3B341] border-[#D29922]/55",
   gold:
-    "bg-[#261F12] text-[#F5DFB0] border-[#E2B96F]",
-  // Kept for backwards compatibility with any caller; mapped to primary champagne gold.
+    "bg-[#1F6FEB]/15 text-[#79C0FF] border-[#2F81F7]/55",
+  // Kept for backwards compatibility with existing callers; mapped to GitHub Dark accent blue.
   cyan:
-    "bg-[#261F12] text-[#F5DFB0] border-[#E2B96F]",
+    "bg-[#1F6FEB]/15 text-[#79C0FF] border-[#2F81F7]/55",
   slate:
-    "bg-[#16161A] text-[#9E9EA9] border-[#25252B]",
+    "bg-[#21262D] text-[#8B949E] border-[#30363D]",
 };
 
 const DOT_CLASSES: Record<BadgeTone, string> = {
-  emerald: "bg-[#22C55E]",
-  rose: "bg-[#EF4444]",
-  amber: "bg-[#F59E0B]",
-  gold: "bg-[#E2B96F]",
-  cyan: "bg-[#E2B96F]",
-  slate: "bg-[#9E9EA9]",
+  emerald: "bg-[#3FB950]",
+  rose: "bg-[#F85149]",
+  amber: "bg-[#D29922]",
+  gold: "bg-[#58A6FF]",
+  cyan: "bg-[#58A6FF]",
+  slate: "bg-[#8B949E]",
 };
 
 interface StatusBadgeProps {

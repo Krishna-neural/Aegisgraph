@@ -67,6 +67,26 @@ export function getAdminToken(): string | null {
   }
 }
 
+export function setAdminToken(raw: string): boolean {
+  if (typeof window === "undefined") return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  const match = trimmed.match(/[#?&]admin_token=([^&\s]+)/) ?? trimmed.match(/^admin_token=([^&\s]+)/);
+  let extracted = (match ? match[1] : trimmed).trim();
+  try {
+    extracted = decodeURIComponent(extracted);
+  } catch {
+    // Keep raw token if it is not URL-encoded.
+  }
+  if (!extracted) return false;
+  try {
+    window.sessionStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, extracted);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function getAdminHeaders(): Record<string, string> {
   const token = getAdminToken();
   return token ? { "X-Admin-Token": token } : {};

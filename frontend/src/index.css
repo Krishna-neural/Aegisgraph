@@ -5,34 +5,38 @@
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "Source Code Pro", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Stitch AegisGraph design tokens */
-  --color-primary: #e2b96f;
-  --color-on-primary: #140f05;
-  --color-primary-container: #261f12;
-  --color-on-primary-container: #f5dfb0;
+  /* GitHub Dark design tokens */
+  --color-primary: #2f81f7;
+  --color-on-primary: #ffffff;
+  --color-primary-container: #12233d;
+  --color-on-primary-container: #79c0ff;
 
-  --color-background: #09090b;
-  --color-on-background: #f4f4f5;
-  --color-surface: #101013;
-  --color-on-surface: #f4f4f5;
-  --color-surface-container: #16161a;
-  --color-surface-high: #1e1e24;
-  --color-on-surface-variant: #9e9ea9;
+  --color-background: #0d1117;
+  --color-on-background: #e6edf3;
+  --color-surface: #161b22;
+  --color-on-surface: #e6edf3;
+  --color-surface-container: #010409;
+  --color-surface-high: #21262d;
+  --color-on-surface-variant: #8b949e;
 
-  --color-outline: #52525e;
-  --color-outline-variant: #25252b;
+  --color-outline: #484f58;
+  --color-outline-variant: #30363d;
 
-  --color-status-ok: #22c55e;
-  --color-status-ok-bg: #0d281d;
-  --color-status-ok-text: #86efac;
+  --color-status-ok: #3fb950;
+  --color-status-ok-bg: #0f2918;
+  --color-status-ok-text: #7ee787;
 
-  --color-status-warn: #f59e0b;
-  --color-status-warn-bg: #2b1f0b;
-  --color-status-warn-text: #fcd34d;
+  --color-status-warn: #d29922;
+  --color-status-warn-bg: #2b2109;
+  --color-status-warn-text: #e3b341;
 
-  --color-status-danger: #ef4444;
-  --color-status-danger-bg: #2c1116;
-  --color-status-danger-text: #fca5a5;
+  --color-status-danger: #f85149;
+  --color-status-danger-bg: #2d1215;
+  --color-status-danger-text: #ffa198;
+
+  /* Subtle motion easing tokens */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out-fast: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 :root {
@@ -46,43 +50,158 @@ body,
 #root {
   height: 100%;
   margin: 0;
-  background-color: #09090b;
-  color: #f4f4f5;
+  background-color: #0d1117;
+  color: #e6edf3;
   font-family: var(--font-sans);
+}
+
+/* Subtle motion primitives (all disabled when prefers-reduced-motion is enabled) */
+@keyframes aegis-reveal-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes aegis-blocked-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-3px);
+  }
+  45% {
+    transform: translateX(3px);
+  }
+  70% {
+    transform: translateX(-1.5px);
+  }
+  85% {
+    transform: translateX(1.5px);
+  }
+}
+
+@keyframes aegis-edge-dash {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes aegis-row-flash {
+  from {
+    background-color: rgba(47, 129, 247, 0.14);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+.aegis-mask-y {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 12%,
+    #000 88%,
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 12%,
+    #000 88%,
+    transparent
+  );
+}
+
+.aegis-step-in {
+  animation: aegis-reveal-up 220ms var(--ease-out-expo) both;
+}
+
+.aegis-blocked-shake {
+  animation: aegis-blocked-shake 220ms var(--ease-in-out-fast) both;
+}
+
+.aegis-row-new {
+  animation: aegis-row-flash 900ms var(--ease-out-expo) both;
+}
+
+.aegis-edge-flow,
+.react-flow__edge.animated path.react-flow__edge-path {
+  stroke-dasharray: 6 6;
+  animation: aegis-edge-dash 0.9s linear infinite;
+}
+
+.aegis-expand {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 220ms var(--ease-out-expo),
+    opacity 180ms var(--ease-in-out-fast);
+}
+
+.aegis-expand[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.aegis-expand > div {
+  overflow: hidden;
+}
+
+.aegis-focus-card {
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    opacity 160ms ease;
+}
+
+.aegis-focus-card[data-active="true"],
+.aegis-focus-card:hover {
+  border-color: #2f81f7;
+  background-color: #161b22;
 }
 
 /* Subtle emphasis on active attack edges without neon clutter */
 .attack-glow {
-  filter: drop-shadow(0 0 4px rgba(239, 68, 68, 0.35));
+  filter: drop-shadow(0 0 4px rgba(248, 81, 73, 0.45));
 }
 
-/* Minimal dark theme overrides for React Flow */
+/* GitHub Dark overrides for React Flow */
 .react-flow {
-  background-color: #09090b;
+  background-color: #0d1117;
 }
 
 .react-flow__controls {
-  background: #111114;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 10px;
+  background: #161b22;
+  border: 1px solid #30363d;
+  border-radius: 8px;
   overflow: hidden;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 8px 24px rgba(1, 4, 9, 0.6);
 }
 
 .react-flow__controls-button {
   background: transparent;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  fill: #9e9ea9;
-  color: #9e9ea9;
+  border-bottom: 1px solid #21262d;
+  fill: #8b949e;
+  color: #8b949e;
   width: 30px;
   height: 30px;
   transition: background-color 150ms ease, color 150ms ease;
 }
 
 .react-flow__controls-button:hover {
-  background: rgba(255, 255, 255, 0.06);
-  fill: #f4f4f5;
-  color: #f4f4f5;
+  background: #21262d;
+  fill: #e6edf3;
+  color: #e6edf3;
 }
 
 .react-flow__controls-button:last-child {
@@ -94,11 +213,11 @@ body,
 }
 
 .react-flow__minimap {
-  background: #0c0c0f;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 10px;
+  background: #010409;
+  border: 1px solid #30363d;
+  border-radius: 8px;
   overflow: hidden;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 8px 24px rgba(1, 4, 9, 0.6);
 }
 
 @media (max-width: 639px) {
@@ -107,10 +226,25 @@ body,
   }
 }
 
-/* Subtle scrollbars */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .aegis-mask-y {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+/* GitHub Dark scrollbars */
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+  scrollbar-color: #30363d transparent;
 }
 *::-webkit-scrollbar {
   width: 6px;
@@ -120,9 +254,9 @@ body,
   background: transparent;
 }
 *::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: #30363d;
   border-radius: 9999px;
 }
 *::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.22);
+  background: #484f58;
 }
